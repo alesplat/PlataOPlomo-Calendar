@@ -1,0 +1,1038 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEditor, EditorContent, type Editor } from '@tiptap/react';
+import {
+  addDays,
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subDays,
+  subMonths,
+} from 'date-fns';
+import { it } from 'date-fns/locale';
+import {
+  ArrowUpDown,
+  Bold,
+  Calendar,
+  CalendarDays,
+  Check,
+  CheckSquare,
+  ChevronDown,
+  ChevronLeft,
+  ChevronRight,
+  ChevronUp,
+  Clock,
+  Copy,
+  Download,
+  FolderInput,
+  Italic,
+  List,
+  Minus,
+  Plus,
+  Strikethrough,
+  Trash2,
+  Underline as UnderlineIcon,
+  Video,
+} from 'lucide-react';
+import { SECTION_PALETTES } from '../theme';
+import {
+  DEFAULT_FONT_SIZE,
+  EDITOR_EXTENSIONS,
+  FONT_SIZES,
+  LINE_HEIGHT_OPTIONS,
+} from '../extensions/editorExtensions';
+import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
+import { exportSingleNoteTxt } from '../utils/exportNotes';
+import { NOTE_DRAG_MIME } from './CalendarColumn';
+import type { NotePatch } from './NoteEditor';
+import type { CalendarEvent, Note, Section } from '../types';
+
+const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+
+interface FeedNoteBodyProps {
+  note: Note;
+  autoFocus?: boolean;
+  onPatchNote: (noteId: string, patch: NotePatch) => void;
+  onEditorFocus: (editor: Editor, noteId: string) => void;
+  onSelectionStateChange: (editor: Editor) => void;
+}
+
+const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
+  note,
+  autoFocus = false,
+  onPatchNote,
+  onEditorFocus,
+  onSelectionStateChange,
+}) => {
+  const lockedNoteId = note.id;
+  const initialContentRef = useRef<string>(note.contentHtml || '');
+  const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
+  const isApplyingRemoteRef = useRef<boolean>(false);
+
+  const editor = useEditor({
+    extensions: EDITOR_EXTENSIONS,
+    content: initialContentRef.current,
+    autofocus: autoFocus ? 'end' : false,
+    onFocus: ({ editor: ed }) => {
+      onEditorFocus(ed, lockedNoteId);
+      onSelectionStateChange(ed);
+    },
+    onSelectionUpdate: ({ editor: ed }) => {
+      if (ed.isFocused) {
+        onSelectionStateChange(ed);
+      }
+    },
+    onUpdate: ({ editor: ed }) => {
+      if (isApplyingRemoteRef.current) return;
+      const html = ed.getHTML();
+      if (html !== lastKnownHtmlRef.current) {
+        lastKnownHtmlRef.current = html;
+        onPatchNote(lockedNoteId, { contentHtml: html });
+      }
+    },
+  });
+
+  // Apply external sync updates cleanly without clobbering cursor
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const incomingHtml = note.contentHtml || '';
+    if (incomingHtml !== lastKnownHtmlRef.current) {
+      isApplyingRemoteRef.current = true;
+      lastKnownHtmlRef.current = incomingHtml;
+      const wasFocused = editor.isFocused;
+      const { from, to } = editor.state.selection;
+      editor.commands.setContent(incomingHtml, false);
+      if (wasFocused) {
+        const maxPos = editor.state.doc.content.size;
+        editor.commands.setTextSelection({
+          from: Math.min(from, maxPos),
+          to: Math.min(to, maxPos),
+        });
+      }
+      isApplyingRemoteRef.current = false;
+    }
+  }, [note.contentHtml, editor]);
+
+  return (
+    <div className="giornata-note-body" style={{ fontSize: `${DEFAULT_FONT_SIZE}px` }}>
+      <EditorContent editor={editor} />
+    </div>
+  );
+};
+
+interface NoteQuickActionsProps {
+  note: Note;
+  section: Section;
+  sections: Section[];
+  onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onRequestDeleteNote: (note: Note) => void;
+}
+
+const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
+  note,
+  section,
+  sections,
+  onMoveNoteToSection,
+  onCopyNoteToSection,
+  onRequestDeleteNote,
+}) => {
+  const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const wrapRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!menu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
+        setMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setMenu(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [menu]);
+
+  const otherSections = sections.filter((s) => s.id !== section.id);
+  const copyTargets = [...otherSections, section];
+
+  return (
+    <div className="giornata-card-actions" ref={wrapRef}>
+      <div className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
+          title="Sposta in un'altra sezione"
+          onClick={() => setMenu((m) => (m === 'move' ? null : 'move'))}
+        >
+          <FolderInput size={12} />
+        </button>
+        {menu === 'move' && (
+          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+            <div className="m3-dropdown-header">Sposta nota in...</div>
+            {otherSections.length === 0 ? (
+              <div className="m3-dropdown-empty">Crea una sezione a sinistra per spostare la nota.</div>
+            ) : (
+              <div className="m3-dropdown-scroll">
+                {otherSections.map((sec) => {
+                  const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                  return (
+                    <button
+                      key={sec.id}
+                      type="button"
+                      role="menuitem"
+                      className="m3-dropdown-item"
+                      onClick={() => {
+                        setMenu(null);
+                        onMoveNoteToSection(note.id, sec.id);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span
+                          className="section-dot"
+                          style={{ background: secPal.dot, width: 8, height: 8 }}
+                        />
+                        <span>{sec.name}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+        )}
+      </div>
+
+      <div className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`icon-btn-sm ${menu === 'copy' ? 'active-tonal' : ''}`}
+          title="Copia in un'altra sezione"
+          onClick={() => setMenu((m) => (m === 'copy' ? null : 'copy'))}
+        >
+          <Copy size={12} />
+        </button>
+        {menu === 'copy' && (
+          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+            <div className="m3-dropdown-header">Copia nota in...</div>
+            <div className="m3-dropdown-scroll">
+              {copyTargets.map((sec) => {
+                const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                const isPinned = sec.isDefault || sec.id === 'giornata';
+                const isCurrent = sec.id === section.id;
+                return (
+                  <button
+                    key={sec.id}
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setMenu(null);
+                      onCopyNoteToSection(note.id, sec.id);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      {isPinned ? (
+                        <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                      ) : (
+                        <span
+                          className="section-dot"
+                          style={{ background: secPal.dot, width: 8, height: 8 }}
+                        />
+                      )}
+                      <span>{sec.name}</span>
+                      {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
+      </div>
+
+      <button
+        type="button"
+        className="icon-btn-sm"
+        title="Esporta nota (.txt)"
+        onClick={() => exportSingleNoteTxt(note, section)}
+      >
+        <Download size={12} />
+      </button>
+
+      <button
+        type="button"
+        className="icon-btn-sm"
+        title="Sposta nel Cestino"
+        onClick={() => onRequestDeleteNote(note)}
+      >
+        <Trash2 size={12} />
+      </button>
+    </div>
+  );
+};
+
+interface GiornataFeedViewProps {
+  section: Section;
+  sections: Section[];
+  selectedDateIso: string;
+  onSelectDate: (iso: string) => void;
+  notesInSection: Note[];
+  allEvents: CalendarEvent[];
+  activeNoteId: string | null;
+  onSelectNote: (noteId: string) => void;
+  onPatchNote: (noteId: string, patch: NotePatch) => void;
+  onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
+  onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onRequestDeleteNote: (note: Note) => void;
+}
+
+export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
+  section,
+  sections,
+  selectedDateIso,
+  onSelectDate,
+  notesInSection,
+  allEvents,
+  activeNoteId,
+  onSelectNote,
+  onPatchNote,
+  onCreateNoteForDate,
+  onMoveNoteToSection,
+  onCopyNoteToSection,
+  onRequestDeleteNote,
+}) => {
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
+
+  // Continuous visible date window (initially -7 to +7 days around selectedDateIso)
+  const [rangeStartIso, setRangeStartIso] = useState<string>(() =>
+    format(subDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+  );
+  const [rangeEndIso, setRangeEndIso] = useState<string>(() =>
+    format(addDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+  );
+
+  // Calendar popover state (opened by clicking any date in the feed or header)
+  const [showCalendarPopover, setShowCalendarPopover] = useState(false);
+  const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => parseISO(selectedDateIso));
+
+  // Shared sticky toolbar state bound to whichever TipTap editor is focused
+  const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
+  const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_FONT_SIZE);
+  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
+  const [, setToolbarTick] = useState(0);
+  const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
+
+  const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const calPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Close popovers on outside click / Escape
+  useEffect(() => {
+    if (!openMenu && !showCalendarPopover) return;
+    const handleOutside = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
+        setOpenMenu(null);
+      }
+      if (showCalendarPopover && calPopoverRef.current && !calPopoverRef.current.contains(target)) {
+        setShowCalendarPopover(false);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setShowCalendarPopover(false);
+      }
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [openMenu, showCalendarPopover]);
+
+  // If selectedDateIso jumps outside the currently loaded range (e.g. via Ctrl+K or calendar picker), recenter
+  useEffect(() => {
+    setCalendarMonthDate(parseISO(selectedDateIso));
+    if (selectedDateIso < rangeStartIso || selectedDateIso > rangeEndIso) {
+      const target = parseISO(selectedDateIso);
+      setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
+      setRangeEndIso(format(addDays(target, 7), 'yyyy-MM-dd'));
+      pendingScrollDateRef.current = selectedDateIso;
+    }
+  }, [selectedDateIso, rangeStartIso, rangeEndIso]);
+
+  const visibleDays = useMemo(() => {
+    const start = parseISO(rangeStartIso);
+    const end = parseISO(rangeEndIso);
+    if (start > end) return [selectedDateIso];
+    return eachDayOfInterval({ start, end }).map((d) => format(d, 'yyyy-MM-dd'));
+  }, [rangeStartIso, rangeEndIso, selectedDateIso]);
+
+  // Execute pending scroll to a target date once its DOM element is rendered
+  useEffect(() => {
+    const targetIso = pendingScrollDateRef.current;
+    if (!targetIso) return;
+    const el = dayRefs.current.get(targetIso);
+    if (el) {
+      pendingScrollDateRef.current = null;
+      requestAnimationFrame(() => {
+        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      });
+    }
+  }, [visibleDays, selectedDateIso]);
+
+  // Index notes and events by dateIso for O(1) lookup per day
+  const notesByDate = useMemo(() => {
+    const map = new Map<string, Note[]>();
+    for (const n of notesInSection) {
+      if (n.deleted) continue;
+      const arr = map.get(n.dateIso);
+      if (arr) arr.push(n);
+      else map.set(n.dateIso, [n]);
+    }
+    return map;
+  }, [notesInSection]);
+
+  const eventsByDate = useMemo(() => {
+    const map = new Map<string, CalendarEvent[]>();
+    for (const ev of allEvents) {
+      const arr = map.get(ev.dateIso);
+      if (arr) arr.push(ev);
+      else map.set(ev.dateIso, [ev]);
+    }
+    return map;
+  }, [allEvents]);
+
+  const datesWithContent = useMemo(() => {
+    const set = new Set<string>();
+    for (const n of notesInSection) {
+      if (!n.deleted) set.add(n.dateIso);
+    }
+    for (const ev of allEvents) {
+      set.add(ev.dateIso);
+    }
+    return set;
+  }, [notesInSection, allEvents]);
+
+  const monthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(calendarMonthDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(calendarMonthDate), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [calendarMonthDate]);
+
+  const jumpToDate = useCallback(
+    (iso: string) => {
+      setShowCalendarPopover(false);
+      onSelectDate(iso);
+      setCalendarMonthDate(parseISO(iso));
+      pendingScrollDateRef.current = iso;
+      if (iso >= rangeStartIso && iso <= rangeEndIso) {
+        const el = dayRefs.current.get(iso);
+        if (el) {
+          pendingScrollDateRef.current = null;
+          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }
+    },
+    [onSelectDate, rangeStartIso, rangeEndIso]
+  );
+
+  const openCalendarOnDate = useCallback((iso: string) => {
+    setCalendarMonthDate(parseISO(iso));
+    setShowCalendarPopover(true);
+  }, []);
+
+  const syncSelectionState = useCallback((ed: Editor) => {
+    const attrs = ed.getAttributes('fontSize');
+    const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : DEFAULT_FONT_SIZE;
+    setSelectionFontSize(Number.isNaN(parsed) ? DEFAULT_FONT_SIZE : parsed);
+
+    const pAttrs = ed.getAttributes('paragraph');
+    setSelectionLineHeight(
+      pAttrs?.lineHeight ? String(pAttrs.lineHeight) : DEFAULT_LINE_HEIGHT
+    );
+    setToolbarTick((t) => t + 1);
+  }, []);
+
+  const handleEditorFocus = useCallback(
+    (ed: Editor, noteId: string) => {
+      setActiveEditor(ed);
+      onSelectNote(noteId);
+    },
+    [onSelectNote]
+  );
+
+  const applySelectionFontSize = (nextPx: number) => {
+    const clamped = Math.min(36, Math.max(10, nextPx));
+    setSelectionFontSize(clamped);
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    if (clamped === DEFAULT_FONT_SIZE) {
+      activeEditor.chain().focus().unsetFontSize().run();
+    } else {
+      activeEditor.chain().focus().setFontSize(`${clamped}px`).run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const applySelectionLineHeight = (nextLh: string) => {
+    setSelectionLineHeight(nextLh);
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    if (nextLh === DEFAULT_LINE_HEIGHT) {
+      activeEditor.chain().focus().unsetLineHeight().run();
+    } else {
+      activeEditor.chain().focus().setLineHeight(nextLh).run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
+    const beforeIds = new Set(notesInSection.map((n) => n.id));
+    onSelectDate(dateIso);
+    await onCreateNoteForDate(dateIso, linkedEvent);
+    // Mark newly created note for autofocus on next render via activeNoteId effect
+    setAutoFocusNoteId('__next__');
+    void beforeIds;
+  };
+
+  useEffect(() => {
+    if (autoFocusNoteId === '__next__' && activeNoteId) {
+      setAutoFocusNoteId(activeNoteId);
+    }
+  }, [autoFocusNoteId, activeNoteId]);
+
+  const activeLineHeightObj =
+    LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
+  const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
+
+  return (
+    <main className="editor-sheet giornata-sheet">
+      {/* Sticky Top Header + Shared Formatting Toolbar */}
+      <div className="giornata-sticky-header">
+        <div className="giornata-header-bar">
+          <div className="giornata-header-left" ref={calPopoverRef}>
+            <div className="giornata-title-badge">
+              <CalendarDays size={15} />
+              <span>Giornata</span>
+            </div>
+
+            <button
+              type="button"
+              className={`pill-btn tonal giornata-date-pill ${showCalendarPopover ? 'open' : ''}`}
+              onClick={() => setShowCalendarPopover((v) => !v)}
+              title="Apri calendario per passare velocemente a un'altra data"
+            >
+              <Calendar size={12} />
+              <span style={{ textTransform: 'capitalize' }}>
+                {format(parseISO(selectedDateIso), 'EEE d MMM yyyy', { locale: it })}
+              </span>
+              <ChevronDown
+                size={12}
+                className={`m3-dropdown-chevron ${showCalendarPopover ? 'open' : ''}`}
+              />
+            </button>
+
+            <button
+              type="button"
+              className="oggi-btn"
+              onClick={() => jumpToDate(todayIso)}
+              title="Torna subito alla giornata di oggi"
+            >
+              Oggi
+            </button>
+
+            {/* Quick Calendar Popover */}
+            {showCalendarPopover && (
+              <div className="giornata-cal-popover" role="dialog" aria-label="Seleziona data">
+                <div className="mini-cal-header">
+                  <div className="cal-nav-group">
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      title="Mese precedente"
+                      onClick={() => setCalendarMonthDate((d) => subMonths(d, 1))}
+                    >
+                      <ChevronLeft size={15} />
+                    </button>
+                    <span className="cal-month-title">
+                      {format(calendarMonthDate, 'MMMM yyyy', { locale: it })}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      title="Mese successivo"
+                      onClick={() => setCalendarMonthDate((d) => addMonths(d, 1))}
+                    >
+                      <ChevronRight size={15} />
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="oggi-btn"
+                    onClick={() => jumpToDate(todayIso)}
+                  >
+                    Oggi
+                  </button>
+                </div>
+
+                <div className="cal-weekdays">
+                  {WEEKDAYS_IT.map((d, idx) => (
+                    <span key={idx}>{d}</span>
+                  ))}
+                </div>
+
+                <div className="cal-grid">
+                  {monthDays.map((day) => {
+                    const iso = format(day, 'yyyy-MM-dd');
+                    const isSelected = iso === selectedDateIso;
+                    const isToday = iso === todayIso;
+                    const inMonth = isSameMonth(day, calendarMonthDate);
+                    const hasDot = datesWithContent.has(iso);
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                          isToday ? 'is-today' : ''
+                        } ${isSelected ? 'selected' : ''}`}
+                        onClick={() => jumpToDate(iso)}
+                      >
+                        <span>{format(day, 'd')}</span>
+                        {hasDot && <span className="cal-dot" />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Shared Material 3 Expressive Pill Toolbar (targets focused note/appointment) */}
+          <div
+            className={`m3-toolbar giornata-toolbar ${editorReady ? '' : 'idle'}`}
+            ref={toolbarRef}
+            role="toolbar"
+            aria-label="Formattazione testo"
+          >
+            <button
+              type="button"
+              className="tb-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applySelectionFontSize(selectionFontSize - 2)}
+              title="Riduci dimensione testo selezionato"
+            >
+              <Minus size={12} />
+            </button>
+
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
+                aria-label="Dimensione testo selezionato"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
+              >
+                <span>{selectionFontSize}</span>
+                <ChevronDown
+                  size={12}
+                  className={`m3-dropdown-chevron ${openMenu === 'fontSize' ? 'open' : ''}`}
+                />
+              </button>
+
+              {openMenu === 'fontSize' && (
+                <div className="m3-dropdown-menu font-size-menu" role="listbox">
+                  <div className="m3-dropdown-header">Dimensione testo</div>
+                  <div className="m3-dropdown-scroll">
+                    {FONT_SIZES.map((sz) => {
+                      const isSelected = selectionFontSize === sz;
+                      return (
+                        <button
+                          key={sz}
+                          type="button"
+                          role="option"
+                          aria-selected={isSelected}
+                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            applySelectionFontSize(sz);
+                            setOpenMenu(null);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            <span style={{ fontWeight: 700 }}>{sz}</span>
+                            {sz === DEFAULT_FONT_SIZE && (
+                              <span className="m3-dropdown-badge">Default</span>
+                            )}
+                          </span>
+                          {isSelected && <Check size={12} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <button
+              type="button"
+              className="tb-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => applySelectionFontSize(selectionFontSize + 2)}
+              title="Aumenta dimensione testo selezionato"
+            >
+              <Plus size={12} />
+            </button>
+
+            <span className="tb-divider" />
+
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
+                  selectionLineHeight !== DEFAULT_LINE_HEIGHT ? 'tonal' : ''
+                }`}
+                aria-label="Interlinea righe selezionate"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
+              >
+                <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
+                <span>{activeLineHeightObj.label}</span>
+                <ChevronDown
+                  size={12}
+                  className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}
+                />
+              </button>
+
+              {openMenu === 'lineHeight' && (
+                <div className="m3-dropdown-menu line-height-menu" role="listbox">
+                  <div className="m3-dropdown-header">Interlinea selezione</div>
+                  {LINE_HEIGHT_OPTIONS.map((opt) => {
+                    const isSelected = selectionLineHeight === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionLineHeight(opt.value);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span>{opt.label}</span>
+                          <span className="m3-dropdown-badge">{opt.value}</span>
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+
+            <span className="tb-divider" />
+
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('bold') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleBold().run()}
+              title="Grassetto (Ctrl+B)"
+            >
+              <Bold size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('italic') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleItalic().run()}
+              title="Corsivo (Ctrl+I)"
+            >
+              <Italic size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleUnderline().run()}
+              title="Sottolineato (Ctrl+U)"
+            >
+              <UnderlineIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleStrike().run()}
+              title="Barrato (Ctrl+Shift+S)"
+            >
+              <Strikethrough size={14} />
+            </button>
+
+            <span className="tb-divider" />
+
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('taskList') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleTaskList().run()}
+              title="Checkbox / Checklist"
+            >
+              <CheckSquare size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${editorReady && activeEditor?.isActive('bulletList') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => activeEditor?.chain().focus().toggleBulletList().run()}
+              title="Elenco puntato"
+            >
+              <List size={14} />
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Continuous Scrollable Days Sheet */}
+      <div className="giornata-feed-scroll">
+        <div className="giornata-feed-inner">
+          <div className="giornata-range-loader">
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() =>
+                setRangeStartIso((prev) => format(subDays(parseISO(prev), 7), 'yyyy-MM-dd'))
+              }
+            >
+              <ChevronUp size={13} /> Carica 7 giorni precedenti
+            </button>
+          </div>
+
+          {visibleDays.map((dayIso) => {
+            const isToday = dayIso === todayIso;
+            const isSelected = dayIso === selectedDateIso;
+            const dayEvents = eventsByDate.get(dayIso) || [];
+            const dayNotes = notesByDate.get(dayIso) || [];
+
+            // Map synced events to at most one primary linked note so extra notes are always shown
+            const eventNoteMap = new Map<string, Note>();
+            const primaryEventNoteIds = new Set<string>();
+            const syncedIds = new Set(dayEvents.map((e) => e.id));
+            for (const n of dayNotes) {
+              const evId = n.linkedEvent?.id;
+              if (evId && syncedIds.has(evId) && !eventNoteMap.has(evId)) {
+                eventNoteMap.set(evId, n);
+                primaryEventNoteIds.add(n.id);
+              }
+            }
+            const freeNotes = dayNotes.filter((n) => !primaryEventNoteIds.has(n.id));
+            const isEmptyDay = dayEvents.length === 0 && freeNotes.length === 0;
+
+            return (
+              <section
+                key={dayIso}
+                ref={(el) => {
+                  if (el) dayRefs.current.set(dayIso, el);
+                  else dayRefs.current.delete(dayIso);
+                }}
+                className={`giornata-day-block ${isToday ? 'is-today' : ''} ${
+                  isSelected ? 'is-selected' : ''
+                }`}
+              >
+                {/* Clickable Date Header -> opens quick calendar popover */}
+                <div className="giornata-day-header">
+                  <button
+                    type="button"
+                    className="giornata-date-trigger"
+                    onClick={() => openCalendarOnDate(dayIso)}
+                    title="Clicca per aprire il calendario e passare velocemente a un'altra data"
+                  >
+                    {isToday && <span className="giornata-today-chip">Oggi</span>}
+                    <span className="giornata-date-heading">
+                      {format(parseISO(dayIso), 'EEEE d MMMM yyyy', { locale: it })}
+                    </span>
+                    <Calendar size={13} className="giornata-date-cal-icon" />
+                  </button>
+
+                  <button
+                    type="button"
+                    className="pill-btn tonal giornata-add-btn"
+                    onClick={() => handleCreateAndFocus(dayIso)}
+                  >
+                    <Plus size={12} /> Nuova nota
+                  </button>
+                </div>
+
+                {/* Scheduled Calendar Appointments for this day */}
+                {dayEvents.length > 0 && (
+                  <div className="giornata-events-list">
+                    {dayEvents.map((ev) => {
+                      const linkedNote = eventNoteMap.get(ev.id);
+                      return (
+                        <div
+                          key={ev.id}
+                          draggable={Boolean(linkedNote)}
+                          onDragStart={
+                            linkedNote
+                              ? (e) => {
+                                  e.dataTransfer.effectAllowed = 'copyMove';
+                                  e.dataTransfer.setData(NOTE_DRAG_MIME, linkedNote.id);
+                                  e.dataTransfer.setData('text/plain', linkedNote.id);
+                                }
+                              : undefined
+                          }
+                          className={`giornata-event-card ${
+                            linkedNote && linkedNote.id === activeNoteId ? 'focused' : ''
+                          }`}
+                        >
+                          <div className="giornata-event-head">
+                            <div className="giornata-event-head-left">
+                              <span className="meta-chip accent">
+                                <Clock size={10} />
+                                {ev.startTime}
+                                {ev.endTime ? ` – ${ev.endTime}` : ''}
+                              </span>
+                              <span className={`provider-badge ${ev.provider}`}>
+                                <Video size={10} />
+                                {ev.provider === 'google' ? 'Google' : 'Teams'}
+                              </span>
+                              <span className="giornata-event-title">{ev.title}</span>
+                            </div>
+
+                            {linkedNote && (
+                              <NoteQuickActions
+                                note={linkedNote}
+                                section={section}
+                                sections={sections}
+                                onMoveNoteToSection={onMoveNoteToSection}
+                                onCopyNoteToSection={onCopyNoteToSection}
+                                onRequestDeleteNote={onRequestDeleteNote}
+                              />
+                            )}
+                          </div>
+
+                          {linkedNote ? (
+                            <FeedNoteBody
+                              key={linkedNote.id}
+                              note={linkedNote}
+                              autoFocus={autoFocusNoteId === linkedNote.id}
+                              onPatchNote={onPatchNote}
+                              onEditorFocus={handleEditorFocus}
+                              onSelectionStateChange={syncSelectionState}
+                            />
+                          ) : (
+                            <button
+                              type="button"
+                              className="giornata-event-prompt"
+                              onClick={() => handleCreateAndFocus(dayIso, ev)}
+                            >
+                              <Plus size={12} /> Aggiungi commenti o appunti per questo appuntamento...
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
+                )}
+
+                {/* Free Notes for this day */}
+                {freeNotes.length > 0 && (
+                  <div className="giornata-notes-list">
+                    {freeNotes.map((note) => (
+                      <div
+                        key={note.id}
+                        draggable
+                        onDragStart={(e) => {
+                          e.dataTransfer.effectAllowed = 'copyMove';
+                          e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
+                          e.dataTransfer.setData('text/plain', note.id);
+                        }}
+                        className={`giornata-note-card ${note.id === activeNoteId ? 'focused' : ''}`}
+                        onClick={() => {
+                          onSelectDate(dayIso);
+                          onSelectNote(note.id);
+                        }}
+                      >
+                        <div className="giornata-note-head">
+                          <input
+                            className="giornata-note-title-input"
+                            value={note.title}
+                            placeholder="Titolo della nota..."
+                            onChange={(e) => onPatchNote(note.id, { title: e.target.value })}
+                          />
+                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                            <span className="giornata-saved-time">
+                              {format(parseISO(note.updatedAt), 'HH:mm')}
+                            </span>
+                            <NoteQuickActions
+                              note={note}
+                              section={section}
+                              sections={sections}
+                              onMoveNoteToSection={onMoveNoteToSection}
+                              onCopyNoteToSection={onCopyNoteToSection}
+                              onRequestDeleteNote={onRequestDeleteNote}
+                            />
+                          </div>
+                        </div>
+
+                        <FeedNoteBody
+                          key={note.id}
+                          note={note}
+                          autoFocus={autoFocusNoteId === note.id}
+                          onPatchNote={onPatchNote}
+                          onEditorFocus={handleEditorFocus}
+                          onSelectionStateChange={syncSelectionState}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+
+                {/* Compact empty day placeholder */}
+                {isEmptyDay && (
+                  <button
+                    type="button"
+                    className="giornata-empty-day-btn"
+                    onClick={() => handleCreateAndFocus(dayIso)}
+                  >
+                    <Plus size={12} /> Nessun appuntamento o nota — clicca per scrivere...
+                  </button>
+                )}
+              </section>
+            );
+          })}
+
+          <div className="giornata-range-loader">
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() =>
+                setRangeEndIso((prev) => format(addDays(parseISO(prev), 7), 'yyyy-MM-dd'))
+              }
+            >
+              <ChevronDown size={13} /> Carica 7 giorni successivi
+            </button>
+          </div>
+        </div>
+      </div>
+    </main>
+  );
+};

@@ -1682,3 +1682,336 @@ button {
   filter: brightness(1.06);
 }
 
+/* ==================== GIORNATA CONTINUOUS FEED VIEW ==================== */
+.giornata-sheet {
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.giornata-sticky-header {
+  flex-shrink: 0;
+  padding: 12px 22px 10px;
+  background: var(--surface-sheet);
+  border-bottom: 1px solid var(--outline-subtle);
+  z-index: 20;
+}
+
+.giornata-header-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.giornata-header-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  position: relative;
+}
+
+.giornata-title-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 800;
+  color: var(--text-primary);
+  margin-right: 2px;
+}
+
+.giornata-date-pill {
+  height: 28px;
+  padding: 0 11px;
+  font-size: 11px;
+}
+
+.giornata-cal-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  z-index: 50;
+  width: 268px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  border-radius: 20px;
+  box-shadow: var(--shadow-modal);
+  padding: 12px;
+  animation: m3PopIn 0.14s cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top left;
+}
+
+.giornata-toolbar {
+  padding: 3px 5px;
+  transition: opacity 0.15s ease;
+}
+
+.giornata-toolbar.idle {
+  opacity: 0.6;
+}
+
+.giornata-feed-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 16px 26px 48px;
+  scroll-behavior: smooth;
+}
+
+.giornata-feed-inner {
+  max-width: 860px;
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.giornata-range-loader {
+  display: flex;
+  justify-content: center;
+  padding: 4px 0;
+}
+
+.giornata-day-block {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 18px;
+  border-bottom: 1px solid var(--outline-subtle);
+  scroll-margin-top: 14px;
+}
+
+.giornata-day-block:last-of-type {
+  border-bottom: none;
+}
+
+.giornata-day-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.giornata-date-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px 4px 4px;
+  border-radius: 999px;
+  transition: background 0.15s ease;
+}
+
+.giornata-date-trigger:hover {
+  background: var(--surface-container);
+}
+
+.giornata-today-chip {
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.giornata-date-heading {
+  font-family: var(--font-display);
+  font-size: 16px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-transform: capitalize;
+  color: var(--text-primary);
+}
+
+.giornata-day-block.is-today .giornata-date-heading {
+  color: var(--accent);
+}
+
+.giornata-date-cal-icon {
+  color: var(--text-muted);
+  opacity: 0.45;
+  transition: opacity 0.15s ease, color 0.15s ease;
+}
+
+.giornata-date-trigger:hover .giornata-date-cal-icon {
+  opacity: 1;
+  color: var(--accent);
+}
+
+.giornata-add-btn {
+  height: 26px;
+  padding: 0 10px;
+  font-size: 10.5px;
+}
+
+.giornata-events-list,
+.giornata-notes-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.giornata-event-card {
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+  border-left: 3px solid var(--accent);
+  border-radius: 16px;
+  padding: 10px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.giornata-event-card.focused {
+  background: var(--surface-sheet);
+  border-color: var(--outline);
+  border-left-color: var(--accent);
+  box-shadow: var(--shadow-toolbar);
+}
+
+.giornata-event-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.giornata-event-head-left {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  flex-wrap: wrap;
+  min-width: 0;
+}
+
+.giornata-event-title {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.giornata-event-prompt {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border-radius: 10px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.giornata-event-prompt:hover {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.giornata-note-card {
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+  border-radius: 16px;
+  padding: 10px 14px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.giornata-note-card:hover {
+  border-color: var(--outline);
+}
+
+.giornata-note-card.focused {
+  background: var(--surface-sheet);
+  border-color: var(--accent);
+  box-shadow: var(--shadow-toolbar);
+}
+
+.giornata-note-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.giornata-note-title-input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 14px;
+  font-weight: 700;
+  letter-spacing: -0.015em;
+  color: var(--text-primary);
+  padding: 1px 0;
+}
+
+.giornata-note-title-input::placeholder {
+  color: var(--text-muted);
+  font-weight: 600;
+}
+
+.giornata-saved-time {
+  font-size: 9.5px;
+  font-weight: 600;
+  color: var(--text-muted);
+  margin-right: 2px;
+}
+
+.giornata-card-actions {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  opacity: 0.55;
+  transition: opacity 0.15s ease;
+}
+
+.giornata-note-card:hover .giornata-card-actions,
+.giornata-note-card.focused .giornata-card-actions,
+.giornata-event-card:hover .giornata-card-actions,
+.giornata-event-card.focused .giornata-card-actions {
+  opacity: 1;
+}
+
+.icon-btn-sm.active-tonal {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.giornata-note-body .tiptap {
+  min-height: 44px;
+}
+
+.giornata-empty-day-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 500;
+  color: var(--text-muted);
+  background: transparent;
+  border: 1px dashed var(--outline-subtle);
+  text-align: left;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+}
+
+.giornata-empty-day-btn:hover {
+  background: var(--surface-container-low);
+  border-color: var(--outline);
+  color: var(--text-primary);
+}
+
+

@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
+import { addMonths, endOfMonth, format, parseISO, startOfMonth, subMonths } from 'date-fns';
 import { backend, nextUpdatedAt, onExternalStorageChange } from './services/backend';
 import { SECTION_PALETTES } from './theme';
 import { LoginScreen } from './components/LoginScreen';
@@ -7,6 +7,7 @@ import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { CalendarColumn } from './components/CalendarColumn';
 import { NoteEditor, type NotePatch } from './components/NoteEditor';
+import { GiornataFeedView } from './components/GiornataFeedView';
 import { TrashView } from './components/TrashView';
 import {
   CommandPaletteModal,
@@ -202,12 +203,12 @@ export const App: React.FC = () => {
     });
   }, []);
 
-  // Fetch calendar events for the visible month
+  // Fetch calendar events for previous, current, and next month so continuous scrolling has events ready
   const currentMonthKey = selectedDateIso.slice(0, 7);
   useEffect(() => {
     const d = parseISO(`${currentMonthKey}-01`);
-    const startIso = format(startOfMonth(d), 'yyyy-MM-dd');
-    const endIso = format(endOfMonth(d), 'yyyy-MM-dd');
+    const startIso = format(startOfMonth(subMonths(d, 1)), 'yyyy-MM-dd');
+    const endIso = format(endOfMonth(addMonths(d, 1)), 'yyyy-MM-dd');
     backend
       .fetchCalendarEvents(startIso, endIso)
       .then((list) => setEvents(list))
@@ -394,12 +395,13 @@ export const App: React.FC = () => {
 
   // Handlers
   const handleCreateNote = useCallback(
-    async (linkedEvent?: CalendarEvent) => {
+    async (linkedEvent?: CalendarEvent, overrideDateIso?: string) => {
+      const targetDateIso = overrideDateIso || linkedEvent?.dateIso || selectedDateIso;
       const now = nextUpdatedAt();
       const newNote: Note = {
         id: createId('note'),
         sectionId: activeSection.id,
-        dateIso: selectedDateIso,
+        dateIso: targetDateIso,
         title: linkedEvent ? linkedEvent.title : '',
         contentHtml: '',
         linkedEvent: linkedEvent || null,
@@ -409,6 +411,7 @@ export const App: React.FC = () => {
         deletedAt: null,
       };
       setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
+      setSelectedDateIso(targetDateIso);
       setActiveNoteId(newNote.id);
       await backend.upsertNote(newNote);
       scheduleDriveSync();
@@ -890,6 +893,22 @@ export const App: React.FC = () => {
             onPermanentDeleteSection={handlePermanentDeleteSection}
             onPermanentDeleteNote={handlePermanentDeleteNote}
             onEmptyTrash={handleEmptyTrash}
+          />
+        ) : isPinnedSection(activeSection) ? (
+          <GiornataFeedView
+            section={activeSection}
+            sections={sections}
+            selectedDateIso={selectedDateIso}
+            onSelectDate={setSelectedDateIso}
+            notesInSection={notesInActiveSection}
+            allEvents={events}
+            activeNoteId={resolvedActiveNoteId}
+            onSelectNote={setActiveNoteId}
+            onPatchNote={handlePatchNote}
+            onCreateNoteForDate={(dateIso, linkedEvent) => handleCreateNote(linkedEvent, dateIso)}
+            onMoveNoteToSection={handleMoveNoteToSection}
+            onCopyNoteToSection={handleCopyNoteToSection}
+            onRequestDeleteNote={handleRequestDeleteNote}
           />
         ) : (
           <>
