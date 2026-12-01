@@ -334,6 +334,7 @@ interface GiornataFeedViewProps {
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
+  onDiscardEmptyNote: (noteId: string) => void;
 }
 
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
@@ -353,6 +354,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onJumpToNote,
   onUnlinkSyncedCopy,
   onRequestDeleteNote,
+  onDiscardEmptyNote,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
 
@@ -1139,6 +1141,26 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             e.dataTransfer.setData('text/plain', note.id);
                           }}
                           className={`giornata-note-card ${isFocused ? 'focused' : ''}`}
+                          tabIndex={-1}
+                          onBlur={(e) => {
+                            if (fullscreenNoteId === note.id) return;
+                            const nextTarget = e.relatedTarget as Node | null;
+                            if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+                            if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (
+                              !note.linkedEvent &&
+                              !note.syncGroupId &&
+                              !note.title.trim() &&
+                              isHtmlEmpty(note.contentHtml)
+                            ) {
+                              setFocusedNoteId((cur) => (cur === note.id ? null : cur));
+                              setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
+                              if (focusedNoteId === note.id) {
+                                setActiveEditor(null);
+                              }
+                              onDiscardEmptyNote(note.id);
+                            }
+                          }}
                           onClick={() => {
                             onSelectDate(dayIso);
                             setFocusedNoteId(note.id);
@@ -1214,7 +1236,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     className="giornata-empty-day-btn"
                     onClick={() => handleCreateAndFocus(dayIso)}
                   >
-                    <Plus size={12} /> Nessun appuntamento o nota — clicca per scrivere...
+                    <Plus size={12} /> Aggiungi nota
                   </button>
                 )}
               </section>

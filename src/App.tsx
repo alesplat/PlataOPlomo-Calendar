@@ -775,6 +775,19 @@ export const App: React.FC = () => {
     [resolvedActiveNoteId, scheduleDriveSync]
   );
 
+  // Silently discard an untouched/empty free note (e.g. clicking "+ Aggiungi nota" then clicking away)
+  const handleDiscardEmptyNote = useCallback(
+    async (noteId: string) => {
+      const target = allNotesRef.current.find((n) => n.id === noteId && !n.deleted);
+      if (!target || target.syncGroupId || target.linkedEvent) return;
+      setAllNotes((prev) => prev.filter((n) => n.id !== noteId));
+      setActiveNoteId((cur) => (cur === noteId ? null : cur));
+      await backend.permanentlyDeleteNote(noteId);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
   const handleCreateSection = useCallback(
     async (name: string, color: SectionColorKey) => {
       const now = nextUpdatedAt();
@@ -1146,6 +1159,7 @@ export const App: React.FC = () => {
             onJumpToNote={handleJumpToNote}
             onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
             onRequestDeleteNote={handleRequestDeleteNote}
+            onDiscardEmptyNote={handleDiscardEmptyNote}
           />
         ) : (
           <>

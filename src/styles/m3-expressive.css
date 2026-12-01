@@ -2056,6 +2056,7 @@ body.is-resizing-pane * {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  outline: none;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
