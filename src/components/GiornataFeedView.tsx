@@ -355,6 +355,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
 
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -414,7 +415,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     }
   }, [visibleDays, selectedDateIso]);
 
-  // Index notes and events by dateIso for O(1) lookup per day
+  // Index notes by dateIso sorted chronologically ASC so each new note appears BELOW existing ones
   const notesByDate = useMemo(() => {
     const map = new Map<string, Note[]>();
     for (const n of notesInSection) {
@@ -422,6 +423,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const arr = map.get(n.dateIso);
       if (arr) arr.push(n);
       else map.set(n.dateIso, [n]);
+    }
+    for (const arr of map.values()) {
+      arr.sort((a, b) => a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id));
     }
     return map;
   }, [notesInSection]);
@@ -598,7 +602,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             </button>
 
             {focusedNoteObj && (
-              <span className="giornata-cursor-banner" title="Posizione attuale del cursore">
+              <button
+                type="button"
+                className="giornata-cursor-banner"
+                title="Torna subito dove si trova il cursore"
+                onClick={() => {
+                  const cardEl = noteCardRefs.current.get(focusedNoteObj.id);
+                  if (cardEl) {
+                    cardEl.scrollIntoView({ behavior: 'auto', block: 'center' });
+                  } else {
+                    jumpToDate(focusedNoteObj.dateIso);
+                  }
+                  if (activeEditor && !activeEditor.isDestroyed) {
+                    activeEditor.commands.focus();
+                  }
+                }}
+              >
                 <span className="giornata-cursor-pulse" />
                 <PenLine size={11} />
                 <span className="giornata-cursor-title">
@@ -606,7 +625,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     focusedNoteObj.linkedEvent?.title ||
                     'Nota senza titolo'}
                 </span>
-              </span>
+              </button>
             )}
 
             {/* Quick Calendar Popover */}
@@ -957,6 +976,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       return (
                         <div
                           key={ev.id}
+                          ref={(el) => {
+                            if (!linkedNote) return;
+                            if (el) noteCardRefs.current.set(linkedNote.id, el);
+                            else noteCardRefs.current.delete(linkedNote.id);
+                          }}
                           draggable={Boolean(linkedNote && hasContent)}
                           onDragStart={
                             linkedNote && hasContent
@@ -1054,6 +1078,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       return (
                         <div
                           key={note.id}
+                          ref={(el) => {
+                            if (el) noteCardRefs.current.set(note.id, el);
+                            else noteCardRefs.current.delete(note.id);
+                          }}
                           draggable
                           onDragStart={(e) => {
                             e.dataTransfer.effectAllowed = 'copyMove';

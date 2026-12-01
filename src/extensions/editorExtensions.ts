@@ -2,7 +2,6 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import Placeholder from '@tiptap/extension-placeholder';
 import { FontSize } from './FontSize';
 import { LineHeight } from './LineHeight';
 
@@ -31,9 +30,5 @@ export const EDITOR_EXTENSIONS = [
   TaskList,
   TaskItem.configure({
     nested: true,
-  }),
-  Placeholder.configure({
-    placeholder:
-      'Inizia a scrivere i tuoi appunti... Seleziona parole o righe per cambiare dimensione, interlinea o formattazione.',
   }),
 ];

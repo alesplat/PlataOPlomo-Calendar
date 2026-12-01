@@ -4,7 +4,6 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import Placeholder from '@tiptap/extension-placeholder';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
@@ -61,10 +60,6 @@ const EDITOR_EXTENSIONS = [
   TaskList,
   TaskItem.configure({
     nested: true,
-  }),
-  Placeholder.configure({
-    placeholder:
-      'Inizia a scrivere i tuoi appunti... Seleziona parole o righe per cambiare dimensione del testo, interlinea, grassetto, corsivo, sottolineato, barrato o aggiungere checkbox.',
   }),
 ];
 
