@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
@@ -24,9 +24,11 @@ import {
   Download,
   Minus,
   ArrowUpDown,
+  ChevronDown,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { FontSize } from '../extensions/FontSize';
+import { DEFAULT_LINE_HEIGHT, LineHeight } from '../extensions/LineHeight';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -34,21 +36,17 @@ const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
 const DEFAULT_SIZE = 13;
 
 interface LineHeightOption {
-  key: 'compact' | 'normal' | 'relaxed' | 'double';
+  value: string;
   label: string;
-  shortLabel: string;
-  lineHeight: number;
-  paragraphGapPx: number;
+  hint?: string;
 }
 
 const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
-  { key: 'compact', label: 'Compatta (1.2)', shortLabel: '1.2', lineHeight: 1.2, paragraphGapPx: 4 },
-  { key: 'normal', label: 'Normale (1.5)', shortLabel: '1.5', lineHeight: 1.5, paragraphGapPx: 8 },
-  { key: 'relaxed', label: 'Ampia (1.85)', shortLabel: '1.85', lineHeight: 1.85, paragraphGapPx: 12 },
-  { key: 'double', label: 'Doppia (2.15)', shortLabel: '2.15', lineHeight: 2.15, paragraphGapPx: 16 },
+  { value: '1.2', label: 'Compatta', hint: 'Predefinita' },
+  { value: '1.5', label: 'Normale' },
+  { value: '1.85', label: 'Ampia' },
+  { value: '2.15', label: 'Doppia' },
 ];
-
-const LS_LINE_HEIGHT = 'giorno_editor_line_height';
 
 interface NoteEditorProps {
   note: Note | null;
@@ -70,22 +68,29 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onCreateNote,
 }) => {
   const [showEventPicker, setShowEventPicker] = useState(false);
+  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
-  const [lineHeightKey, setLineHeightKey] = useState<LineHeightOption['key']>(() => {
-    const saved = localStorage.getItem(LS_LINE_HEIGHT);
-    if (LINE_HEIGHT_OPTIONS.some((o) => o.key === saved)) {
-      return saved as LineHeightOption['key'];
-    }
-    return 'normal';
-  });
+  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
 
-  const activeLineHeight =
-    LINE_HEIGHT_OPTIONS.find((o) => o.key === lineHeightKey) || LINE_HEIGHT_OPTIONS[1];
+  const toolbarRef = useRef<HTMLDivElement | null>(null);
 
-  const handleChangeLineHeight = (key: LineHeightOption['key']) => {
-    setLineHeightKey(key);
-    localStorage.setItem(LS_LINE_HEIGHT, key);
-  };
+  useEffect(() => {
+    if (!openMenu) return;
+    const handleOutside = (e: MouseEvent) => {
+      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenMenu(null);
+    };
+    document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [openMenu]);
 
   const editor = useEditor({
     extensions: [
@@ -94,13 +99,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       }),
       Underline,
       FontSize,
+      LineHeight,
       TaskList,
       TaskItem.configure({
         nested: true,
       }),
       Placeholder.configure({
         placeholder:
-          'Inizia a scrivere i tuoi appunti... Seleziona parole o frasi per cambiare dimensione del testo, grassetto, corsivo, sottolineato, barrato o aggiungere checkbox.',
+          'Inizia a scrivere i tuoi appunti... Seleziona parole o righe per cambiare dimensione del testo, interlinea, grassetto, corsivo, sottolineato, barrato o aggiungere checkbox.',
       }),
     ],
     content: note?.contentHtml || '',
@@ -108,6 +114,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       const attrs = ed.getAttributes('fontSize');
       const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : DEFAULT_SIZE;
       setSelectionFontSize(Number.isNaN(parsed) ? DEFAULT_SIZE : parsed);
+
+      const pAttrs = ed.getAttributes('paragraph');
+      setSelectionLineHeight(
+        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : DEFAULT_LINE_HEIGHT
+      );
     },
     onUpdate: ({ editor: ed }) => {
       if (!note) return;
@@ -130,7 +141,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       editor.commands.setContent(nextHtml, false);
     }
     setSelectionFontSize(DEFAULT_SIZE);
+    setSelectionLineHeight(DEFAULT_LINE_HEIGHT);
     setShowEventPicker(false);
+    setOpenMenu(null);
   }, [note?.id, editor]);
 
   const applySelectionFontSize = (nextPx: number) => {
@@ -141,6 +154,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       editor.chain().focus().unsetFontSize().run();
     } else {
       editor.chain().focus().setFontSize(`${clamped}px`).run();
+    }
+  };
+
+  const applySelectionLineHeight = (nextLh: string) => {
+    setSelectionLineHeight(nextLh);
+    if (!editor) return;
+    if (nextLh === DEFAULT_LINE_HEIGHT) {
+      editor.chain().focus().unsetLineHeight().run();
+    } else {
+      editor.chain().focus().setLineHeight(nextLh).run();
     }
   };
 
@@ -171,7 +194,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <div
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 16,
+                fontSize: 15,
                 fontWeight: 700,
                 color: 'var(--text-primary)',
                 marginBottom: 4,
@@ -179,7 +202,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             >
               Nessuna nota selezionata
             </div>
-            <div style={{ fontSize: 13 }}>
+            <div style={{ fontSize: 12 }}>
               Seleziona un appuntamento o crea una nuova nota per{' '}
               <strong style={{ textTransform: 'capitalize' }}>{formattedDate}</strong> in{' '}
               <strong>{section.name}</strong>.
@@ -192,6 +215,9 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       </main>
     );
   }
+
+  const activeLineHeightObj =
+    LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
 
   return (
     <main className="editor-sheet">
@@ -207,7 +233,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <button
               type="button"
               className="pill-btn"
-              style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
+              style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
               title="Esporta questa nota in formato .txt"
               onClick={() => exportSingleNoteTxt(note, section)}
             >
@@ -272,50 +298,79 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       </div>
 
       {/* Floating Material 3 Expressive Pill Toolbar */}
-      <div className="toolbar-wrap">
+      <div className="toolbar-wrap" ref={toolbarRef}>
         <div className="m3-toolbar" role="toolbar" aria-label="Formattazione testo">
           {/* Word-style per-selection Font Size selector */}
           <button
             type="button"
             className="tb-btn"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => applySelectionFontSize(selectionFontSize - 2)}
             title="Riduci dimensione testo selezionato"
           >
             <Minus size={12} />
           </button>
-          <select
-            aria-label="Dimensione testo selezionato"
-            title="Dimensione testo selezionato (stile Word)"
-            value={FONT_SIZES.includes(selectionFontSize) ? selectionFontSize : ''}
-            onChange={(e) => {
-              const val = Number(e.target.value);
-              if (!Number.isNaN(val) && val > 0) applySelectionFontSize(val);
-            }}
-            style={{
-              height: 26,
-              borderRadius: 999,
-              border: '1px solid var(--outline-subtle)',
-              background: 'var(--surface-sheet)',
-              color: 'var(--text-primary)',
-              fontSize: 12,
-              fontWeight: 700,
-              padding: '0 6px',
-              cursor: 'pointer',
-              outline: 'none',
-            }}
-          >
-            {!FONT_SIZES.includes(selectionFontSize) && (
-              <option value="">{selectionFontSize}px</option>
+
+          <div className="m3-dropdown-anchor">
+            <button
+              type="button"
+              className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
+              aria-label="Dimensione testo selezionato"
+              aria-haspopup="listbox"
+              aria-expanded={openMenu === 'fontSize'}
+              title="Dimensione testo selezionato (stile Word)"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
+            >
+              <span>{selectionFontSize}</span>
+              <ChevronDown
+                size={12}
+                className={`m3-dropdown-chevron ${openMenu === 'fontSize' ? 'open' : ''}`}
+              />
+            </button>
+
+            {openMenu === 'fontSize' && (
+              <div
+                className="m3-dropdown-menu font-size-menu"
+                role="listbox"
+                aria-label="Dimensioni font"
+              >
+                <div className="m3-dropdown-header">Dimensione testo</div>
+                <div className="m3-dropdown-scroll">
+                  {FONT_SIZES.map((sz) => {
+                    const isSelected = selectionFontSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontSize(sz);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontWeight: 700 }}>{sz}</span>
+                          {sz === DEFAULT_SIZE && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
             )}
-            {FONT_SIZES.map((sz) => (
-              <option key={sz} value={sz}>
-                {sz}
-              </option>
-            ))}
-          </select>
+          </div>
+
           <button
             type="button"
             className="tb-btn"
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => applySelectionFontSize(selectionFontSize + 2)}
             title="Aumenta dimensione testo selezionato"
           >
@@ -324,22 +379,60 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
           <span className="tb-divider" />
 
-          {/* Line Height (Interlinea) selector */}
-          <div className="tb-line-height-wrap" title="Interlinea del testo">
-            <ArrowUpDown size={12} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
-            <select
-              aria-label="Interlinea"
-              title="Seleziona interlinea"
-              value={lineHeightKey}
-              onChange={(e) => handleChangeLineHeight(e.target.value as LineHeightOption['key'])}
-              className="tb-select"
+          {/* Word-style per-selection Line Height (Interlinea) dropdown */}
+          <div className="m3-dropdown-anchor">
+            <button
+              type="button"
+              className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
+                selectionLineHeight !== DEFAULT_LINE_HEIGHT ? 'tonal' : ''
+              }`}
+              aria-label="Interlinea righe selezionate"
+              aria-haspopup="listbox"
+              aria-expanded={openMenu === 'lineHeight'}
+              title="Interlinea per le righe selezionate (stile Word)"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
             >
-              {LINE_HEIGHT_OPTIONS.map((opt) => (
-                <option key={opt.key} value={opt.key}>
-                  {opt.label}
-                </option>
-              ))}
-            </select>
+              <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
+              <span>{activeLineHeightObj.label}</span>
+              <ChevronDown
+                size={12}
+                className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}
+              />
+            </button>
+
+            {openMenu === 'lineHeight' && (
+              <div
+                className="m3-dropdown-menu line-height-menu"
+                role="listbox"
+                aria-label="Opzioni interlinea"
+              >
+                <div className="m3-dropdown-header">Interlinea selezione</div>
+                {LINE_HEIGHT_OPTIONS.map((opt) => {
+                  const isSelected = selectionLineHeight === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        applySelectionLineHeight(opt.value);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span>{opt.label}</span>
+                        <span className="m3-dropdown-badge">{opt.value}</span>
+                      </span>
+                      {isSelected && <Check size={12} />}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           <span className="tb-divider" />
@@ -347,6 +440,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('bold') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleBold().run()}
             title="Grassetto (Ctrl+B)"
           >
@@ -355,6 +449,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('italic') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleItalic().run()}
             title="Corsivo (Ctrl+I)"
           >
@@ -363,6 +458,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('underline') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleUnderline().run()}
             title="Sottolineato (Ctrl+U)"
           >
@@ -371,6 +467,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('strike') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleStrike().run()}
             title="Barrato (Ctrl+Shift+S)"
           >
@@ -382,6 +479,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('taskList') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleTaskList().run()}
             title="Checkbox / Checklist"
           >
@@ -390,6 +488,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('bulletList') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
             onClick={() => editor?.chain().focus().toggleBulletList().run()}
             title="Elenco puntato"
           >
@@ -401,7 +500,10 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           <button
             type="button"
             className="tb-link-btn"
-            onClick={() => setShowEventPicker((v) => !v)}
+            onClick={() => {
+              setOpenMenu(null);
+              setShowEventPicker((v) => !v);
+            }}
           >
             <Link2 size={13} />
             {note.linkedEvent ? 'Cambia evento' : 'Collega evento'}
@@ -427,7 +529,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
               </button>
             </div>
             {availableEvents.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 8px' }}>
+              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '6px 8px' }}>
                 Nessun appuntamento sincronizzato per questa data. Collega Google Calendar o
                 Microsoft Teams dalle Impostazioni.
               </div>
@@ -448,8 +550,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 600 }}>{ev.title}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 11.5, fontWeight: 600 }}>{ev.title}</div>
+                    <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
                       {ev.startTime} – {ev.endTime}
                     </div>
                   </div>
@@ -463,17 +565,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         )}
       </div>
 
-      {/* Rich Text Body */}
-      <div
-        className="editor-body-scroll"
-        style={
-          {
-            fontSize: `${DEFAULT_SIZE}px`,
-            '--editor-line-height': String(activeLineHeight.lineHeight),
-            '--editor-p-gap': `${activeLineHeight.paragraphGapPx}px`,
-          } as React.CSSProperties
-        }
-      >
+      {/* Rich Text Body — default 13px font & compact 1.2 line-height */}
+      <div className="editor-body-scroll" style={{ fontSize: `${DEFAULT_SIZE}px` }}>
         <EditorContent editor={editor} />
       </div>
     </main>

@@ -77,7 +77,7 @@ body,
   margin: 0;
   padding: 0;
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 12.5px;
   line-height: 1.45;
   color: var(--text-primary);
   background: var(--surface);
@@ -155,14 +155,14 @@ button {
   justify-content: center;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 13px;
+  font-size: 12px;
   transition: background 0.2s ease;
 }
 
 .brand-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 14px;
   letter-spacing: -0.02em;
 }
 
@@ -178,7 +178,7 @@ button {
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 11.5px;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -196,7 +196,7 @@ button {
 }
 
 .kbd-chip {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
@@ -217,7 +217,7 @@ button {
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   background: var(--surface-container);
   color: var(--text-primary);
@@ -301,7 +301,7 @@ button {
   background: var(--accent-container);
   color: var(--accent-on-container);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 11px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -343,7 +343,7 @@ button {
 }
 
 .sidebar-label {
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -372,7 +372,7 @@ button {
 }
 
 .sort-popover-header {
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -388,7 +388,7 @@ button {
   gap: 8px;
   padding: 7px 9px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background 0.12s ease, color 0.12s ease;
@@ -414,7 +414,7 @@ button {
   margin-top: 4px;
   padding: 6px 8px 4px;
   border-top: 1px solid var(--outline-subtle);
-  font-size: 10.5px;
+  font-size: 9.5px;
   line-height: 1.35;
   color: var(--text-muted);
 }
@@ -434,7 +434,7 @@ button {
   height: 35px;
   padding: 0 10px 0 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 500;
   color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
@@ -512,7 +512,7 @@ button {
 }
 
 .section-count {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
   min-width: 18px;
@@ -553,7 +553,7 @@ button {
   padding: 0 12px;
   margin-top: 6px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
   color: var(--text-secondary);
   background: var(--surface-container);
@@ -581,7 +581,7 @@ button {
   padding: 6px 10px;
   border-radius: 12px;
   background: var(--surface-container-low);
-  font-size: 11.5px;
+  font-size: 10.5px;
   color: var(--text-secondary);
   transition: background 0.15s ease;
 }
@@ -621,7 +621,7 @@ button {
 .seg-btn {
   height: 28px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease;
@@ -676,7 +676,7 @@ button {
 
 .cal-month-title {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 700;
   text-transform: capitalize;
   padding: 0 4px;
@@ -686,7 +686,7 @@ button {
   height: 22px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   background: var(--surface-container-high);
   color: var(--text-primary);
@@ -702,7 +702,7 @@ button {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
   color: var(--text-muted);
   margin-bottom: 4px;
@@ -721,7 +721,7 @@ button {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 500;
   position: relative;
   color: var(--text-primary);
@@ -792,14 +792,14 @@ button {
 }
 
 .week-chip-dow {
-  font-size: 10px;
+  font-size: 9px;
   font-weight: 600;
   text-transform: capitalize;
   opacity: 0.75;
 }
 
 .week-chip-num {
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 700;
 }
 
@@ -821,7 +821,7 @@ button {
 
 .day-stepper-label {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 12px;
   font-weight: 700;
   text-transform: capitalize;
 }
@@ -836,7 +836,7 @@ button {
 }
 
 .day-group-label {
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -876,7 +876,7 @@ button {
 }
 
 .day-card-title {
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -884,7 +884,7 @@ button {
 }
 
 .day-card-time {
-  font-size: 11px;
+  font-size: 10px;
   font-weight: 600;
   color: var(--text-muted);
   flex-shrink: 0;
@@ -906,7 +906,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 9.5px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
@@ -931,7 +931,7 @@ button {
   border-radius: 999px;
   background: var(--accent-container);
   color: var(--accent-on-container);
-  font-size: 12.5px;
+  font-size: 11.5px;
   font-weight: 600;
   margin-top: 2px;
   flex-shrink: 0;
@@ -974,7 +974,7 @@ button {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -985,7 +985,7 @@ button {
   outline: none;
   background: transparent;
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 23px;
   font-weight: 800;
   letter-spacing: -0.025em;
   color: var(--text-primary);
@@ -1010,7 +1010,7 @@ button {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 10.5px;
   font-weight: 600;
   background: var(--surface-container);
   color: var(--text-secondary);
@@ -1067,32 +1067,150 @@ button {
   margin: 0 4px;
 }
 
-.tb-line-height-wrap {
+/* Material 3 Expressive Toolbar Dropdowns (Font Size & Line Height) */
+.m3-dropdown-anchor {
+  position: relative;
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 6px 0 8px;
+}
+
+.m3-dropdown-trigger {
+  height: 28px;
+  padding: 0 9px 0 10px;
   border-radius: 999px;
-  border: 1px solid var(--outline-subtle);
-  background: var(--surface-sheet);
-}
-
-.tb-select {
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 11px;
   font-weight: 700;
-  font-family: inherit;
-  cursor: pointer;
-  outline: none;
-  padding-right: 2px;
+  color: var(--text-primary);
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline-subtle);
+  transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.tb-select option {
+.m3-dropdown-trigger:hover {
+  background: var(--surface-container-high);
+  border-color: var(--outline);
+}
+
+.m3-dropdown-trigger.tonal {
+  background: var(--accent-subtle);
+  border-color: transparent;
+  color: var(--accent);
+}
+
+.m3-dropdown-trigger.open {
+  background: var(--accent-container);
+  border-color: transparent;
+  color: var(--accent-on-container);
+}
+
+.m3-dropdown-chevron {
+  opacity: 0.7;
+  transition: transform 0.18s cubic-bezier(0.2, 0, 0, 1);
+}
+
+.m3-dropdown-chevron.open {
+  transform: rotate(180deg);
+  opacity: 1;
+}
+
+.m3-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 7px);
+  left: 0;
+  z-index: 45;
   background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  border-radius: 18px;
+  box-shadow: var(--shadow-modal);
+  padding: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  animation: m3PopIn 0.14s cubic-bezier(0.2, 0, 0, 1);
+  transform-origin: top left;
+}
+
+@keyframes m3PopIn {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.m3-dropdown-menu.font-size-menu {
+  width: 152px;
+}
+
+.m3-dropdown-menu.line-height-menu {
+  width: 178px;
+}
+
+.m3-dropdown-header {
+  font-size: 9.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+  padding: 4px 10px 6px;
+}
+
+.m3-dropdown-scroll {
+  max-height: 240px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.m3-dropdown-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.m3-dropdown-item:hover {
+  background: var(--surface-container);
   color: var(--text-primary);
+}
+
+.m3-dropdown-item.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.m3-dropdown-item-main {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.m3-dropdown-badge {
+  font-size: 9.5px;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: var(--surface-container-high);
+  color: var(--text-muted);
+}
+
+.m3-dropdown-item.active .m3-dropdown-badge {
+  background: rgba(255, 255, 255, 0.22);
+  color: var(--accent-on-container);
 }
 
 .tb-link-btn {
@@ -1102,7 +1220,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   background: var(--surface-container-high);
   color: var(--text-primary);
@@ -1131,13 +1249,13 @@ button {
 }
 
 .event-popover-title {
-  font-size: 11.5px;
+  font-size: 9.5px;
   font-weight: 700;
   color: var(--text-secondary);
   padding: 2px 6px 4px;
 }
 
-/* TipTap Editor Body */
+/* TipTap Editor Body — compact default line-height */
 .editor-body-scroll {
   flex: 1;
   overflow-y: auto;
@@ -1148,12 +1266,12 @@ button {
   outline: none;
   min-height: 320px;
   font-size: inherit;
-  line-height: var(--editor-line-height, 1.5);
+  line-height: 1.2;
   color: var(--text-primary);
 }
 
 .tiptap p {
-  margin: 0 0 var(--editor-p-gap, 8px);
+  margin: 0 0 4px;
 }
 
 .tiptap p.is-editor-empty:first-child::before {
@@ -1282,14 +1400,14 @@ button {
 
 .login-title {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 21px;
   font-weight: 800;
   letter-spacing: -0.025em;
   margin: 0;
 }
 
 .login-subtitle {
-  font-size: 13.5px;
+  font-size: 12.5px;
   color: var(--text-secondary);
   margin: 0;
   line-height: 1.5;
@@ -1308,7 +1426,7 @@ button {
   background: var(--accent);
   color: #ffffff;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 12.5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1332,7 +1450,7 @@ button {
   background: var(--surface-container);
   color: var(--text-primary);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 11.5px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1378,7 +1496,7 @@ button {
 
 .modal-title {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 16px;
   font-weight: 800;
   margin: 0;
 }
@@ -1390,7 +1508,7 @@ button {
 }
 
 .field-label {
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -1401,7 +1519,7 @@ button {
   border-radius: 12px;
   border: 1px solid var(--outline);
   background: var(--surface-container-low);
-  font-size: 13px;
+  font-size: 12px;
   outline: none;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -1424,7 +1542,7 @@ button {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 600;
   border: 1.5px solid transparent;
   background: var(--surface-container-low);
@@ -1439,7 +1557,7 @@ button {
   border-radius: 12px;
   background: var(--danger-bg);
   color: var(--danger);
-  font-size: 12px;
+  font-size: 11px;
   font-weight: 500;
 }
 
@@ -1448,7 +1566,7 @@ button {
   border-radius: 14px;
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
-  font-size: 12px;
+  font-size: 11px;
   color: var(--text-secondary);
   line-height: 1.5;
 }

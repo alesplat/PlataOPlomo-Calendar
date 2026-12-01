@@ -17,6 +17,40 @@ export function isTauriRuntime(): boolean {
 const LS_SECTIONS = 'giorno_sections_v1';
 const LS_NOTES = 'giorno_notes_v1';
 const LS_OAUTH_CFG = 'giorno_oauth_cfg_v1';
+const LS_PURGED = 'giorno_purged_ids_v1';
+
+interface PurgedIdsStore {
+  sections: string[];
+  notes: string[];
+}
+
+function readPurgedIds(): PurgedIdsStore {
+  try {
+    const raw = localStorage.getItem(LS_PURGED);
+    if (!raw) return { sections: [], notes: [] };
+    const parsed = JSON.parse(raw) as Partial<PurgedIdsStore>;
+    return {
+      sections: Array.isArray(parsed.sections) ? parsed.sections : [],
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+    };
+  } catch {
+    return { sections: [], notes: [] };
+  }
+}
+
+function writePurgedIds(store: PurgedIdsStore): void {
+  localStorage.setItem(LS_PURGED, JSON.stringify(store));
+}
+
+function recordPurgedIds(sectionIds: string[], noteIds: string[]): void {
+  if (sectionIds.length === 0 && noteIds.length === 0) return;
+  const cur = readPurgedIds();
+  const next: PurgedIdsStore = {
+    sections: Array.from(new Set([...cur.sections, ...sectionIds])),
+    notes: Array.from(new Set([...cur.notes, ...noteIds])),
+  };
+  writePurgedIds(next);
+}
 
 function todayIso(): string {
   return format(new Date(), 'yyyy-MM-dd');
@@ -81,14 +115,24 @@ function isExpiredTrashItem(item: { deleted?: boolean; deletedAt?: string | null
 }
 
 export const backend = {
+  getPurgedIds(): PurgedIdsStore {
+    return readPurgedIds();
+  },
+
   async purgeExpiredTrash(): Promise<boolean> {
     if (isTauriRuntime()) return false;
     let changed = false;
+    const purgedSecIds: string[] = [];
+    const purgedNoteIds: string[] = [];
 
     const rawSec = localStorage.getItem(LS_SECTIONS);
     if (rawSec) {
       const secs = JSON.parse(rawSec) as Section[];
-      const kept = secs.filter((s) => !isExpiredTrashItem(s));
+      const kept: Section[] = [];
+      for (const s of secs) {
+        if (isExpiredTrashItem(s)) purgedSecIds.push(s.id);
+        else kept.push(s);
+      }
       if (kept.length !== secs.length) {
         localStorage.setItem(LS_SECTIONS, JSON.stringify(kept));
         changed = true;
@@ -98,12 +142,17 @@ export const backend = {
     const rawNotes = localStorage.getItem(LS_NOTES);
     if (rawNotes) {
       const notes = JSON.parse(rawNotes) as Note[];
-      const kept = notes.filter((n) => !isExpiredTrashItem(n));
+      const kept: Note[] = [];
+      for (const n of notes) {
+        if (isExpiredTrashItem(n)) purgedNoteIds.push(n.id);
+        else kept.push(n);
+      }
       if (kept.length !== notes.length) {
         localStorage.setItem(LS_NOTES, JSON.stringify(kept));
         changed = true;
       }
     }
+    recordPurgedIds(purgedSecIds, purgedNoteIds);
     return changed;
   },
 
@@ -222,10 +271,12 @@ export const backend = {
     );
     const rawNotes = localStorage.getItem(LS_NOTES);
     const noteList: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
+    const removedNoteIds = noteList.filter((n) => n.sectionId === sectionId).map((n) => n.id);
     localStorage.setItem(
       LS_NOTES,
       JSON.stringify(noteList.filter((n) => n.sectionId !== sectionId))
     );
+    recordPurgedIds([sectionId], removedNoteIds);
   },
 
   async listAllNotes(): Promise<Note[]> {
@@ -302,20 +353,35 @@ export const backend = {
     const rawNotes = localStorage.getItem(LS_NOTES);
     const list: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
     localStorage.setItem(LS_NOTES, JSON.stringify(list.filter((n) => n.id !== noteId)));
+    recordPurgedIds([], [noteId]);
   },
 
   async emptyTrash(): Promise<void> {
     if (isTauriRuntime()) return;
+    const purgedSecIds: string[] = [];
+    const purgedNoteIds: string[] = [];
+
     const rawSec = localStorage.getItem(LS_SECTIONS);
     if (rawSec) {
       const secs = JSON.parse(rawSec) as Section[];
-      localStorage.setItem(LS_SECTIONS, JSON.stringify(secs.filter((s) => !s.deleted)));
+      const kept: Section[] = [];
+      for (const s of secs) {
+        if (s.deleted) purgedSecIds.push(s.id);
+        else kept.push(s);
+      }
+      localStorage.setItem(LS_SECTIONS, JSON.stringify(kept));
     }
     const rawNotes = localStorage.getItem(LS_NOTES);
     if (rawNotes) {
       const notes = JSON.parse(rawNotes) as Note[];
-      localStorage.setItem(LS_NOTES, JSON.stringify(notes.filter((n) => !n.deleted)));
+      const kept: Note[] = [];
+      for (const n of notes) {
+        if (n.deleted) purgedNoteIds.push(n.id);
+        else kept.push(n);
+      }
+      localStorage.setItem(LS_NOTES, JSON.stringify(kept));
     }
+    recordPurgedIds(purgedSecIds, purgedNoteIds);
   },
 
   async getOAuthConfig(): Promise<OAuthConfig> {
@@ -399,14 +465,24 @@ export const backend = {
     const readFresh = () => {
       const rawSec = localStorage.getItem(LS_SECTIONS);
       const rawNotes = localStorage.getItem(LS_NOTES);
+      const purged = readPurgedIds();
       return {
         sections: rawSec ? (JSON.parse(rawSec) as Section[]) : [],
         notes: rawNotes ? (JSON.parse(rawNotes) as Note[]) : [],
+        purgedSectionIds: purged.sections,
+        purgedNoteIds: purged.notes,
       };
     };
-    const { result, sections: mergedSec, notes: mergedNotes } = await webSyncGoogleDrive(readFresh);
+    const {
+      result,
+      sections: mergedSec,
+      notes: mergedNotes,
+      purgedSectionIds,
+      purgedNoteIds,
+    } = await webSyncGoogleDrive(readFresh);
     localStorage.setItem(LS_SECTIONS, JSON.stringify(mergedSec));
     localStorage.setItem(LS_NOTES, JSON.stringify(mergedNotes));
+    writePurgedIds({ sections: purgedSectionIds, notes: purgedNoteIds });
     return result;
   },
 

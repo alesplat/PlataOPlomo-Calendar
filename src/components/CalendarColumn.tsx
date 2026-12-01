@@ -306,7 +306,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                         {ev.provider === 'google' ? 'Google Calendar' : 'Teams'}
                       </span>
                       {linkedNote && (
-                        <span style={{ fontSize: 10.5, opacity: 0.75 }}>Con appunti</span>
+                        <span style={{ fontSize: 9.5, opacity: 0.75 }}>Con appunti</span>
                       )}
                     </div>
                   </button>
@@ -324,7 +324,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
             <div
               style={{
                 padding: '10px 10px',
-                fontSize: 12,
+                fontSize: 11,
                 color: 'var(--text-muted)',
                 textAlign: 'center',
               }}

@@ -176,14 +176,20 @@ export const App: React.FC = () => {
       setSyncState('synced');
       setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
 
-      // Non-destructive merge: never overwrite a note or section that was edited locally during sync
+      // Non-destructive merge: never overwrite a note or section that was edited locally during sync,
+      // and never resurrect items that were permanently purged from the Trash.
       const [secList, noteList] = await Promise.all([
         backend.listAllSections(),
         backend.listAllNotes(),
       ]);
+      const purged = backend.getPurgedIds();
+      const purgedSecSet = new Set(purged.sections);
+      const purgedNoteSet = new Set(purged.notes);
+
       setAllSections((prev) => {
-        const byId = new Map(secList.map((s) => [s.id, s]));
+        const byId = new Map(secList.filter((s) => !purgedSecSet.has(s.id)).map((s) => [s.id, s]));
         for (const p of prev) {
+          if (purgedSecSet.has(p.id)) continue;
           const incoming = byId.get(p.id);
           if (incoming && p.updatedAt > incoming.updatedAt) {
             byId.set(p.id, p);
@@ -192,8 +198,13 @@ export const App: React.FC = () => {
         return Array.from(byId.values());
       });
       setAllNotes((prev) => {
-        const byId = new Map(noteList.map((n) => [n.id, n]));
+        const byId = new Map(
+          noteList
+            .filter((n) => !purgedNoteSet.has(n.id) && !purgedSecSet.has(n.sectionId))
+            .map((n) => [n.id, n])
+        );
         for (const p of prev) {
+          if (purgedNoteSet.has(p.id) || purgedSecSet.has(p.sectionId)) continue;
           const incoming = byId.get(p.id);
           if (incoming && p.updatedAt > incoming.updatedAt) {
             byId.set(p.id, p);

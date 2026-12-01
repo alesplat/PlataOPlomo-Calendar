@@ -60,13 +60,13 @@ export const TrashView: React.FC<TrashViewProps> = ({
                 style={{
                   margin: 0,
                   fontFamily: 'var(--font-display)',
-                  fontSize: 20,
+                  fontSize: 19,
                   fontWeight: 800,
                 }}
               >
                 Cestino
               </h1>
-              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+              <div style={{ fontSize: 11, color: 'var(--text-secondary)' }}>
                 Gli elementi nel Cestino vengono eliminati definitivamente in automatico dopo 30 giorni.
               </div>
             </div>
@@ -102,10 +102,10 @@ export const TrashView: React.FC<TrashViewProps> = ({
             >
               <Trash2 size={22} />
             </div>
-            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
+            <div style={{ fontWeight: 700, fontSize: 14, color: 'var(--text-primary)' }}>
               Il Cestino è vuoto
             </div>
-            <div style={{ fontSize: 13 }}>
+            <div style={{ fontSize: 12 }}>
               Le note e le sezioni che elimini compariranno qui e resteranno recuperabili per 30 giorni.
             </div>
           </div>
@@ -124,8 +124,8 @@ export const TrashView: React.FC<TrashViewProps> = ({
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
                         <Folder size={16} style={{ color: pal.dot, flexShrink: 0 }} />
                         <div style={{ minWidth: 0 }}>
-                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>{sec.name}</div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          <div style={{ fontWeight: 700, fontSize: 12.5 }}>{sec.name}</div>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                             Eliminazione automatica tra {rem} {rem === 1 ? 'giorno' : 'giorni'}
                           </div>
                         </div>
@@ -171,7 +171,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                           <div
                             style={{
                               fontWeight: 700,
-                              fontSize: 13.5,
+                              fontSize: 12.5,
                               whiteSpace: 'nowrap',
                               overflow: 'hidden',
                               textOverflow: 'ellipsis',
@@ -179,7 +179,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                           >
                             {note.title.trim() || 'Nota senza titolo'}
                           </div>
-                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                          <div style={{ fontSize: 10.5, color: 'var(--text-muted)' }}>
                             {sec ? sec.name : 'Giornata'} · {dateLabel} · Eliminazione tra {rem}{' '}
                             {rem === 1 ? 'giorno' : 'giorni'}
                           </div>
