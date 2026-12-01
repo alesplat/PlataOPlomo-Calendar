@@ -129,9 +129,9 @@ button {
 .top-bar {
   height: 46px;
   padding: 0 14px;
-  display: flex;
+  display: grid;
+  grid-template-columns: 1fr minmax(200px, 390px) 1fr;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   background: var(--surface);
   flex-shrink: 0;
@@ -141,7 +141,8 @@ button {
   display: flex;
   align-items: center;
   gap: 9px;
-  min-width: 175px;
+  justify-self: start;
+  min-width: 0;
 }
 
 .brand-mark {
@@ -186,7 +187,8 @@ button {
   height: 32px;
   width: 100%;
   max-width: 390px;
-  padding: 0 10px 0 12px;
+  justify-self: center;
+  padding: 0 8px 0 12px;
   border-radius: 999px;
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
@@ -200,8 +202,9 @@ button {
   border-color: var(--outline);
 }
 
-.cmd-trigger span {
+.cmd-trigger > span:not(.kbd-chip) {
   flex: 1;
+  min-width: 0;
   text-align: left;
   white-space: nowrap;
   overflow: hidden;
@@ -209,18 +212,23 @@ button {
 }
 
 .kbd-chip {
+  flex: 0 0 auto;
   font-size: 10px;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
   background: var(--surface-container-high);
   color: var(--text-secondary);
+  white-space: nowrap;
+  text-align: center;
 }
 
 .top-actions {
   display: flex;
   align-items: center;
+  justify-self: end;
   gap: 7px;
+  white-space: nowrap;
 }
 
 .pill-btn {
