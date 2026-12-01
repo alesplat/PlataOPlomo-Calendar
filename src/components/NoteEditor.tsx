@@ -401,6 +401,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               </span>
             </>
           )}
+          {note.syncGroupId && (
+            <span
+              className="meta-chip accent"
+              title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
+            >
+              <Link2 size={11} /> Copia sincronizzata
+            </span>
+          )}
           <span className="meta-chip">
             <Check size={11} /> Salvato · {format(parseISO(note.updatedAt), 'HH:mm')}
           </span>

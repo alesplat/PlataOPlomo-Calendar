@@ -22,8 +22,8 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
       <div className="login-card">
         <div className="login-header">
           <div className="login-logo-row">
-            <div className="brand-mark" style={{ width: 34, height: 34, fontSize: 15 }}>
-              G
+            <div className="brand-mark brand-mark-img" style={{ width: 34, height: 34 }}>
+              <img src="./icon-192.png" alt="Giorno" />
             </div>
             <span className="brand-name" style={{ fontSize: 18 }}>
               Giorno

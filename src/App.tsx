@@ -398,7 +398,7 @@ export const App: React.FC = () => {
       sections[0] || {
         id: 'giornata',
         name: 'Giornata',
-        color: 'sage' as SectionColorKey,
+        color: 'slate' as SectionColorKey,
         isDefault: true,
         sortOrder: 0,
         createdAt: '',
@@ -409,7 +409,7 @@ export const App: React.FC = () => {
 
   // Dynamic M3 Expressive section tonal CSS variables
   const accentVars = useMemo(() => {
-    const pal = SECTION_PALETTES[activeSection.color] || SECTION_PALETTES.sage;
+    const pal = SECTION_PALETTES[activeSection.color] || SECTION_PALETTES.slate;
     const mode = theme === 'dark' ? pal.dark : pal.light;
     return {
       '--accent': mode.primary,
@@ -578,21 +578,39 @@ export const App: React.FC = () => {
     [notesInActiveSection, activeSection.id, setActiveSectionNoteSortMode, scheduleDriveSync]
   );
 
-  // Atomic field-level patch: never clobbers concurrent title/body/section updates
+  // Atomic field-level patch: never clobbers concurrent title/body/section updates,
+  // and keeps all copies sharing the same syncGroupId live-aligned
   const handlePatchNote = useCallback(
     (noteId: string, patch: NotePatch) => {
       const cur = allNotesRef.current.find((n) => n.id === noteId);
+      const groupId = cur?.syncGroupId || null;
       const updatedAt = nextUpdatedAt(cur?.updatedAt);
+
+      const mirroredContent: Partial<Pick<Note, 'title' | 'contentHtml'>> = {};
+      if (patch.title !== undefined) mirroredContent.title = patch.title;
+      if (patch.contentHtml !== undefined) mirroredContent.contentHtml = patch.contentHtml;
+      const shouldMirror =
+        Boolean(groupId) &&
+        (mirroredContent.title !== undefined || mirroredContent.contentHtml !== undefined);
+
       setAllNotes((prev) =>
-        prev.map((n) =>
-          n.id === noteId
-            ? {
-                ...n,
-                ...patch,
-                updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
-              }
-            : n
-        )
+        prev.map((n) => {
+          if (n.id === noteId) {
+            return {
+              ...n,
+              ...patch,
+              updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
+            };
+          }
+          if (shouldMirror && !n.deleted && n.syncGroupId === groupId) {
+            return {
+              ...n,
+              ...mirroredContent,
+              updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
+            };
+          }
+          return n;
+        })
       );
       backend.patchNote(noteId, { ...patch, updatedAt });
       scheduleDriveSync();
@@ -635,7 +653,7 @@ export const App: React.FC = () => {
     [scheduleDriveSync, showToast]
   );
 
-  // Copy Note to another (or same) section
+  // Copy/Duplicate Note as a live-synced copy (editing any copy keeps all copies aligned)
   const handleCopyNoteToSection = useCallback(
     async (noteId: string, targetSectionId: string) => {
       const sourceNote = allNotesRef.current.find((n) => n.id === noteId && !n.deleted);
@@ -644,30 +662,39 @@ export const App: React.FC = () => {
 
       const isSameSection = sourceNote.sectionId === targetSectionId;
       const now = nextUpdatedAt(sourceNote.updatedAt);
-      const baseTitle = sourceNote.title.trim();
-      const copiedTitle = isSameSection
-        ? `${baseTitle || 'Nota senza titolo'} (copia)`
-        : sourceNote.title;
+      const groupId = sourceNote.syncGroupId || createId('syncgrp');
+      const needsGroupAttach = !sourceNote.syncGroupId;
 
       const copiedNote: Note = {
         id: createId('note'),
         sectionId: targetSectionId,
         dateIso: sourceNote.dateIso,
-        title: copiedTitle,
+        title: sourceNote.title,
         contentHtml: sourceNote.contentHtml,
         linkedEvent: sourceNote.linkedEvent ? { ...sourceNote.linkedEvent } : null,
+        syncGroupId: groupId,
         createdAt: now,
         updatedAt: now,
         deleted: false,
         deletedAt: null,
       };
 
-      setAllNotes((prev) => sortNotesDeterministic([copiedNote, ...prev]));
+      setAllNotes((prev) => {
+        const updatedPrev = needsGroupAttach
+          ? prev.map((n) =>
+              n.id === sourceNote.id
+                ? { ...n, syncGroupId: groupId, updatedAt: nextUpdatedAt(n.updatedAt, now) }
+                : n
+            )
+          : prev;
+        return sortNotesDeterministic([copiedNote, ...updatedPrev]);
+      });
+
       if (isSameSection) {
         setActiveNoteId(copiedNote.id);
-        showToast(`Nota duplicata in «${targetSec.name}»`);
+        showToast(`Copia sincronizzata creata in «${targetSec.name}»`);
       } else {
-        showToast(`Nota copiata in «${targetSec.name}»`, 'Apri', () => {
+        showToast(`Copia sincronizzata creata in «${targetSec.name}»`, 'Apri', () => {
           setIsTrashView(false);
           setActiveSectionId(targetSectionId);
           setSelectedDateIso(copiedNote.dateIso);
@@ -676,6 +703,9 @@ export const App: React.FC = () => {
         });
       }
 
+      if (needsGroupAttach) {
+        await backend.patchNote(sourceNote.id, { syncGroupId: groupId, updatedAt: now });
+      }
       await backend.upsertNote(copiedNote);
       scheduleDriveSync();
     },

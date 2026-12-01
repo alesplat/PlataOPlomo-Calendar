@@ -35,7 +35,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="top-bar">
       <div className="brand">
-        <div className="brand-mark">G</div>
+        <div className="brand-mark brand-mark-img">
+          <img src="./icon-192.png" alt="Giorno" />
+        </div>
         <span className="brand-name">Giorno</span>
       </div>
 

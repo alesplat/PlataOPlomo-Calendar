@@ -31,7 +31,10 @@ import {
   Download,
   FolderInput,
   Italic,
+  Link2,
   List,
+  Maximize2,
+  Minimize2,
   Minus,
   PenLine,
   Plus,
@@ -146,6 +149,7 @@ interface NoteQuickActionsProps {
   note: Note;
   section: Section;
   sections: Section[];
+  onOpenFullscreen?: (note: Note) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -155,6 +159,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   note,
   section,
   sections,
+  onOpenFullscreen,
   onMoveNoteToSection,
   onCopyNoteToSection,
   onRequestDeleteNote,
@@ -185,6 +190,19 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
 
   return (
     <div className="giornata-card-actions" ref={wrapRef}>
+      {onOpenFullscreen && (
+        <button
+          type="button"
+          className="icon-btn-sm"
+          title="Apri nota a tutto schermo"
+          onClick={(e) => {
+            e.stopPropagation();
+            onOpenFullscreen(note);
+          }}
+        >
+          <Maximize2 size={12} />
+        </button>
+      )}
       <div className="m3-dropdown-anchor">
         <button
           type="button"
@@ -348,6 +366,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(activeNoteId);
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
+  const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_FONT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
@@ -359,6 +378,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
+
+  // Close fullscreen overlay on Escape
+  useEffect(() => {
+    if (!fullscreenNoteId) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setFullscreenNoteId(null);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [fullscreenNoteId]);
 
   // Close popovers on outside click / Escape
   useEffect(() => {
@@ -1027,6 +1056,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 note={linkedNote}
                                 section={section}
                                 sections={sections}
+                                onOpenFullscreen={(n) => {
+                                  setFullscreenNoteId(n.id);
+                                  setFocusedNoteId(n.id);
+                                  onSelectNote(n.id);
+                                }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onRequestDeleteNote={onRequestDeleteNote}
@@ -1104,6 +1138,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 <span className="giornata-cursor-pulse" /> Attiva
                               </span>
                             )}
+                            {note.syncGroupId && (
+                              <span
+                                className="giornata-sync-pill"
+                                title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
+                              >
+                                <Link2 size={10} /> Sync
+                              </span>
+                            )}
                             <input
                               className="giornata-note-title-input"
                               value={note.title}
@@ -1123,6 +1165,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 note={note}
                                 section={section}
                                 sections={sections}
+                                onOpenFullscreen={(n) => {
+                                  setFullscreenNoteId(n.id);
+                                  setFocusedNoteId(n.id);
+                                  onSelectNote(n.id);
+                                }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onRequestDeleteNote={onRequestDeleteNote}
@@ -1171,6 +1218,186 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Fullscreen Note Overlay */}
+      {fullscreenNoteId && (() => {
+        const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId && !n.deleted);
+        if (!fsNote) return null;
+        return (
+          <div
+            className="giornata-fullscreen-overlay"
+            onClick={() => setFullscreenNoteId(null)}
+            role="dialog"
+            aria-modal="true"
+            aria-label="Nota a tutto schermo"
+          >
+            <div className="giornata-fullscreen-sheet" onClick={(e) => e.stopPropagation()}>
+              <div className="giornata-fullscreen-top">
+                <div className="editor-breadcrumb">
+                  <CalendarDays size={13} />
+                  <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Giornata</span>
+                  <span>›</span>
+                  <span style={{ textTransform: 'capitalize' }}>
+                    {format(parseISO(fsNote.dateIso), 'EEEE d MMMM yyyy', { locale: it })}
+                  </span>
+                  {fsNote.syncGroupId && (
+                    <span
+                      className="giornata-sync-pill"
+                      title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
+                    >
+                      <Link2 size={10} /> Sync
+                    </span>
+                  )}
+                </div>
+
+                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                  <NoteQuickActions
+                    note={fsNote}
+                    section={section}
+                    sections={sections}
+                    onMoveNoteToSection={(id, targetSec) => {
+                      setFullscreenNoteId(null);
+                      onMoveNoteToSection(id, targetSec);
+                    }}
+                    onCopyNoteToSection={onCopyNoteToSection}
+                    onRequestDeleteNote={(n) => {
+                      setFullscreenNoteId(null);
+                      onRequestDeleteNote(n);
+                    }}
+                  />
+                  <button
+                    type="button"
+                    className="pill-btn tonal"
+                    style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                    onClick={() => setFullscreenNoteId(null)}
+                    title="Esci da tutto schermo (Esc)"
+                  >
+                    <Minimize2 size={12} /> Chiudi tutto schermo
+                  </button>
+                </div>
+              </div>
+
+              <div className="giornata-fullscreen-header">
+                {fsNote.linkedEvent ? (
+                  <div className="giornata-event-head-left" style={{ marginBottom: 4 }}>
+                    <span className="meta-chip accent">
+                      <Clock size={11} />
+                      {fsNote.linkedEvent.startTime}
+                      {fsNote.linkedEvent.endTime ? ` – ${fsNote.linkedEvent.endTime}` : ''}
+                    </span>
+                    <span className={`provider-badge ${fsNote.linkedEvent.provider}`}>
+                      <Video size={11} />
+                      {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}
+                    </span>
+                    <span className="editor-title-input" style={{ width: 'auto', fontSize: 20 }}>
+                      {fsNote.linkedEvent.title}
+                    </span>
+                  </div>
+                ) : (
+                  <input
+                    className="editor-title-input"
+                    value={fsNote.title}
+                    placeholder="Titolo della nota..."
+                    onChange={(e) => onPatchNote(fsNote.id, { title: e.target.value })}
+                  />
+                )}
+
+                {/* Formatting toolbar inside fullscreen */}
+                <div className="m3-toolbar" style={{ marginTop: 6 }}>
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applySelectionFontSize(selectionFontSize - 2)}
+                    title="Riduci dimensione testo"
+                  >
+                    <Minus size={12} />
+                  </button>
+                  <span style={{ fontSize: 11, fontWeight: 700, padding: '0 6px' }}>
+                    {selectionFontSize}
+                  </span>
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => applySelectionFontSize(selectionFontSize + 2)}
+                    title="Aumenta dimensione testo"
+                  >
+                    <Plus size={12} />
+                  </button>
+                  <span className="tb-divider" />
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('bold') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleBold().run()}
+                    title="Grassetto"
+                  >
+                    <Bold size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('italic') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleItalic().run()}
+                    title="Corsivo"
+                  >
+                    <Italic size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleUnderline().run()}
+                    title="Sottolineato"
+                  >
+                    <UnderlineIcon size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleStrike().run()}
+                    title="Barrato"
+                  >
+                    <Strikethrough size={14} />
+                  </button>
+                  <span className="tb-divider" />
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('taskList') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleTaskList().run()}
+                    title="Checkbox"
+                  >
+                    <CheckSquare size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tb-btn ${editorReady && activeEditor?.isActive('bulletList') ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => activeEditor?.chain().focus().toggleBulletList().run()}
+                    title="Elenco puntato"
+                  >
+                    <List size={14} />
+                  </button>
+                </div>
+              </div>
+
+              <div className="giornata-fullscreen-body">
+                <FeedNoteBody
+                  key={`fs_${fsNote.id}`}
+                  note={fsNote}
+                  autoFocus
+                  onPatchNote={onPatchNote}
+                  onEditorFocus={handleEditorFocus}
+                  onSelectionStateChange={syncSelectionState}
+                />
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </main>
   );
 };

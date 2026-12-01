@@ -51,6 +51,7 @@ export interface Note {
   contentHtml: string;
   linkedEvent?: CalendarEvent | null;
   sortOrder?: number;
+  syncGroupId?: string | null;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;

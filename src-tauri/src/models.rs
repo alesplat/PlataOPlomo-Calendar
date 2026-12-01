@@ -40,6 +40,8 @@ pub struct Note {
     pub linked_event: Option<CalendarEvent>,
     #[serde(default)]
     pub sort_order: Option<i64>,
+    #[serde(default)]
+    pub sync_group_id: Option<String>,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default)]

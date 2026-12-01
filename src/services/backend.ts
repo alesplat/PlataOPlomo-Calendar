@@ -56,7 +56,7 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
     {
       id: 'giornata',
       name: 'Giornata',
-      color: 'sage',
+      color: 'slate',
       isDefault: true,
       sortOrder: 0,
       createdAt: now,
@@ -144,7 +144,13 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
   if (hasGiornata) {
     return sections.map((s) =>
       s.isDefault || s.id === 'giornata'
-        ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+        ? {
+            ...s,
+            color: s.color === 'sage' ? 'slate' : s.color,
+            isDefault: true,
+            deleted: false,
+            deletedAt: null,
+          }
         : s
     );
   }
@@ -153,7 +159,7 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
     {
       id: 'giornata',
       name: 'Giornata',
-      color: 'sage',
+      color: 'slate',
       isDefault: true,
       sortOrder: 0,
       createdAt: now,
@@ -498,12 +504,19 @@ export const backend = {
 
   /**
    * Atomically patches specific fields of a single note without ever overwriting
-   * concurrent edits to other fields (e.g. title vs contentHtml vs sectionId).
+   * concurrent edits to other fields. If the note belongs to a syncGroupId and
+   * title or contentHtml changes, all active copies in the group are kept aligned.
    */
   async patchNote(
     noteId: string,
     patch: Partial<Omit<Note, 'id' | 'createdAt'>>
   ): Promise<Note | null> {
+    const mirroredContentPatch: Partial<Pick<Note, 'title' | 'contentHtml'>> = {};
+    if (patch.title !== undefined) mirroredContentPatch.title = patch.title;
+    if (patch.contentHtml !== undefined) mirroredContentPatch.contentHtml = patch.contentHtml;
+    const hasMirroredChange =
+      mirroredContentPatch.title !== undefined || mirroredContentPatch.contentHtml !== undefined;
+
     if (isTauriRuntime()) {
       const all = await this.listAllNotes();
       const target = all.find((n) => n.id === noteId);
@@ -513,8 +526,28 @@ export const backend = {
         ...patch,
         updatedAt: nextUpdatedAt(target.updatedAt, patch.updatedAt),
       };
-      return invoke<Note>('upsert_note', { note: merged });
+      await invoke<Note>('upsert_note', { note: merged });
+
+      const groupId = merged.syncGroupId;
+      if (groupId && hasMirroredChange) {
+        const siblings = all.filter(
+          (n) => !n.deleted && n.id !== noteId && n.syncGroupId === groupId
+        );
+        await Promise.all(
+          siblings.map((sib) =>
+            invoke<Note>('upsert_note', {
+              note: {
+                ...sib,
+                ...mirroredContentPatch,
+                updatedAt: nextUpdatedAt(sib.updatedAt, merged.updatedAt),
+              },
+            })
+          )
+        );
+      }
+      return merged;
     }
+
     hydrateWebStoreIfNeeded();
     const idx = memNotes.findIndex((n) => n.id === noteId);
     if (idx < 0) return null;
@@ -524,7 +557,19 @@ export const backend = {
       ...patch,
       updatedAt: nextUpdatedAt(cur.updatedAt, patch.updatedAt),
     };
-    memNotes = memNotes.map((n, i) => (i === idx ? merged : n));
+    const groupId = merged.syncGroupId;
+
+    memNotes = memNotes.map((n, i) => {
+      if (i === idx) return merged;
+      if (groupId && hasMirroredChange && !n.deleted && n.syncGroupId === groupId) {
+        return {
+          ...n,
+          ...mirroredContentPatch,
+          updatedAt: nextUpdatedAt(n.updatedAt, merged.updatedAt),
+        };
+      }
+      return n;
+    });
     flushNotesToStorage();
     return merged;
   },
