@@ -32,6 +32,7 @@ import { SECTION_PALETTES } from '../theme';
 import { FontSize } from '../extensions/FontSize';
 import { DEFAULT_LINE_HEIGHT, LineHeight } from '../extensions/LineHeight';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
+import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import type { CalendarEvent, Note, Section } from '../types';
 
 const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
@@ -69,11 +70,14 @@ interface NoteEditorProps {
   note: Note | null;
   section: Section;
   sections: Section[];
+  allNotes: Note[];
   selectedDateIso: string;
   availableEvents: CalendarEvent[];
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onJumpToNote: (targetNote: Note) => void;
+  onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
   onCreateNote: () => void;
 }
@@ -82,10 +86,13 @@ interface ActiveNoteEditorProps {
   note: Note;
   section: Section;
   sections: Section[];
+  allNotes: Note[];
   availableEvents: CalendarEvent[];
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onJumpToNote: (targetNote: Note) => void;
+  onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
@@ -93,10 +100,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   note,
   section,
   sections,
+  allNotes,
   availableEvents,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
+  onJumpToNote,
+  onUnlinkSyncedCopy,
   onRequestDeleteNote,
 }) => {
   // Locked note ID for the entire lifecycle of this keyed instance
@@ -401,14 +411,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               </span>
             </>
           )}
-          {note.syncGroupId && (
-            <span
-              className="meta-chip accent"
-              title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
-            >
-              <Link2 size={11} /> Copia sincronizzata
-            </span>
-          )}
+          <SyncedCopiesBadge
+            note={note}
+            allNotes={allNotes}
+            sections={sections}
+            onJumpToNote={onJumpToNote}
+            onUnlinkCopy={onUnlinkSyncedCopy}
+          />
           <span className="meta-chip">
             <Check size={11} /> Salvato · {format(parseISO(note.updatedAt), 'HH:mm')}
           </span>
@@ -694,11 +703,14 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   note,
   section,
   sections,
+  allNotes,
   selectedDateIso,
   availableEvents,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
+  onJumpToNote,
+  onUnlinkSyncedCopy,
   onRequestDeleteNote,
   onCreateNote,
 }) => {
@@ -755,10 +767,13 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       note={note}
       section={section}
       sections={sections}
+      allNotes={allNotes}
       availableEvents={availableEvents}
       onPatchNote={onPatchNote}
       onMoveNoteToSection={onMoveNoteToSection}
       onCopyNoteToSection={onCopyNoteToSection}
+      onJumpToNote={onJumpToNote}
+      onUnlinkSyncedCopy={onUnlinkSyncedCopy}
       onRequestDeleteNote={onRequestDeleteNote}
     />
   );

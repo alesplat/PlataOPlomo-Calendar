@@ -712,6 +712,44 @@ export const App: React.FC = () => {
     [scheduleDriveSync, showToast]
   );
 
+  // Detach a single copy from its synced group so future edits remain independent
+  const handleUnlinkSyncedCopy = useCallback(
+    async (noteId: string) => {
+      const target = allNotesRef.current.find((n) => n.id === noteId && !n.deleted);
+      if (!target || !target.syncGroupId) return;
+      const groupId = target.syncGroupId;
+      const remainingSiblings = allNotesRef.current.filter(
+        (n) => !n.deleted && n.id !== noteId && n.syncGroupId === groupId
+      );
+      const orphanSiblingId = remainingSiblings.length === 1 ? remainingSiblings[0].id : null;
+      const now = nextUpdatedAt(target.updatedAt);
+
+      setAllNotes((prev) =>
+        prev.map((n) => {
+          if (n.id === noteId || (orphanSiblingId && n.id === orphanSiblingId)) {
+            return { ...n, syncGroupId: null, updatedAt: nextUpdatedAt(n.updatedAt, now) };
+          }
+          return n;
+        })
+      );
+
+      await backend.patchNote(noteId, { syncGroupId: null, updatedAt: now });
+      if (orphanSiblingId) {
+        await backend.patchNote(orphanSiblingId, { syncGroupId: null, updatedAt: now });
+      }
+      showToast('Copia scollegata: le modifiche ora restano indipendenti');
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
+  );
+
+  const handleJumpToNote = useCallback((targetNote: Note) => {
+    setIsTrashView(false);
+    setActiveSectionId(targetNote.sectionId);
+    setSelectedDateIso(targetNote.dateIso);
+    setActiveNoteId(targetNote.id);
+  }, []);
+
   // Move Note to Trash (with confirmation)
   const handleRequestDeleteNote = useCallback(
     (note: Note) => {
@@ -1094,6 +1132,7 @@ export const App: React.FC = () => {
           <GiornataFeedView
             section={activeSection}
             sections={sections}
+            allNotes={notes}
             selectedDateIso={selectedDateIso}
             onSelectDate={setSelectedDateIso}
             notesInSection={notesInActiveSection}
@@ -1104,6 +1143,8 @@ export const App: React.FC = () => {
             onCreateNoteForDate={(dateIso, linkedEvent) => handleCreateNote(linkedEvent, dateIso)}
             onMoveNoteToSection={handleMoveNoteToSection}
             onCopyNoteToSection={handleCopyNoteToSection}
+            onJumpToNote={handleJumpToNote}
+            onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
             onRequestDeleteNote={handleRequestDeleteNote}
           />
         ) : (
@@ -1136,11 +1177,14 @@ export const App: React.FC = () => {
               note={activeNote}
               section={activeSection}
               sections={sections}
+              allNotes={notes}
               selectedDateIso={selectedDateIso}
               availableEvents={eventsForSelectedDate}
               onPatchNote={handlePatchNote}
               onMoveNoteToSection={handleMoveNoteToSection}
               onCopyNoteToSection={handleCopyNoteToSection}
+              onJumpToNote={handleJumpToNote}
+              onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
               onRequestDeleteNote={handleRequestDeleteNote}
               onCreateNote={() => handleCreateNote()}
             />

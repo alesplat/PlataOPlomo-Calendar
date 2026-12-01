@@ -2213,6 +2213,42 @@ body.is-resizing-pane * {
   flex-shrink: 0;
 }
 
+.giornata-sync-pill.clickable,
+.meta-chip.clickable {
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, filter 0.14s ease;
+}
+
+.giornata-sync-pill.clickable:hover,
+.giornata-sync-pill.clickable.open {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.meta-chip.clickable:hover,
+.meta-chip.clickable.open {
+  filter: brightness(0.95);
+}
+
+.m3-dropdown-menu.sync-copies-menu {
+  width: 224px;
+}
+
+.sync-copies-divider {
+  height: 1px;
+  background: var(--outline-subtle);
+  margin: 4px 4px;
+}
+
+.sync-unlink-btn {
+  color: var(--danger);
+}
+
+.sync-unlink-btn:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
 .giornata-fullscreen-overlay {
   position: fixed;
   inset: 0;

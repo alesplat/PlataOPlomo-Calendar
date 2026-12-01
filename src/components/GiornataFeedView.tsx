@@ -31,7 +31,6 @@ import {
   Download,
   FolderInput,
   Italic,
-  Link2,
   List,
   Maximize2,
   Minimize2,
@@ -53,6 +52,7 @@ import {
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
+import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -320,6 +320,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
 interface GiornataFeedViewProps {
   section: Section;
   sections: Section[];
+  allNotes: Note[];
   selectedDateIso: string;
   onSelectDate: (iso: string) => void;
   notesInSection: Note[];
@@ -330,12 +331,15 @@ interface GiornataFeedViewProps {
   onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onJumpToNote: (targetNote: Note) => void;
+  onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   section,
   sections,
+  allNotes,
   selectedDateIso,
   onSelectDate,
   notesInSection,
@@ -346,6 +350,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onCreateNoteForDate,
   onMoveNoteToSection,
   onCopyNoteToSection,
+  onJumpToNote,
+  onUnlinkSyncedCopy,
   onRequestDeleteNote,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
@@ -1049,6 +1055,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 {ev.provider === 'google' ? 'Google' : 'Teams'}
                               </span>
                               <span className="giornata-event-title">{ev.title}</span>
+                              {linkedNote && showEventEditor && (
+                                <SyncedCopiesBadge
+                                  note={linkedNote}
+                                  allNotes={allNotes}
+                                  sections={sections}
+                                  compact
+                                  onJumpToNote={onJumpToNote}
+                                  onUnlinkCopy={onUnlinkSyncedCopy}
+                                />
+                              )}
                             </div>
 
                             {linkedNote && showEventEditor && (
@@ -1138,14 +1154,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 <span className="giornata-cursor-pulse" /> Attiva
                               </span>
                             )}
-                            {note.syncGroupId && (
-                              <span
-                                className="giornata-sync-pill"
-                                title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
-                              >
-                                <Link2 size={10} /> Sync
-                              </span>
-                            )}
+                            <SyncedCopiesBadge
+                              note={note}
+                              allNotes={allNotes}
+                              sections={sections}
+                              compact
+                              onJumpToNote={onJumpToNote}
+                              onUnlinkCopy={onUnlinkSyncedCopy}
+                            />
                             <input
                               className="giornata-note-title-input"
                               value={note.title}
@@ -1240,14 +1256,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <span style={{ textTransform: 'capitalize' }}>
                     {format(parseISO(fsNote.dateIso), 'EEEE d MMMM yyyy', { locale: it })}
                   </span>
-                  {fsNote.syncGroupId && (
-                    <span
-                      className="giornata-sync-pill"
-                      title="Nota sincronizzata: le modifiche si allineano automaticamente su tutte le copie"
-                    >
-                      <Link2 size={10} /> Sync
-                    </span>
-                  )}
+                  <SyncedCopiesBadge
+                    note={fsNote}
+                    allNotes={allNotes}
+                    sections={sections}
+                    compact
+                    onJumpToNote={(target) => {
+                      setFullscreenNoteId(null);
+                      onJumpToNote(target);
+                    }}
+                    onUnlinkCopy={onUnlinkSyncedCopy}
+                  />
                 </div>
 
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
