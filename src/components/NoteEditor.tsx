@@ -73,6 +73,8 @@ interface NoteEditorProps {
   allNotes: Note[];
   selectedDateIso: string;
   availableEvents: CalendarEvent[];
+  autoFocusTitle?: boolean;
+  onConsumeFocusTitle?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -88,6 +90,8 @@ interface ActiveNoteEditorProps {
   sections: Section[];
   allNotes: Note[];
   availableEvents: CalendarEvent[];
+  autoFocusTitle?: boolean;
+  onConsumeFocusTitle?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -102,6 +106,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   sections,
   allNotes,
   availableEvents,
+  autoFocusTitle = false,
+  onConsumeFocusTitle,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
@@ -123,6 +129,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
+  const titleInputRef = useRef<HTMLInputElement | null>(null);
+
+  useEffect(() => {
+    if (autoFocusTitle && titleInputRef.current) {
+      titleInputRef.current.focus();
+      onConsumeFocusTitle?.();
+    }
+  }, [autoFocusTitle, onConsumeFocusTitle]);
 
   useEffect(() => {
     if (!openMenu && !headerMenu) return;
@@ -383,10 +397,17 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         </div>
 
         <input
+          ref={titleInputRef}
           className="editor-title-input"
           value={note.title}
           placeholder="Titolo della nota..."
           onChange={(e) => onPatchNote(lockedNoteId, { title: e.target.value })}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              editor?.commands.focus('start');
+            }
+          }}
         />
 
         <div className="editor-meta-row">
@@ -706,6 +727,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   allNotes,
   selectedDateIso,
   availableEvents,
+  autoFocusTitle,
+  onConsumeFocusTitle,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
@@ -769,6 +792,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       sections={sections}
       allNotes={allNotes}
       availableEvents={availableEvents}
+      autoFocusTitle={autoFocusTitle}
+      onConsumeFocusTitle={onConsumeFocusTitle}
       onPatchNote={onPatchNote}
       onMoveNoteToSection={onMoveNoteToSection}
       onCopyNoteToSection={onCopyNoteToSection}

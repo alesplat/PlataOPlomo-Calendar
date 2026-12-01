@@ -335,6 +335,8 @@ interface GiornataFeedViewProps {
   onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
   onDiscardEmptyNote: (noteId: string) => void;
+  focusTitleNoteId?: string | null;
+  onConsumeFocusTitle?: () => void;
 }
 
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
@@ -355,6 +357,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onUnlinkSyncedCopy,
   onRequestDeleteNote,
   onDiscardEmptyNote,
+  focusTitleNoteId,
+  onConsumeFocusTitle,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
 
@@ -383,6 +387,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
+  const titleInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
@@ -576,8 +581,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
     onSelectDate(dateIso);
     await onCreateNoteForDate(dateIso, linkedEvent);
-    setAutoFocusNoteId('__next__');
+    if (linkedEvent) {
+      setAutoFocusNoteId('__next__');
+    }
   };
+
+  useEffect(() => {
+    if (!focusTitleNoteId) return;
+    const input = titleInputRefs.current.get(focusTitleNoteId);
+    if (input) {
+      setFocusedNoteId(focusTitleNoteId);
+      input.focus();
+      onConsumeFocusTitle?.();
+    }
+  }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle]);
 
   useEffect(() => {
     if (autoFocusNoteId === '__next__' && activeNoteId) {
@@ -1185,6 +1202,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               onUnlinkCopy={onUnlinkSyncedCopy}
                             />
                             <input
+                              ref={(el) => {
+                                if (el) titleInputRefs.current.set(note.id, el);
+                                else titleInputRefs.current.delete(note.id);
+                              }}
                               className="giornata-note-title-input"
                               value={note.title}
                               placeholder="Titolo della nota..."
@@ -1192,6 +1213,15 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onSelectDate(dayIso);
                                 setFocusedNoteId(note.id);
                                 onSelectNote(note.id);
+                              }}
+                              onKeyDown={(e) => {
+                                if (e.key === 'Enter') {
+                                  e.preventDefault();
+                                  const bodyEl = noteCardRefs.current
+                                    .get(note.id)
+                                    ?.querySelector('.ProseMirror') as HTMLElement | null;
+                                  bodyEl?.focus();
+                                }
                               }}
                               onChange={(e) => onPatchNote(note.id, { title: e.target.value })}
                             />
@@ -1218,7 +1248,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           <FeedNoteBody
                             key={note.id}
                             note={note}
-                            autoFocus={autoFocusNoteId === note.id}
                             onPatchNote={onPatchNote}
                             onEditorFocus={handleEditorFocus}
                             onSelectionStateChange={syncSelectionState}

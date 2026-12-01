@@ -135,6 +135,7 @@ export const App: React.FC = () => {
     return Number.isFinite(saved) && saved >= 200 && saved <= 480 ? saved : 266;
   });
   const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
+  const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
 
   const startPaneResize = useCallback(
     (pane: 'sidebar' | 'notes', e: React.PointerEvent<HTMLDivElement>) => {
@@ -505,6 +506,9 @@ export const App: React.FC = () => {
       setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
       setSelectedDateIso(targetDateIso);
       setActiveNoteId(newNote.id);
+      if (!linkedEvent) {
+        setFocusTitleNoteId(newNote.id);
+      }
       await backend.upsertNote(newNote);
       scheduleDriveSync();
     },
@@ -1160,6 +1164,8 @@ export const App: React.FC = () => {
             onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
             onRequestDeleteNote={handleRequestDeleteNote}
             onDiscardEmptyNote={handleDiscardEmptyNote}
+            focusTitleNoteId={focusTitleNoteId}
+            onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
           />
         ) : (
           <>
@@ -1194,6 +1200,8 @@ export const App: React.FC = () => {
               allNotes={notes}
               selectedDateIso={selectedDateIso}
               availableEvents={eventsForSelectedDate}
+              autoFocusTitle={Boolean(activeNote && focusTitleNoteId === activeNote.id)}
+              onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
               onPatchNote={handlePatchNote}
               onMoveNoteToSection={handleMoveNoteToSection}
               onCopyNoteToSection={handleCopyNoteToSection}
