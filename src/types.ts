@@ -15,6 +15,7 @@ export type SectionColorKey =
   | 'sky';
 
 export type SectionSortMode = 'manual' | 'name-asc' | 'name-desc' | 'created-asc' | 'created-desc';
+export type NoteSortMode = 'manual' | 'name-asc' | 'name-desc' | 'created-asc' | 'created-desc';
 
 export type Granularity = 'month' | 'week' | 'day';
 export type ThemeMode = 'light' | 'dark';
@@ -49,6 +50,7 @@ export interface Note {
   title: string;
   contentHtml: string;
   linkedEvent?: CalendarEvent | null;
+  sortOrder?: number;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;

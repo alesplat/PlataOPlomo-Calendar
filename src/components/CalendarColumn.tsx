@@ -1,425 +1,248 @@
-import React, { useMemo } from 'react';
-import {
-  addDays,
-  addMonths,
-  addWeeks,
-  eachDayOfInterval,
-  endOfMonth,
-  endOfWeek,
-  format,
-  getISOWeek,
-  isSameMonth,
-  parseISO,
-  startOfMonth,
-  startOfWeek,
-  subDays,
-  subMonths,
-  subWeeks,
-} from 'date-fns';
+import React, { useEffect, useRef, useState } from 'react';
+import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
-import { ChevronLeft, ChevronRight, Plus, FileText, Video } from 'lucide-react';
-import type { CalendarEvent, Granularity, Note, Section } from '../types';
+import {
+  ArrowDownAZ,
+  ArrowUpDown,
+  ArrowUpZA,
+  Check,
+  Clock,
+  FileText,
+  GripVertical,
+  Plus,
+} from 'lucide-react';
+import type { Note, NoteSortMode, Section } from '../types';
 
 export const NOTE_DRAG_MIME = 'application/x-giorno-note-id';
 
 interface CalendarColumnProps {
   activeSection: Section;
-  selectedDateIso: string;
-  granularity: Granularity;
-  onChangeGranularity: (g: Granularity) => void;
-  onSelectDate: (iso: string) => void;
   notesInSection: Note[];
-  eventsForDate: CalendarEvent[];
-  allEvents: CalendarEvent[];
   activeNoteId: string | null;
+  sortMode: NoteSortMode;
+  onSortNotes: (mode: Exclude<NoteSortMode, 'manual'>) => void;
+  onReorderNotes: (draggedId: string, targetId: string, position: 'before' | 'after') => void;
   onSelectNote: (noteId: string) => void;
-  onJumpToSectionNote: (note: Note) => void;
-  onOpenOrCreateEventNote: (event: CalendarEvent) => void;
   onCreateFreeNote: () => void;
 }
 
-const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
-
 export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   activeSection,
-  selectedDateIso,
-  granularity,
-  onChangeGranularity,
-  onSelectDate,
   notesInSection,
-  eventsForDate,
-  allEvents,
   activeNoteId,
+  sortMode,
+  onSortNotes,
+  onReorderNotes,
   onSelectNote,
-  onJumpToSectionNote,
-  onOpenOrCreateEventNote,
   onCreateFreeNote,
 }) => {
-  const selectedDate = useMemo(() => parseISO(selectedDateIso), [selectedDateIso]);
-  const todayIso = format(new Date(), 'yyyy-MM-dd');
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
 
-  // Set of dates that have notes in the active section (or events if in default Giornata)
-  const datesWithContent = useMemo(() => {
-    const set = new Set<string>();
-    for (const n of notesInSection) {
-      if (!n.deleted) set.add(n.dateIso);
-    }
-    if (activeSection.isDefault) {
-      for (const ev of allEvents) {
-        set.add(ev.dateIso);
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showSortMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setShowSortMenu(false);
       }
-    }
-    return set;
-  }, [notesInSection, allEvents, activeSection.isDefault]);
-
-  const monthDays = useMemo(() => {
-    const start = startOfWeek(startOfMonth(selectedDate), { weekStartsOn: 1 });
-    const end = endOfWeek(endOfMonth(selectedDate), { weekStartsOn: 1 });
-    return eachDayOfInterval({ start, end });
-  }, [selectedDate]);
-
-  const weekDays = useMemo(() => {
-    const start = startOfWeek(selectedDate, { weekStartsOn: 1 });
-    const end = endOfWeek(selectedDate, { weekStartsOn: 1 });
-    return eachDayOfInterval({ start, end });
-  }, [selectedDate]);
-
-  const notesForSelectedDay = useMemo(
-    () => notesInSection.filter((n) => n.dateIso === selectedDateIso && !n.deleted),
-    [notesInSection, selectedDateIso]
-  );
-
-  // In Giornata, map each synced event to at most one primary note so extra notes are never hidden
-  const { eventNoteMap, primaryEventNoteIds } = useMemo(() => {
-    const map = new Map<string, Note>();
-    const usedIds = new Set<string>();
-    if (activeSection.isDefault) {
-      const syncedIds = new Set(eventsForDate.map((e) => e.id));
-      for (const n of notesForSelectedDay) {
-        const evId = n.linkedEvent?.id;
-        if (evId && syncedIds.has(evId) && !map.has(evId)) {
-          map.set(evId, n);
-          usedIds.add(n.id);
-        }
-      }
-    }
-    return { eventNoteMap: map, primaryEventNoteIds: usedIds };
-  }, [activeSection.isDefault, eventsForDate, notesForSelectedDay]);
-
-  const freeOrSectionNotes = useMemo(() => {
-    if (!activeSection.isDefault) return notesForSelectedDay;
-    return notesForSelectedDay.filter((n) => !primaryEventNoteIds.has(n.id));
-  }, [activeSection.isDefault, notesForSelectedDay, primaryEventNoteIds]);
-
-  // Notes in the same section on OTHER dates, so switching sections never makes notes appear "gone"
-  const otherDateNotesInSection = useMemo(
-    () =>
-      notesInSection
-        .filter((n) => !n.deleted && n.dateIso !== selectedDateIso)
-        .sort(
-          (a, b) =>
-            b.dateIso.localeCompare(a.dateIso) || b.updatedAt.localeCompare(a.updatedAt)
-        )
-        .slice(0, 15),
-    [notesInSection, selectedDateIso]
-  );
-
-  const handleNoteDragStart = (e: React.DragEvent, noteId: string) => {
-    e.dataTransfer.effectAllowed = 'copyMove';
-    e.dataTransfer.setData(NOTE_DRAG_MIME, noteId);
-    e.dataTransfer.setData('text/plain', noteId);
-  };
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setShowSortMenu(false);
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showSortMenu]);
 
   return (
     <section className="calendar-col">
-      {/* Granularity Switcher */}
-      <div className="segmented-control" role="tablist" aria-label="Granularità calendario">
-        <button
-          type="button"
-          className={`seg-btn ${granularity === 'month' ? 'active' : ''}`}
-          onClick={() => onChangeGranularity('month')}
-        >
-          Mese
-        </button>
-        <button
-          type="button"
-          className={`seg-btn ${granularity === 'week' ? 'active' : ''}`}
-          onClick={() => onChangeGranularity('week')}
-        >
-          Sett.
-        </button>
-        <button
-          type="button"
-          className={`seg-btn ${granularity === 'day' ? 'active' : ''}`}
-          onClick={() => onChangeGranularity('day')}
-        >
-          Giorno
-        </button>
-      </div>
-
-      {/* Month Granularity */}
-      {granularity === 'month' && (
-        <div className="mini-cal-card">
-          <div className="mini-cal-header">
-            <div className="cal-nav-group">
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Mese precedente"
-                onClick={() => onSelectDate(format(subMonths(selectedDate, 1), 'yyyy-MM-dd'))}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <span className="cal-month-title">
-                {format(selectedDate, 'MMM yyyy', { locale: it })}
-              </span>
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Mese successivo"
-                onClick={() => onSelectDate(format(addMonths(selectedDate, 1), 'yyyy-MM-dd'))}
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-            <button
-              type="button"
-              className="oggi-btn"
-              onClick={() => onSelectDate(todayIso)}
-            >
-              Oggi
-            </button>
-          </div>
-
-          <div className="cal-weekdays">
-            {WEEKDAYS_IT.map((d, idx) => (
-              <span key={idx}>{d}</span>
-            ))}
-          </div>
-
-          <div className="cal-grid">
-            {monthDays.map((day) => {
-              const iso = format(day, 'yyyy-MM-dd');
-              const isSelected = iso === selectedDateIso;
-              const isToday = iso === todayIso;
-              const inMonth = isSameMonth(day, selectedDate);
-              const hasDot = datesWithContent.has(iso);
-              return (
-                <button
-                  key={iso}
-                  type="button"
-                  className={`cal-day ${!inMonth ? 'other-month' : ''} ${
-                    isToday ? 'is-today' : ''
-                  } ${isSelected ? 'selected' : ''}`}
-                  onClick={() => onSelectDate(iso)}
-                >
-                  <span>{format(day, 'd')}</span>
-                  {hasDot && <span className="cal-dot" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Week Granularity */}
-      {granularity === 'week' && (
-        <div className="mini-cal-card">
-          <div className="mini-cal-header">
-            <div className="cal-nav-group">
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Settimana precedente"
-                onClick={() => onSelectDate(format(subWeeks(selectedDate, 1), 'yyyy-MM-dd'))}
-              >
-                <ChevronLeft size={15} />
-              </button>
-              <span className="cal-month-title">
-                Sett. {getISOWeek(selectedDate)} · {format(selectedDate, 'MMM', { locale: it })}
-              </span>
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Settimana successiva"
-                onClick={() => onSelectDate(format(addWeeks(selectedDate, 1), 'yyyy-MM-dd'))}
-              >
-                <ChevronRight size={15} />
-              </button>
-            </div>
-            <button type="button" className="oggi-btn" onClick={() => onSelectDate(todayIso)}>
-              Oggi
-            </button>
-          </div>
-
-          <div className="week-strip">
-            {weekDays.map((day) => {
-              const iso = format(day, 'yyyy-MM-dd');
-              const isSelected = iso === selectedDateIso;
-              const hasDot = datesWithContent.has(iso);
-              return (
-                <button
-                  key={iso}
-                  type="button"
-                  className={`week-chip ${isSelected ? 'selected' : ''}`}
-                  onClick={() => onSelectDate(iso)}
-                >
-                  <span className="week-chip-dow">
-                    {format(day, 'EEE', { locale: it }).slice(0, 3)}
-                  </span>
-                  <span className="week-chip-num">{format(day, 'd')}</span>
-                  {hasDot && <span className="cal-dot" />}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      )}
-
-      {/* Day Stepper & Items */}
       <div className="day-pane">
-        <div className="day-stepper">
+        {/* Header with section name & Sort button (identical to Sidebar Sections sort) */}
+        <div className="sidebar-header-row notes-col-header" ref={sortMenuRef}>
+          <div className="sidebar-label" style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+            Note · {activeSection.name}
+          </div>
           <button
             type="button"
-            className="icon-btn-sm"
-            title="Giorno precedente"
-            onClick={() => onSelectDate(format(subDays(selectedDate, 1), 'yyyy-MM-dd'))}
+            className={`icon-btn-sm sidebar-sort-btn ${showSortMenu || sortMode !== 'manual' ? 'active' : ''}`}
+            title="Ordina note"
+            aria-label="Ordina note"
+            onClick={() => setShowSortMenu((v) => !v)}
           >
-            <ChevronLeft size={16} />
+            <ArrowUpDown size={13} />
           </button>
-          <span className="day-stepper-label">
-            {format(selectedDate, 'EEE d MMM', { locale: it })}
-          </span>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
-            {granularity === 'day' && selectedDateIso !== todayIso && (
-              <button type="button" className="oggi-btn" onClick={() => onSelectDate(todayIso)}>
-                Oggi
+
+          {showSortMenu && (
+            <div className="sort-popover" role="menu" aria-label="Opzioni ordinamento note">
+              <div className="sort-popover-header">Ordina note</div>
+              <button
+                type="button"
+                role="menuitem"
+                className={`sort-popover-item ${sortMode === 'name-asc' ? 'active' : ''}`}
+                onClick={() => {
+                  onSortNotes('name-asc');
+                  setShowSortMenu(false);
+                }}
+              >
+                <span className="sort-popover-item-left">
+                  <ArrowDownAZ size={13} />
+                  <span>Titolo (A → Z)</span>
+                </span>
+                {sortMode === 'name-asc' && <Check size={12} />}
               </button>
-            )}
-            <button
-              type="button"
-              className="icon-btn-sm"
-              title="Giorno successivo"
-              onClick={() => onSelectDate(format(addDays(selectedDate, 1), 'yyyy-MM-dd'))}
-            >
-              <ChevronRight size={16} />
-            </button>
-          </div>
+              <button
+                type="button"
+                role="menuitem"
+                className={`sort-popover-item ${sortMode === 'name-desc' ? 'active' : ''}`}
+                onClick={() => {
+                  onSortNotes('name-desc');
+                  setShowSortMenu(false);
+                }}
+              >
+                <span className="sort-popover-item-left">
+                  <ArrowUpZA size={13} />
+                  <span>Titolo (Z → A)</span>
+                </span>
+                {sortMode === 'name-desc' && <Check size={12} />}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`sort-popover-item ${sortMode === 'created-desc' ? 'active' : ''}`}
+                onClick={() => {
+                  onSortNotes('created-desc');
+                  setShowSortMenu(false);
+                }}
+              >
+                <span className="sort-popover-item-left">
+                  <Clock size={13} />
+                  <span>Data (più recenti)</span>
+                </span>
+                {sortMode === 'created-desc' && <Check size={12} />}
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className={`sort-popover-item ${sortMode === 'created-asc' ? 'active' : ''}`}
+                onClick={() => {
+                  onSortNotes('created-asc');
+                  setShowSortMenu(false);
+                }}
+              >
+                <span className="sort-popover-item-left">
+                  <Clock size={13} />
+                  <span>Data (meno recenti)</span>
+                </span>
+                {sortMode === 'created-asc' && <Check size={12} />}
+              </button>
+              <div className="sort-popover-hint">
+                Trascina le note per riordinarle, oppure su una sezione a sinistra per spostarle.
+              </div>
+            </div>
+          )}
         </div>
 
+        {/* Full scrollable list of all notes in this custom section */}
         <div className="day-items-scroll">
-          {/* In Giornata: show synced Calendar & Teams appointments */}
-          {activeSection.isDefault && eventsForDate.length > 0 && (
-            <>
-              <div className="day-group-label">Appuntamenti</div>
-              {eventsForDate.map((ev) => {
-                const linkedNote = eventNoteMap.get(ev.id);
-                const isSelected = linkedNote?.id === activeNoteId;
-                return (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    draggable={Boolean(linkedNote)}
-                    onDragStart={
-                      linkedNote ? (e) => handleNoteDragStart(e, linkedNote.id) : undefined
-                    }
-                    className={`day-card ${isSelected ? 'selected' : ''}`}
-                    onClick={() => onOpenOrCreateEventNote(ev)}
-                  >
-                    <div className="day-card-top">
-                      <span className="day-card-title">{ev.title}</span>
-                      <span className="day-card-time">{ev.startTime}</span>
-                    </div>
-                    <div className="day-card-meta">
-                      <span className={`provider-badge ${ev.provider}`}>
-                        <Video size={10} />
-                        {ev.provider === 'google' ? 'Google Calendar' : 'Teams'}
-                      </span>
-                      {linkedNote && (
-                        <span style={{ fontSize: 9.5, opacity: 0.75 }}>Con appunti</span>
-                      )}
-                    </div>
-                  </button>
-                );
-              })}
-            </>
-          )}
-
-          {/* Notes in the current section for this day */}
-          <div className="day-group-label">
-            {activeSection.isDefault ? 'Note libere' : `Note · ${activeSection.name}`}
-          </div>
-
-          {freeOrSectionNotes.length === 0 ? (
+          {notesInSection.length === 0 ? (
             <div
               style={{
-                padding: '10px 10px',
+                padding: '18px 12px',
                 fontSize: 11,
                 color: 'var(--text-muted)',
                 textAlign: 'center',
               }}
             >
-              Nessuna nota per questa data
+              Nessuna nota in questa sezione
             </div>
           ) : (
-            freeOrSectionNotes.map((note) => {
+            notesInSection.map((note) => {
               const isSelected = note.id === activeNoteId;
+              const isDragging = draggedId === note.id;
+              const isDropBefore = dropTarget?.id === note.id && dropTarget.position === 'before';
+              const isDropAfter = dropTarget?.id === note.id && dropTarget.position === 'after';
+
               return (
-                <button
+                <div
                   key={note.id}
-                  type="button"
+                  role="button"
+                  tabIndex={0}
                   draggable
-                  onDragStart={(e) => handleNoteDragStart(e, note.id)}
-                  title="Trascina su una sezione a sinistra per spostare (tieni premuto Alt o Ctrl per copiare)"
-                  className={`day-card ${isSelected ? 'selected' : ''}`}
+                  onDragStart={(e) => {
+                    setDraggedId(note.id);
+                    e.dataTransfer.effectAllowed = 'copyMove';
+                    e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
+                    e.dataTransfer.setData('text/plain', note.id);
+                  }}
+                  onDragOver={(e) => {
+                    if (!draggedId || draggedId === note.id) return;
+                    e.preventDefault();
+                    e.dataTransfer.dropEffect = 'move';
+                    const rect = e.currentTarget.getBoundingClientRect();
+                    const midY = rect.top + rect.height / 2;
+                    const position = e.clientY < midY ? 'before' : 'after';
+                    setDropTarget((prev) =>
+                      prev?.id === note.id && prev.position === position
+                        ? prev
+                        : { id: note.id, position }
+                    );
+                  }}
+                  onDragLeave={() => {
+                    setDropTarget((prev) => (prev?.id === note.id ? null : prev));
+                  }}
+                  onDrop={(e) => {
+                    if (!draggedId || draggedId === note.id) return;
+                    e.preventDefault();
+                    const sourceId = draggedId;
+                    const position = dropTarget?.id === note.id ? dropTarget.position : 'before';
+                    setDraggedId(null);
+                    setDropTarget(null);
+                    onReorderNotes(sourceId, note.id, position);
+                  }}
+                  onDragEnd={() => {
+                    setDraggedId(null);
+                    setDropTarget(null);
+                  }}
                   onClick={() => onSelectNote(note.id)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' || e.key === ' ') onSelectNote(note.id);
+                  }}
+                  title="Trascina per riordinare, oppure su una sezione a sinistra per spostare (Alt/Ctrl per copiare)"
+                  className={`day-card note-sortable-card ${isSelected ? 'selected' : ''} ${
+                    isDragging ? 'dragging' : ''
+                  } ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}`}
                 >
                   <div className="day-card-top">
-                    <span className="day-card-title">
-                      {note.title.trim() || 'Nota senza titolo'}
-                    </span>
-                    <FileText size={12} style={{ opacity: 0.6, flexShrink: 0 }} />
-                  </div>
-                  {note.linkedEvent && (
-                    <div className="day-card-meta">
-                      <span className={`provider-badge ${note.linkedEvent.provider}`}>
-                        {note.linkedEvent.provider === 'google' ? 'Google' : 'Teams'} ·{' '}
-                        {note.linkedEvent.startTime}
+                    <div style={{ display: 'flex', alignItems: 'center', gap: 6, minWidth: 0 }}>
+                      <GripVertical size={12} className="note-drag-handle" aria-hidden="true" />
+                      <span className="day-card-title">
+                        {note.title.trim() || 'Nota senza titolo'}
                       </span>
                     </div>
-                  )}
-                </button>
+                    <FileText size={11} style={{ opacity: 0.55, flexShrink: 0 }} />
+                  </div>
+                  <div className="day-card-meta" style={{ paddingLeft: 18 }}>
+                    <span className="day-card-time" style={{ textTransform: 'capitalize' }}>
+                      {format(parseISO(note.dateIso), 'd MMM yyyy', { locale: it })}
+                    </span>
+                    {note.linkedEvent && (
+                      <span className={`provider-badge ${note.linkedEvent.provider}`}>
+                        {note.linkedEvent.provider === 'google' ? 'Google' : 'Teams'}
+                      </span>
+                    )}
+                  </div>
+                </div>
               );
             })
-          )}
-
-          {/* Notes in the same section on other dates so nothing ever looks "missing" */}
-          {otherDateNotesInSection.length > 0 && (
-            <>
-              <div className="day-group-label" style={{ marginTop: 6 }}>
-                Altre date · {activeSection.name}
-              </div>
-              {otherDateNotesInSection.map((note) => (
-                <button
-                  key={note.id}
-                  type="button"
-                  draggable
-                  onDragStart={(e) => handleNoteDragStart(e, note.id)}
-                  title="Clicca per andare alla data della nota, oppure trascina su un'altra sezione"
-                  className="day-card other-date-card"
-                  onClick={() => onJumpToSectionNote(note)}
-                >
-                  <div className="day-card-top">
-                    <span className="day-card-title">
-                      {note.title.trim() || 'Nota senza titolo'}
-                    </span>
-                    <span className="day-card-time" style={{ textTransform: 'capitalize' }}>
-                      {format(parseISO(note.dateIso), 'd MMM', { locale: it })}
-                    </span>
-                  </div>
-                </button>
-              ))}
-            </>
           )}
         </div>
 

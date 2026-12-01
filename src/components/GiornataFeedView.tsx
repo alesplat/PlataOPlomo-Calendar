@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent, type Editor } from '@tiptap/react';
 import {
   addDays,
@@ -33,6 +33,7 @@ import {
   Italic,
   List,
   Minus,
+  PenLine,
   Plus,
   Strikethrough,
   Trash2,
@@ -58,7 +59,7 @@ interface FeedNoteBodyProps {
   note: Note;
   autoFocus?: boolean;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
-  onEditorFocus: (editor: Editor, noteId: string) => void;
+  onEditorFocus: (editor: Editor, note: Note) => void;
   onSelectionStateChange: (editor: Editor) => void;
 }
 
@@ -70,6 +71,8 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   onSelectionStateChange,
 }) => {
   const lockedNoteId = note.id;
+  const noteRef = useRef<Note>(note);
+  noteRef.current = note;
   const initialContentRef = useRef<string>(note.contentHtml || '');
   const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
   const isApplyingRemoteRef = useRef<boolean>(false);
@@ -79,7 +82,7 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
     content: initialContentRef.current,
     autofocus: autoFocus ? 'end' : false,
     onFocus: ({ editor: ed }) => {
-      onEditorFocus(ed, lockedNoteId);
+      onEditorFocus(ed, noteRef.current);
       onSelectionStateChange(ed);
     },
     onSelectionUpdate: ({ editor: ed }) => {
@@ -329,6 +332,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   // Shared sticky toolbar state bound to whichever TipTap editor is focused
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(activeNoteId);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_FONT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
@@ -384,16 +388,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return eachDayOfInterval({ start, end }).map((d) => format(d, 'yyyy-MM-dd'));
   }, [rangeStartIso, rangeEndIso, selectedDateIso]);
 
-  // Execute pending scroll to a target date once its DOM element is rendered
-  useEffect(() => {
+  // Instant positioning (NO scroll animation) on mount and date jumps
+  useLayoutEffect(() => {
     const targetIso = pendingScrollDateRef.current;
     if (!targetIso) return;
     const el = dayRefs.current.get(targetIso);
     if (el) {
       pendingScrollDateRef.current = null;
-      requestAnimationFrame(() => {
-        el.scrollIntoView({ behavior: 'smooth', block: 'start' });
-      });
+      el.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }, [visibleDays, selectedDateIso]);
 
@@ -446,7 +448,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         const el = dayRefs.current.get(iso);
         if (el) {
           pendingScrollDateRef.current = null;
-          el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          el.scrollIntoView({ behavior: 'auto', block: 'start' });
         }
       }
     },
@@ -471,11 +473,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   }, []);
 
   const handleEditorFocus = useCallback(
-    (ed: Editor, noteId: string) => {
+    (ed: Editor, note: Note) => {
       setActiveEditor(ed);
-      onSelectNote(noteId);
+      setFocusedNoteId(note.id);
+      onSelectDate(note.dateIso);
+      onSelectNote(note.id);
     },
-    [onSelectNote]
+    [onSelectDate, onSelectNote]
   );
 
   const applySelectionFontSize = (nextPx: number) => {
@@ -502,23 +506,29 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   };
 
   const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
-    const beforeIds = new Set(notesInSection.map((n) => n.id));
     onSelectDate(dateIso);
     await onCreateNoteForDate(dateIso, linkedEvent);
-    // Mark newly created note for autofocus on next render via activeNoteId effect
     setAutoFocusNoteId('__next__');
-    void beforeIds;
   };
 
   useEffect(() => {
     if (autoFocusNoteId === '__next__' && activeNoteId) {
       setAutoFocusNoteId(activeNoteId);
+      setFocusedNoteId(activeNoteId);
     }
   }, [autoFocusNoteId, activeNoteId]);
 
   const activeLineHeightObj =
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
   const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
+
+  const currentHighlightedNoteId = focusedNoteId || activeNoteId;
+  const focusedNoteObj = useMemo(
+    () => notesInSection.find((n) => n.id === currentHighlightedNoteId && !n.deleted) || null,
+    [notesInSection, currentHighlightedNoteId]
+  );
+
+  const activeContextDateIso = focusedNoteObj?.dateIso || selectedDateIso;
 
   return (
     <main className="editor-sheet giornata-sheet">
@@ -539,7 +549,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Calendar size={12} />
               <span style={{ textTransform: 'capitalize' }}>
-                {format(parseISO(selectedDateIso), 'EEE d MMM yyyy', { locale: it })}
+                {format(parseISO(activeContextDateIso), 'EEE d MMM yyyy', { locale: it })}
               </span>
               <ChevronDown
                 size={12}
@@ -555,6 +565,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               Oggi
             </button>
+
+            {focusedNoteObj && (
+              <span className="giornata-cursor-banner" title="Posizione attuale del cursore">
+                <span className="giornata-cursor-pulse" />
+                <PenLine size={11} />
+                <span className="giornata-cursor-title">
+                  {focusedNoteObj.title.trim() ||
+                    focusedNoteObj.linkedEvent?.title ||
+                    'Nota senza titolo'}
+                </span>
+              </span>
+            )}
 
             {/* Quick Calendar Popover */}
             {showCalendarPopover && (
@@ -599,7 +621,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <div className="cal-grid">
                   {monthDays.map((day) => {
                     const iso = format(day, 'yyyy-MM-dd');
-                    const isSelected = iso === selectedDateIso;
+                    const isSelected = iso === activeContextDateIso;
                     const isToday = iso === todayIso;
                     const inMonth = isSameMonth(day, calendarMonthDate);
                     const hasDot = datesWithContent.has(iso);
@@ -828,7 +850,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
           {visibleDays.map((dayIso) => {
             const isToday = dayIso === todayIso;
-            const isSelected = dayIso === selectedDateIso;
+            const isActiveDay = dayIso === activeContextDateIso;
             const dayEvents = eventsByDate.get(dayIso) || [];
             const dayNotes = notesByDate.get(dayIso) || [];
 
@@ -854,7 +876,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   else dayRefs.current.delete(dayIso);
                 }}
                 className={`giornata-day-block ${isToday ? 'is-today' : ''} ${
-                  isSelected ? 'is-selected' : ''
+                  isActiveDay ? 'is-active-day' : ''
                 }`}
               >
                 {/* Clickable Date Header -> opens quick calendar popover */}
@@ -866,6 +888,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     title="Clicca per aprire il calendario e passare velocemente a un'altra data"
                   >
                     {isToday && <span className="giornata-today-chip">Oggi</span>}
+                    {isActiveDay && !isToday && (
+                      <span className="giornata-active-day-chip">
+                        <span className="giornata-cursor-pulse" /> In modifica
+                      </span>
+                    )}
                     <span className="giornata-date-heading">
                       {format(parseISO(dayIso), 'EEEE d MMMM yyyy', { locale: it })}
                     </span>
@@ -886,6 +913,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <div className="giornata-events-list">
                     {dayEvents.map((ev) => {
                       const linkedNote = eventNoteMap.get(ev.id);
+                      const isFocused = Boolean(
+                        linkedNote && linkedNote.id === currentHighlightedNoteId
+                      );
                       return (
                         <div
                           key={ev.id}
@@ -899,12 +929,25 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }
                               : undefined
                           }
-                          className={`giornata-event-card ${
-                            linkedNote && linkedNote.id === activeNoteId ? 'focused' : ''
-                          }`}
+                          className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
+                          onClick={() => {
+                            onSelectDate(dayIso);
+                            if (linkedNote) {
+                              setFocusedNoteId(linkedNote.id);
+                              onSelectNote(linkedNote.id);
+                            }
+                          }}
                         >
                           <div className="giornata-event-head">
                             <div className="giornata-event-head-left">
+                              {isFocused && (
+                                <span
+                                  className="giornata-focus-pill"
+                                  title="Il cursore è su questo appuntamento"
+                                >
+                                  <span className="giornata-cursor-pulse" /> Attivo
+                                </span>
+                              )}
                               <span className="meta-chip accent">
                                 <Clock size={10} />
                                 {ev.startTime}
@@ -956,53 +999,70 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 {/* Free Notes for this day */}
                 {freeNotes.length > 0 && (
                   <div className="giornata-notes-list">
-                    {freeNotes.map((note) => (
-                      <div
-                        key={note.id}
-                        draggable
-                        onDragStart={(e) => {
-                          e.dataTransfer.effectAllowed = 'copyMove';
-                          e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
-                          e.dataTransfer.setData('text/plain', note.id);
-                        }}
-                        className={`giornata-note-card ${note.id === activeNoteId ? 'focused' : ''}`}
-                        onClick={() => {
-                          onSelectDate(dayIso);
-                          onSelectNote(note.id);
-                        }}
-                      >
-                        <div className="giornata-note-head">
-                          <input
-                            className="giornata-note-title-input"
-                            value={note.title}
-                            placeholder="Titolo della nota..."
-                            onChange={(e) => onPatchNote(note.id, { title: e.target.value })}
-                          />
-                          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
-                            <span className="giornata-saved-time">
-                              {format(parseISO(note.updatedAt), 'HH:mm')}
-                            </span>
-                            <NoteQuickActions
-                              note={note}
-                              section={section}
-                              sections={sections}
-                              onMoveNoteToSection={onMoveNoteToSection}
-                              onCopyNoteToSection={onCopyNoteToSection}
-                              onRequestDeleteNote={onRequestDeleteNote}
-                            />
-                          </div>
-                        </div>
-
-                        <FeedNoteBody
+                    {freeNotes.map((note) => {
+                      const isFocused = note.id === currentHighlightedNoteId;
+                      return (
+                        <div
                           key={note.id}
-                          note={note}
-                          autoFocus={autoFocusNoteId === note.id}
-                          onPatchNote={onPatchNote}
-                          onEditorFocus={handleEditorFocus}
-                          onSelectionStateChange={syncSelectionState}
-                        />
-                      </div>
-                    ))}
+                          draggable
+                          onDragStart={(e) => {
+                            e.dataTransfer.effectAllowed = 'copyMove';
+                            e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
+                            e.dataTransfer.setData('text/plain', note.id);
+                          }}
+                          className={`giornata-note-card ${isFocused ? 'focused' : ''}`}
+                          onClick={() => {
+                            onSelectDate(dayIso);
+                            setFocusedNoteId(note.id);
+                            onSelectNote(note.id);
+                          }}
+                        >
+                          <div className="giornata-note-head">
+                            {isFocused && (
+                              <span
+                                className="giornata-focus-pill"
+                                title="Il cursore è su questa nota"
+                              >
+                                <span className="giornata-cursor-pulse" /> Attiva
+                              </span>
+                            )}
+                            <input
+                              className="giornata-note-title-input"
+                              value={note.title}
+                              placeholder="Titolo della nota..."
+                              onFocus={() => {
+                                onSelectDate(dayIso);
+                                setFocusedNoteId(note.id);
+                                onSelectNote(note.id);
+                              }}
+                              onChange={(e) => onPatchNote(note.id, { title: e.target.value })}
+                            />
+                            <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+                              <span className="giornata-saved-time">
+                                {format(parseISO(note.updatedAt), 'HH:mm')}
+                              </span>
+                              <NoteQuickActions
+                                note={note}
+                                section={section}
+                                sections={sections}
+                                onMoveNoteToSection={onMoveNoteToSection}
+                                onCopyNoteToSection={onCopyNoteToSection}
+                                onRequestDeleteNote={onRequestDeleteNote}
+                              />
+                            </div>
+                          </div>
+
+                          <FeedNoteBody
+                            key={note.id}
+                            note={note}
+                            autoFocus={autoFocusNoteId === note.id}
+                            onPatchNote={onPatchNote}
+                            onEditorFocus={handleEditorFocus}
+                            onSelectionStateChange={syncSelectionState}
+                          />
+                        </div>
+                      );
+                    })}
                   </div>
                 )}
 

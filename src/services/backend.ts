@@ -529,6 +529,25 @@ export const backend = {
     return merged;
   },
 
+  async saveNotesOrder(orderedNotes: Note[]): Promise<void> {
+    if (isTauriRuntime()) {
+      await Promise.all(orderedNotes.map((note) => invoke<Note>('upsert_note', { note })));
+      return;
+    }
+    hydrateWebStoreIfNeeded();
+    const updatedById = new Map(orderedNotes.map((n) => [n.id, n]));
+    memNotes = memNotes.map((n) => {
+      const incoming = updatedById.get(n.id);
+      if (!incoming) return n;
+      return {
+        ...n,
+        sortOrder: incoming.sortOrder,
+        updatedAt: nextUpdatedAt(n.updatedAt, incoming.updatedAt),
+      };
+    });
+    flushNotesToStorage();
+  },
+
   async deleteNote(noteId: string): Promise<void> {
     if (isTauriRuntime()) {
       return invoke<void>('delete_note', { noteId });

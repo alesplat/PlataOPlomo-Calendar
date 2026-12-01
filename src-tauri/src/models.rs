@@ -38,6 +38,8 @@ pub struct Note {
     pub title: String,
     pub content_html: String,
     pub linked_event: Option<CalendarEvent>,
+    #[serde(default)]
+    pub sort_order: Option<i64>,
     pub created_at: String,
     pub updated_at: String,
     #[serde(default)]

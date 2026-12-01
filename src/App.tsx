@@ -18,8 +18,8 @@ import {
 import type {
   AuthStatus,
   CalendarEvent,
-  Granularity,
   Note,
+  NoteSortMode,
   OAuthConfig,
   Section,
   SectionColorKey,
@@ -88,7 +88,6 @@ export const App: React.FC = () => {
   const [selectedDateIso, setSelectedDateIso] = useState<string>(() =>
     format(new Date(), 'yyyy-MM-dd')
   );
-  const [granularity, setGranularity] = useState<Granularity>('month');
   const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
 
   const [showSearch, setShowSearch] = useState(false);
@@ -114,6 +113,18 @@ export const App: React.FC = () => {
     }
     return 'manual';
   });
+
+  const [noteSortModesBySection, setNoteSortModesBySection] = useState<Record<string, NoteSortMode>>(
+    () => {
+      try {
+        const raw = localStorage.getItem('giorno_note_sort_modes_v1');
+        if (raw) return JSON.parse(raw) as Record<string, NoteSortMode>;
+      } catch {
+        // ignore
+      }
+      return {};
+    }
+  );
 
   const driveSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -360,30 +371,45 @@ export const App: React.FC = () => {
     } as React.CSSProperties;
   }, [activeSection.color, theme]);
 
-  const notesInActiveSection = useMemo(
-    () => notes.filter((n) => n.sectionId === activeSection.id),
-    [notes, activeSection.id]
-  );
+  const isGiornataActive = isPinnedSection(activeSection);
+
+  const notesInActiveSection = useMemo(() => {
+    const list = notes.filter((n) => n.sectionId === activeSection.id);
+    if (isGiornataActive) return list;
+    return [...list].sort((a, b) => {
+      const aHas = typeof a.sortOrder === 'number';
+      const bHas = typeof b.sortOrder === 'number';
+      if (aHas && bHas && a.sortOrder !== b.sortOrder) {
+        return (a.sortOrder as number) - (b.sortOrder as number);
+      }
+      if (aHas && !bHas) return -1;
+      if (!aHas && bHas) return 1;
+      return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
+    });
+  }, [notes, activeSection.id, isGiornataActive]);
 
   const eventsForSelectedDate = useMemo(
     () => events.filter((e) => e.dateIso === selectedDateIso),
     [events, selectedDateIso]
   );
 
-  const notesForSelectedDayInSection = useMemo(
-    () => notesInActiveSection.filter((n) => n.dateIso === selectedDateIso),
-    [notesInActiveSection, selectedDateIso]
-  );
-
-  // Synchronously resolve the active note for (activeSection, selectedDateIso) with ZERO render lag
+  // Synchronously resolve the active note with ZERO render lag
   const activeNote = useMemo(() => {
-    if (notesForSelectedDayInSection.length === 0) return null;
+    if (isGiornataActive) {
+      if (activeNoteId) {
+        const directMatch = notesInActiveSection.find((n) => n.id === activeNoteId);
+        if (directMatch) return directMatch;
+      }
+      const dayNotes = notesInActiveSection.filter((n) => n.dateIso === selectedDateIso);
+      return dayNotes[0] || null;
+    }
+    if (notesInActiveSection.length === 0) return null;
     if (activeNoteId) {
-      const match = notesForSelectedDayInSection.find((n) => n.id === activeNoteId);
+      const match = notesInActiveSection.find((n) => n.id === activeNoteId);
       if (match) return match;
     }
-    return notesForSelectedDayInSection[0];
-  }, [notesForSelectedDayInSection, activeNoteId]);
+    return notesInActiveSection[0];
+  }, [isGiornataActive, notesInActiveSection, selectedDateIso, activeNoteId]);
 
   const resolvedActiveNoteId = activeNote?.id ?? null;
 
@@ -393,11 +419,28 @@ export const App: React.FC = () => {
     }
   }, [activeNoteId, resolvedActiveNoteId]);
 
+  const activeNoteSortMode: NoteSortMode = noteSortModesBySection[activeSection.id] || 'manual';
+
+  const setActiveSectionNoteSortMode = useCallback((sectionId: string, mode: NoteSortMode) => {
+    setNoteSortModesBySection((prev) => {
+      const next = { ...prev, [sectionId]: mode };
+      localStorage.setItem('giorno_note_sort_modes_v1', JSON.stringify(next));
+      return next;
+    });
+  }, []);
+
   // Handlers
   const handleCreateNote = useCallback(
     async (linkedEvent?: CalendarEvent, overrideDateIso?: string) => {
       const targetDateIso = overrideDateIso || linkedEvent?.dateIso || selectedDateIso;
       const now = nextUpdatedAt();
+      const existingInSec = allNotesRef.current.filter(
+        (n) => !n.deleted && n.sectionId === activeSection.id
+      );
+      const minOrder = existingInSec.reduce(
+        (min, n) => (typeof n.sortOrder === 'number' ? Math.min(min, n.sortOrder) : min),
+        1
+      );
       const newNote: Note = {
         id: createId('note'),
         sectionId: activeSection.id,
@@ -405,6 +448,7 @@ export const App: React.FC = () => {
         title: linkedEvent ? linkedEvent.title : '',
         contentHtml: '',
         linkedEvent: linkedEvent || null,
+        sortOrder: isPinnedSection(activeSection) ? undefined : minOrder - 1,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -416,25 +460,74 @@ export const App: React.FC = () => {
       await backend.upsertNote(newNote);
       scheduleDriveSync();
     },
-    [activeSection.id, selectedDateIso, scheduleDriveSync]
+    [activeSection, selectedDateIso, scheduleDriveSync]
   );
 
-  const handleOpenOrCreateEventNote = useCallback(
-    async (event: CalendarEvent) => {
-      const existing = allNotesRef.current.find(
-        (n) =>
-          !n.deleted &&
-          n.sectionId === activeSection.id &&
-          n.dateIso === selectedDateIso &&
-          n.linkedEvent?.id === event.id
-      );
-      if (existing) {
-        setActiveNoteId(existing.id);
-      } else {
-        await handleCreateNote(event);
-      }
+  const handleSortNotes = useCallback(
+    async (mode: Exclude<NoteSortMode, 'manual'>) => {
+      const sorted = [...notesInActiveSection].sort((a, b) => {
+        if (mode === 'name-asc') {
+          return (a.title.trim() || 'Nota senza titolo').localeCompare(
+            b.title.trim() || 'Nota senza titolo',
+            'it',
+            { sensitivity: 'base' }
+          );
+        }
+        if (mode === 'name-desc') {
+          return (b.title.trim() || 'Nota senza titolo').localeCompare(
+            a.title.trim() || 'Nota senza titolo',
+            'it',
+            { sensitivity: 'base' }
+          );
+        }
+        if (mode === 'created-asc') {
+          return a.createdAt.localeCompare(b.createdAt);
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+
+      const updatedNotes: Note[] = sorted.map((n, idx) => ({
+        ...n,
+        sortOrder: idx + 1,
+        updatedAt: nextUpdatedAt(n.updatedAt),
+      }));
+
+      const updatedById = new Map(updatedNotes.map((n) => [n.id, n]));
+      setAllNotes((prev) => prev.map((n) => updatedById.get(n.id) || n));
+      setActiveSectionNoteSortMode(activeSection.id, mode);
+      await backend.saveNotesOrder(updatedNotes);
+      scheduleDriveSync();
     },
-    [activeSection.id, selectedDateIso, handleCreateNote]
+    [notesInActiveSection, activeSection.id, setActiveSectionNoteSortMode, scheduleDriveSync]
+  );
+
+  const handleReorderNotes = useCallback(
+    async (draggedId: string, targetId: string, position: 'before' | 'after') => {
+      if (draggedId === targetId) return;
+      const dragged = notesInActiveSection.find((n) => n.id === draggedId);
+      const target = notesInActiveSection.find((n) => n.id === targetId);
+      if (!dragged || !target) return;
+
+      const remaining = notesInActiveSection.filter((n) => n.id !== draggedId);
+      const targetIdx = remaining.findIndex((n) => n.id === targetId);
+      if (targetIdx < 0) return;
+
+      const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+      remaining.splice(insertIdx, 0, dragged);
+
+      const updatedNotes: Note[] = remaining.map((n, idx) => ({
+        ...n,
+        sortOrder: idx + 1,
+        updatedAt: nextUpdatedAt(n.updatedAt),
+      }));
+
+      const updatedById = new Map(updatedNotes.map((n) => [n.id, n]));
+      setAllNotes((prev) => prev.map((n) => updatedById.get(n.id) || n));
+      setActiveSectionNoteSortMode(activeSection.id, 'manual');
+      await backend.saveNotesOrder(updatedNotes);
+      scheduleDriveSync();
+    },
+    [notesInActiveSection, activeSection.id, setActiveSectionNoteSortMode, scheduleDriveSync]
   );
 
   // Atomic field-level patch: never clobbers concurrent title/body/section updates
@@ -872,6 +965,10 @@ export const App: React.FC = () => {
           onSelectSection={(id) => {
             setIsTrashView(false);
             setActiveSectionId(id);
+            const targetSec = sections.find((s) => s.id === id);
+            if (targetSec && isPinnedSection(targetSec)) {
+              setSelectedDateIso(format(new Date(), 'yyyy-MM-dd'));
+            }
           }}
           onSelectTrash={() => setIsTrashView(true)}
           onNewSection={() => setShowNewSection(true)}
@@ -894,7 +991,7 @@ export const App: React.FC = () => {
             onPermanentDeleteNote={handlePermanentDeleteNote}
             onEmptyTrash={handleEmptyTrash}
           />
-        ) : isPinnedSection(activeSection) ? (
+        ) : isGiornataActive ? (
           <GiornataFeedView
             section={activeSection}
             sections={sections}
@@ -914,20 +1011,12 @@ export const App: React.FC = () => {
           <>
             <CalendarColumn
               activeSection={activeSection}
-              selectedDateIso={selectedDateIso}
-              granularity={granularity}
-              onChangeGranularity={setGranularity}
-              onSelectDate={setSelectedDateIso}
               notesInSection={notesInActiveSection}
-              eventsForDate={eventsForSelectedDate}
-              allEvents={events}
               activeNoteId={resolvedActiveNoteId}
+              sortMode={activeNoteSortMode}
+              onSortNotes={handleSortNotes}
+              onReorderNotes={handleReorderNotes}
               onSelectNote={setActiveNoteId}
-              onJumpToSectionNote={(n) => {
-                setSelectedDateIso(n.dateIso);
-                setActiveNoteId(n.id);
-              }}
-              onOpenOrCreateEventNote={handleOpenOrCreateEventNote}
               onCreateFreeNote={() => handleCreateNote()}
             />
 

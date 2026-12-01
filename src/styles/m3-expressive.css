@@ -1758,7 +1758,6 @@ button {
   min-height: 0;
   overflow-y: auto;
   padding: 16px 26px 48px;
-  scroll-behavior: smooth;
 }
 
 .giornata-feed-inner {
@@ -1766,7 +1765,7 @@ button {
   margin: 0 auto;
   display: flex;
   flex-direction: column;
-  gap: 20px;
+  gap: 16px;
 }
 
 .giornata-range-loader {
@@ -1775,17 +1774,56 @@ button {
   padding: 4px 0;
 }
 
+.giornata-cursor-banner {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 24px;
+  max-width: 210px;
+  padding: 0 9px;
+  border-radius: 999px;
+  background: var(--accent-subtle);
+  border: 1px solid var(--accent-container);
+  color: var(--accent);
+  font-size: 10.5px;
+  font-weight: 700;
+}
+
+.giornata-cursor-title {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.giornata-cursor-pulse {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  flex-shrink: 0;
+  animation: pulse 1.4s ease-in-out infinite;
+}
+
 .giornata-day-block {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  padding-bottom: 18px;
-  border-bottom: 1px solid var(--outline-subtle);
+  padding: 12px 14px 16px;
+  border-radius: 20px;
+  border: 1.5px solid transparent;
+  border-bottom-color: var(--outline-subtle);
   scroll-margin-top: 14px;
+  transition: background 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
 }
 
 .giornata-day-block:last-of-type {
-  border-bottom: none;
+  border-bottom-color: transparent;
+}
+
+.giornata-day-block.is-active-day {
+  background: var(--accent-subtle);
+  border-color: var(--accent);
+  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
 }
 
 .giornata-day-header {
@@ -1819,6 +1857,35 @@ button {
   color: #ffffff;
 }
 
+.giornata-active-day-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 9.5px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.giornata-focus-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  flex-shrink: 0;
+}
+
 .giornata-date-heading {
   font-family: var(--font-display);
   font-size: 16px;
@@ -1828,7 +1895,8 @@ button {
   color: var(--text-primary);
 }
 
-.giornata-day-block.is-today .giornata-date-heading {
+.giornata-day-block.is-today .giornata-date-heading,
+.giornata-day-block.is-active-day .giornata-date-heading {
   color: var(--accent);
 }
 
@@ -1857,7 +1925,7 @@ button {
 }
 
 .giornata-event-card {
-  background: var(--surface-container-low);
+  background: var(--surface-sheet);
   border: 1px solid var(--outline-subtle);
   border-left: 3px solid var(--accent);
   border-radius: 16px;
@@ -1870,9 +1938,9 @@ button {
 
 .giornata-event-card.focused {
   background: var(--surface-sheet);
-  border-color: var(--outline);
-  border-left-color: var(--accent);
-  box-shadow: var(--shadow-toolbar);
+  border: 2px solid var(--accent);
+  border-left-width: 4px;
+  box-shadow: 0 0 0 3px var(--accent-container), var(--shadow-toolbar);
 }
 
 .giornata-event-head {
@@ -1916,7 +1984,7 @@ button {
 }
 
 .giornata-note-card {
-  background: var(--surface-container-low);
+  background: var(--surface-sheet);
   border: 1px solid var(--outline-subtle);
   border-radius: 16px;
   padding: 10px 14px 12px;
@@ -1932,8 +2000,8 @@ button {
 
 .giornata-note-card.focused {
   background: var(--surface-sheet);
-  border-color: var(--accent);
-  box-shadow: var(--shadow-toolbar);
+  border: 2px solid var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-container), var(--shadow-toolbar);
 }
 
 .giornata-note-head {
@@ -1954,6 +2022,7 @@ button {
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text-primary);
+  caret-color: var(--accent);
   padding: 1px 0;
 }
 
@@ -1991,6 +2060,7 @@ button {
 
 .giornata-note-body .tiptap {
   min-height: 44px;
+  caret-color: var(--accent);
 }
 
 .giornata-empty-day-btn {
@@ -2013,5 +2083,56 @@ button {
   border-color: var(--outline);
   color: var(--text-primary);
 }
+
+/* ==================== CUSTOM SECTION SORTABLE NOTES LIST ==================== */
+.notes-col-header {
+  padding: 6px 2px 4px 6px;
+}
+
+.note-sortable-card {
+  position: relative;
+  cursor: grab;
+}
+
+.note-sortable-card:active {
+  cursor: grabbing;
+}
+
+.note-sortable-card.dragging {
+  opacity: 0.4;
+}
+
+.note-sortable-card.drop-before::before,
+.note-sortable-card.drop-after::after {
+  content: '';
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  height: 2px;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+.note-sortable-card.drop-before::before {
+  top: -4px;
+}
+
+.note-sortable-card.drop-after::after {
+  bottom: -4px;
+}
+
+.note-drag-handle {
+  flex-shrink: 0;
+  color: var(--text-muted);
+  opacity: 0.35;
+  transition: opacity 0.15s ease;
+}
+
+.note-sortable-card:hover .note-drag-handle,
+.note-sortable-card.selected .note-drag-handle {
+  opacity: 0.85;
+}
+
 
 
