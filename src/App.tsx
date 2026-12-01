@@ -1,0 +1,663 @@
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
+import { backend } from './services/backend';
+import { SECTION_PALETTES } from './theme';
+import { LoginScreen } from './components/LoginScreen';
+import { TopBar } from './components/TopBar';
+import { Sidebar } from './components/Sidebar';
+import { CalendarColumn } from './components/CalendarColumn';
+import { NoteEditor } from './components/NoteEditor';
+import { TrashView } from './components/TrashView';
+import {
+  CommandPaletteModal,
+  ConfirmModal,
+  NewSectionModal,
+  SettingsModal,
+} from './components/Modals';
+import type {
+  AuthStatus,
+  CalendarEvent,
+  Granularity,
+  Note,
+  OAuthConfig,
+  Section,
+  SectionColorKey,
+  ThemeMode,
+} from './types';
+
+function createId(prefix: string): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return `${prefix}_${crypto.randomUUID()}`;
+  }
+  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
+interface ConfirmDialogState {
+  title: string;
+  message: string;
+  confirmLabel: string;
+  onConfirm: () => void;
+}
+
+export const App: React.FC = () => {
+  const [theme, setTheme] = useState<ThemeMode>(() => {
+    const saved = localStorage.getItem('giorno_theme');
+    return saved === 'dark' ? 'dark' : 'light';
+  });
+
+  const [booting, setBooting] = useState(true);
+  const [offlineBypass, setOfflineBypass] = useState<boolean>(
+    () => localStorage.getItem('giorno_offline_ok') === '1'
+  );
+
+  // Store ALL sections and notes (including trashed ones so Cestino stays in sync)
+  const [allSections, setAllSections] = useState<Section[]>([]);
+  const [allNotes, setAllNotes] = useState<Note[]>([]);
+  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [oauthConfig, setOAuthConfig] = useState<OAuthConfig>({
+    googleClientId: '',
+    googleClientSecret: '',
+    microsoftClientId: '',
+  });
+  const [auth, setAuth] = useState<AuthStatus>({
+    google: { connected: false },
+    microsoft: { connected: false },
+  });
+
+  const [activeSectionId, setActiveSectionId] = useState<string>('giornata');
+  const [isTrashView, setIsTrashView] = useState<boolean>(false);
+  const [selectedDateIso, setSelectedDateIso] = useState<string>(() =>
+    format(new Date(), 'yyyy-MM-dd')
+  );
+  const [granularity, setGranularity] = useState<Granularity>('month');
+  const [activeNoteId, setActiveNoteId] = useState<string | null>(null);
+
+  const [showSearch, setShowSearch] = useState(false);
+  const [showNewSection, setShowNewSection] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+
+  const [authLoading, setAuthLoading] = useState<'google' | 'microsoft' | null>(null);
+  const [authError, setAuthError] = useState<string | null>(null);
+  const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [lastSyncedLabel, setLastSyncedLabel] = useState<string | null>(null);
+
+  const driveSyncTimerRef = useRef<number | null>(null);
+  const isSyncingRef = useRef<boolean>(false);
+  const syncQueuedRef = useRef<boolean>(false);
+
+  // Derived active & trashed lists
+  const sections = useMemo(() => allSections.filter((s) => !s.deleted), [allSections]);
+  const notes = useMemo(() => allNotes.filter((n) => !n.deleted), [allNotes]);
+  const trashedSections = useMemo(() => allSections.filter((s) => s.deleted), [allSections]);
+  const trashedNotes = useMemo(() => allNotes.filter((n) => n.deleted), [allNotes]);
+
+  // Apply light/dark theme attribute
+  useEffect(() => {
+    document.documentElement.setAttribute('data-theme', theme);
+    localStorage.setItem('giorno_theme', theme);
+  }, [theme]);
+
+  // Initial load + automatic 30-day Trash purge
+  const reloadLocalData = useCallback(async () => {
+    await backend.purgeExpiredTrash();
+    const [secList, noteList, cfg, authSt] = await Promise.all([
+      backend.listAllSections(),
+      backend.listAllNotes(),
+      backend.getOAuthConfig(),
+      backend.getAuthStatus(),
+    ]);
+    setAllSections(secList);
+    setAllNotes(noteList);
+    setOAuthConfig(cfg);
+    setAuth(authSt);
+    const activeSecs = secList.filter((s) => !s.deleted);
+    if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === activeSectionId)) {
+      setActiveSectionId(activeSecs[0].id);
+    }
+  }, [activeSectionId]);
+
+  useEffect(() => {
+    reloadLocalData().finally(() => setBooting(false));
+  }, []);
+
+  // Fetch calendar events for the visible month
+  const currentMonthKey = selectedDateIso.slice(0, 7);
+  useEffect(() => {
+    const d = parseISO(`${currentMonthKey}-01`);
+    const startIso = format(startOfMonth(d), 'yyyy-MM-dd');
+    const endIso = format(endOfMonth(d), 'yyyy-MM-dd');
+    backend
+      .fetchCalendarEvents(startIso, endIso)
+      .then((list) => setEvents(list))
+      .catch(() => {});
+  }, [currentMonthKey, auth.google.connected, auth.microsoft.connected]);
+
+  // Single-flight race-free Google Drive sync
+  const runGoogleDriveSync = useCallback(async () => {
+    if (!auth.google.connected) return;
+    if (isSyncingRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    isSyncingRef.current = true;
+    setSyncState('syncing');
+    try {
+      await backend.purgeExpiredTrash();
+      const res = await backend.syncGoogleDrive();
+      setSyncState('synced');
+      setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+
+      // Non-destructive merge: never overwrite a note or section that was edited locally during sync
+      const [secList, noteList] = await Promise.all([
+        backend.listAllSections(),
+        backend.listAllNotes(),
+      ]);
+      setAllSections((prev) => {
+        const byId = new Map(secList.map((s) => [s.id, s]));
+        for (const p of prev) {
+          const incoming = byId.get(p.id);
+          if (incoming && p.updatedAt > incoming.updatedAt) {
+            byId.set(p.id, p);
+          }
+        }
+        return Array.from(byId.values());
+      });
+      setAllNotes((prev) => {
+        const byId = new Map(noteList.map((n) => [n.id, n]));
+        for (const p of prev) {
+          const incoming = byId.get(p.id);
+          if (incoming && p.updatedAt > incoming.updatedAt) {
+            byId.set(p.id, p);
+          }
+        }
+        return Array.from(byId.values());
+      });
+    } catch (err) {
+      setSyncState('error');
+      setAuthError(String(err));
+    } finally {
+      isSyncingRef.current = false;
+      if (syncQueuedRef.current) {
+        syncQueuedRef.current = false;
+        driveSyncTimerRef.current = window.setTimeout(() => {
+          runGoogleDriveSync();
+        }, 1200);
+      }
+    }
+  }, [auth.google.connected]);
+
+  const scheduleDriveSync = useCallback(() => {
+    if (!auth.google.connected) return;
+    if (driveSyncTimerRef.current) window.clearTimeout(driveSyncTimerRef.current);
+    if (isSyncingRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    driveSyncTimerRef.current = window.setTimeout(() => {
+      runGoogleDriveSync();
+    }, 3000);
+  }, [auth.google.connected, runGoogleDriveSync]);
+
+  // Global keyboard shortcuts (Ctrl+K for search)
+  useEffect(() => {
+    const onKeyDown = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') {
+        e.preventDefault();
+        setShowSearch((v) => !v);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const activeSection = useMemo(
+    () =>
+      sections.find((s) => s.id === activeSectionId) ||
+      sections[0] || {
+        id: 'giornata',
+        name: 'Giornata',
+        color: 'sage' as SectionColorKey,
+        isDefault: true,
+        sortOrder: 0,
+        createdAt: '',
+        updatedAt: '',
+      },
+    [sections, activeSectionId]
+  );
+
+  // Dynamic M3 Expressive section tonal CSS variables
+  const accentVars = useMemo(() => {
+    const pal = SECTION_PALETTES[activeSection.color] || SECTION_PALETTES.sage;
+    const mode = theme === 'dark' ? pal.dark : pal.light;
+    return {
+      '--accent': mode.primary,
+      '--accent-container': mode.container,
+      '--accent-on-container': mode.onContainer,
+      '--accent-subtle': mode.subtle,
+    } as React.CSSProperties;
+  }, [activeSection.color, theme]);
+
+  const notesInActiveSection = useMemo(
+    () => notes.filter((n) => n.sectionId === activeSection.id),
+    [notes, activeSection.id]
+  );
+
+  const eventsForSelectedDate = useMemo(
+    () => events.filter((e) => e.dateIso === selectedDateIso),
+    [events, selectedDateIso]
+  );
+
+  // Auto-select first note of the selected day when changing day or section
+  useEffect(() => {
+    const dayNotes = notesInActiveSection.filter((n) => n.dateIso === selectedDateIso);
+    if (dayNotes.length > 0) {
+      if (!dayNotes.some((n) => n.id === activeNoteId)) {
+        setActiveNoteId(dayNotes[0].id);
+      }
+    } else {
+      setActiveNoteId(null);
+    }
+  }, [selectedDateIso, activeSection.id, notesInActiveSection.length]);
+
+  const activeNote = useMemo(
+    () => notes.find((n) => n.id === activeNoteId) || null,
+    [notes, activeNoteId]
+  );
+
+  // Handlers
+  const handleCreateNote = useCallback(
+    async (linkedEvent?: CalendarEvent) => {
+      const now = new Date().toISOString();
+      const newNote: Note = {
+        id: createId('note'),
+        sectionId: activeSection.id,
+        dateIso: selectedDateIso,
+        title: linkedEvent ? linkedEvent.title : '',
+        contentHtml: '',
+        linkedEvent: linkedEvent || null,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+        deletedAt: null,
+      };
+      setAllNotes((prev) => [newNote, ...prev]);
+      setActiveNoteId(newNote.id);
+      await backend.upsertNote(newNote);
+      scheduleDriveSync();
+    },
+    [activeSection.id, selectedDateIso, scheduleDriveSync]
+  );
+
+  const handleOpenOrCreateEventNote = useCallback(
+    async (event: CalendarEvent) => {
+      const existing = notes.find(
+        (n) =>
+          n.sectionId === activeSection.id &&
+          n.dateIso === selectedDateIso &&
+          n.linkedEvent?.id === event.id
+      );
+      if (existing) {
+        setActiveNoteId(existing.id);
+      } else {
+        await handleCreateNote(event);
+      }
+    },
+    [notes, activeSection.id, selectedDateIso, handleCreateNote]
+  );
+
+  const handleChangeNote = useCallback(
+    (updated: Note) => {
+      setAllNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
+      backend.upsertNote(updated);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  // Move Note to Trash (with confirmation)
+  const handleRequestDeleteNote = useCallback(
+    (note: Note) => {
+      setConfirmDialog({
+        title: 'Spostare la nota nel Cestino?',
+        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà spostata nel Cestino. Potrai recuperarla entro 30 giorni prima della cancellazione automatica.`,
+        confirmLabel: 'Sposta nel Cestino',
+        onConfirm: async () => {
+          const now = new Date().toISOString();
+          setAllNotes((prev) =>
+            prev.map((n) =>
+              n.id === note.id ? { ...n, deleted: true, deletedAt: now, updatedAt: now } : n
+            )
+          );
+          if (activeNoteId === note.id) setActiveNoteId(null);
+          await backend.deleteNote(note.id);
+          scheduleDriveSync();
+        },
+      });
+    },
+    [activeNoteId, scheduleDriveSync]
+  );
+
+  const handleCreateSection = useCallback(
+    async (name: string, color: SectionColorKey) => {
+      const now = new Date().toISOString();
+      const sec: Section = {
+        id: createId('sec'),
+        name,
+        color,
+        isDefault: false,
+        sortOrder: sections.length,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+        deletedAt: null,
+      };
+      setAllSections((prev) => [...prev, sec]);
+      setActiveSectionId(sec.id);
+      setIsTrashView(false);
+      await backend.upsertSection(sec);
+      scheduleDriveSync();
+    },
+    [sections.length, scheduleDriveSync]
+  );
+
+  // Move Section to Trash (with confirmation)
+  const handleRequestDeleteSection = useCallback(
+    (section: Section) => {
+      setConfirmDialog({
+        title: 'Spostare la sezione nel Cestino?',
+        message: `La sezione «${section.name}» e tutte le note al suo interno verranno spostate nel Cestino. Potrai recuperarle entro 30 giorni prima della cancellazione automatica.`,
+        confirmLabel: 'Sposta nel Cestino',
+        onConfirm: async () => {
+          const now = new Date().toISOString();
+          setAllSections((prev) =>
+            prev.map((s) =>
+              s.id === section.id ? { ...s, deleted: true, deletedAt: now, updatedAt: now } : s
+            )
+          );
+          setAllNotes((prev) =>
+            prev.map((n) =>
+              n.sectionId === section.id && !n.deleted
+                ? { ...n, deleted: true, deletedAt: now, updatedAt: now }
+                : n
+            )
+          );
+          if (activeSectionId === section.id) {
+            setActiveSectionId('giornata');
+          }
+          await backend.deleteSection(section.id);
+          scheduleDriveSync();
+        },
+      });
+    },
+    [activeSectionId, scheduleDriveSync]
+  );
+
+  // Trash actions
+  const handleRestoreSection = useCallback(
+    async (sectionId: string) => {
+      await backend.restoreSection(sectionId);
+      const [secList, noteList] = await Promise.all([
+        backend.listAllSections(),
+        backend.listAllNotes(),
+      ]);
+      setAllSections(secList);
+      setAllNotes(noteList);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleRestoreNote = useCallback(
+    async (noteId: string) => {
+      await backend.restoreNote(noteId);
+      const noteList = await backend.listAllNotes();
+      setAllNotes(noteList);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handlePermanentDeleteSection = useCallback(
+    (section: Section) => {
+      setConfirmDialog({
+        title: 'Eliminare definitivamente la sezione?',
+        message: `La sezione «${section.name}» e le sue note verranno rimosse in modo permanente e non saranno più recuperabili.`,
+        confirmLabel: 'Elimina definitivamente',
+        onConfirm: async () => {
+          await backend.permanentlyDeleteSection(section.id);
+          setAllSections((prev) => prev.filter((s) => s.id !== section.id));
+          setAllNotes((prev) => prev.filter((n) => n.sectionId !== section.id));
+          scheduleDriveSync();
+        },
+      });
+    },
+    [scheduleDriveSync]
+  );
+
+  const handlePermanentDeleteNote = useCallback(
+    (note: Note) => {
+      setConfirmDialog({
+        title: 'Eliminare definitivamente la nota?',
+        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà rimossa in modo permanente e non sarà più recuperabile.`,
+        confirmLabel: 'Elimina definitivamente',
+        onConfirm: async () => {
+          await backend.permanentlyDeleteNote(note.id);
+          setAllNotes((prev) => prev.filter((n) => n.id !== note.id));
+          scheduleDriveSync();
+        },
+      });
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleEmptyTrash = useCallback(() => {
+    setConfirmDialog({
+      title: 'Svuotare il Cestino?',
+      message:
+        'Tutte le sezioni e le note presenti nel Cestino verranno eliminate definitivamente e non saranno più recuperabili.',
+      confirmLabel: 'Svuota cestino',
+      onConfirm: async () => {
+        await backend.emptyTrash();
+        setAllSections((prev) => prev.filter((s) => !s.deleted));
+        setAllNotes((prev) => prev.filter((n) => !n.deleted));
+        scheduleDriveSync();
+      },
+    });
+  }, [scheduleDriveSync]);
+
+  const handleSaveOAuthConfig = useCallback(async (cfg: OAuthConfig) => {
+    setOAuthConfig(cfg);
+    await backend.saveOAuthConfig(cfg);
+  }, []);
+
+  const handleLoginGoogle = useCallback(async () => {
+    setAuthError(null);
+    setAuthLoading('google');
+    try {
+      const st = await backend.loginGoogle();
+      setAuth(st);
+      setOfflineBypass(true);
+      const syncRes = await backend.syncGoogleDrive();
+      setSyncState('synced');
+      setLastSyncedLabel(format(parseISO(syncRes.syncedAt), 'HH:mm:ss'));
+      await reloadLocalData();
+    } catch (err) {
+      setAuthError(String(err));
+    } finally {
+      setAuthLoading(null);
+    }
+  }, [reloadLocalData]);
+
+  const handleLoginMicrosoft = useCallback(async () => {
+    setAuthError(null);
+    setAuthLoading('microsoft');
+    try {
+      const st = await backend.loginMicrosoft();
+      setAuth(st);
+    } catch (err) {
+      setAuthError(String(err));
+    } finally {
+      setAuthLoading(null);
+    }
+  }, []);
+
+  const handleLogout = useCallback(async (provider: 'google' | 'microsoft') => {
+    const st = await backend.logoutProvider(provider);
+    setAuth(st);
+    if (provider === 'google') {
+      setSyncState('idle');
+      setLastSyncedLabel(null);
+    }
+  }, []);
+
+  if (booting) {
+    return null;
+  }
+
+  if (!auth.google.connected && !offlineBypass) {
+    return (
+      <div style={accentVars}>
+        <LoginScreen
+          oauthConfig={oauthConfig}
+          onSaveOAuthConfig={handleSaveOAuthConfig}
+          onGoogleLogin={handleLoginGoogle}
+          onContinueOffline={() => {
+            localStorage.setItem('giorno_offline_ok', '1');
+            setOfflineBypass(true);
+          }}
+          loading={authLoading === 'google'}
+          error={authError}
+        />
+      </div>
+    );
+  }
+
+  return (
+    <div className="app-shell" style={accentVars}>
+      <TopBar
+        theme={theme}
+        onToggleTheme={setTheme}
+        auth={auth}
+        syncState={syncState}
+        lastSyncedLabel={lastSyncedLabel}
+        onSyncNow={runGoogleDriveSync}
+        onOpenSearch={() => setShowSearch(true)}
+        onOpenSettings={() => {
+          setAuthError(null);
+          setShowSettings(true);
+        }}
+      />
+
+      <div className="workspace">
+        <Sidebar
+          sections={sections}
+          notes={notes}
+          activeSectionId={activeSection.id}
+          isTrashView={isTrashView}
+          trashCount={trashedSections.length + trashedNotes.length}
+          onSelectSection={(id) => {
+            setIsTrashView(false);
+            setActiveSectionId(id);
+          }}
+          onSelectTrash={() => setIsTrashView(true)}
+          onNewSection={() => setShowNewSection(true)}
+          onRequestDeleteSection={handleRequestDeleteSection}
+          auth={auth}
+          onOpenSettings={() => {
+            setAuthError(null);
+            setShowSettings(true);
+          }}
+        />
+
+        {isTrashView ? (
+          <TrashView
+            trashedSections={trashedSections}
+            trashedNotes={trashedNotes}
+            allSections={allSections}
+            onRestoreSection={handleRestoreSection}
+            onRestoreNote={handleRestoreNote}
+            onPermanentDeleteSection={handlePermanentDeleteSection}
+            onPermanentDeleteNote={handlePermanentDeleteNote}
+            onEmptyTrash={handleEmptyTrash}
+          />
+        ) : (
+          <>
+            <CalendarColumn
+              activeSection={activeSection}
+              selectedDateIso={selectedDateIso}
+              granularity={granularity}
+              onChangeGranularity={setGranularity}
+              onSelectDate={setSelectedDateIso}
+              notesInSection={notesInActiveSection}
+              eventsForDate={eventsForSelectedDate}
+              allEvents={events}
+              activeNoteId={activeNoteId}
+              onSelectNote={setActiveNoteId}
+              onOpenOrCreateEventNote={handleOpenOrCreateEventNote}
+              onCreateFreeNote={() => handleCreateNote()}
+            />
+
+            <NoteEditor
+              note={activeNote}
+              section={activeSection}
+              selectedDateIso={selectedDateIso}
+              availableEvents={eventsForSelectedDate}
+              onChangeNote={handleChangeNote}
+              onRequestDeleteNote={handleRequestDeleteNote}
+              onCreateNote={() => handleCreateNote()}
+            />
+          </>
+        )}
+      </div>
+
+      {showSearch && (
+        <CommandPaletteModal
+          notes={notes}
+          sections={sections}
+          onClose={() => setShowSearch(false)}
+          onJumpToNote={(n) => {
+            setIsTrashView(false);
+            setActiveSectionId(n.sectionId);
+            setSelectedDateIso(n.dateIso);
+            setActiveNoteId(n.id);
+          }}
+        />
+      )}
+
+      {showNewSection && (
+        <NewSectionModal
+          onClose={() => setShowNewSection(false)}
+          onCreate={handleCreateSection}
+        />
+      )}
+
+      {showSettings && (
+        <SettingsModal
+          auth={auth}
+          oauthConfig={oauthConfig}
+          syncState={syncState}
+          lastSyncedLabel={lastSyncedLabel}
+          error={authError}
+          loadingProvider={authLoading}
+          onClose={() => setShowSettings(false)}
+          onSaveOAuthConfig={handleSaveOAuthConfig}
+          onLoginGoogle={handleLoginGoogle}
+          onLoginMicrosoft={handleLoginMicrosoft}
+          onLogout={handleLogout}
+          onSyncNow={runGoogleDriveSync}
+        />
+      )}
+
+      {confirmDialog && (
+        <ConfirmModal
+          title={confirmDialog.title}
+          message={confirmDialog.message}
+          confirmLabel={confirmDialog.confirmLabel}
+          onCancel={() => setConfirmDialog(null)}
+          onConfirm={confirmDialog.onConfirm}
+        />
+      )}
+    </div>
+  );
+};

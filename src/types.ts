@@ -1,0 +1,65 @@
+export type SectionColorKey = 'sage' | 'blue' | 'terracotta' | 'lavender' | 'ochre' | 'rose';
+
+export type Granularity = 'month' | 'week' | 'day';
+export type ThemeMode = 'light' | 'dark';
+
+export interface Section {
+  id: string;
+  name: string;
+  color: SectionColorKey;
+  isDefault: boolean;
+  sortOrder: number;
+  createdAt: string;
+  updatedAt: string;
+  deleted?: boolean;
+  deletedAt?: string | null;
+}
+
+export interface CalendarEvent {
+  id: string;
+  provider: 'google' | 'teams';
+  title: string;
+  dateIso: string; // YYYY-MM-DD
+  startTime: string; // HH:MM
+  endTime: string; // HH:MM
+  joinUrl?: string | null;
+  attendees: string[];
+}
+
+export interface Note {
+  id: string;
+  sectionId: string;
+  dateIso: string; // YYYY-MM-DD
+  title: string;
+  contentHtml: string;
+  linkedEvent?: CalendarEvent | null;
+  createdAt: string;
+  updatedAt: string;
+  deleted?: boolean;
+  deletedAt?: string | null;
+}
+
+export interface OAuthConfig {
+  googleClientId: string;
+  googleClientSecret: string;
+  microsoftClientId: string;
+}
+
+export interface ProviderAccount {
+  connected: boolean;
+  email?: string | null;
+  name?: string | null;
+  avatarUrl?: string | null;
+}
+
+export interface AuthStatus {
+  google: ProviderAccount;
+  microsoft: ProviderAccount;
+}
+
+export interface SyncResult {
+  syncedAt: string;
+  sectionsCount: number;
+  notesCount: number;
+  driveFileId: string;
+}

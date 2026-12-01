@@ -1,0 +1,227 @@
+import React from 'react';
+import { format, parseISO } from 'date-fns';
+import { it } from 'date-fns/locale';
+import { Trash2, RotateCcw, Folder, FileText, AlertTriangle } from 'lucide-react';
+import { SECTION_PALETTES } from '../theme';
+import type { Note, Section } from '../types';
+
+interface TrashViewProps {
+  trashedSections: Section[];
+  trashedNotes: Note[];
+  allSections: Section[];
+  onRestoreSection: (sectionId: string) => void;
+  onRestoreNote: (noteId: string) => void;
+  onPermanentDeleteSection: (section: Section) => void;
+  onPermanentDeleteNote: (note: Note) => void;
+  onEmptyTrash: () => void;
+}
+
+function daysRemaining(item: { deletedAt?: string | null; updatedAt: string }): number {
+  const ts = Date.parse(item.deletedAt || item.updatedAt);
+  if (Number.isNaN(ts)) return 30;
+  const elapsedDays = Math.floor((Date.now() - ts) / (24 * 60 * 60 * 1000));
+  return Math.max(1, 30 - elapsedDays);
+}
+
+export const TrashView: React.FC<TrashViewProps> = ({
+  trashedSections,
+  trashedNotes,
+  allSections,
+  onRestoreSection,
+  onRestoreNote,
+  onPermanentDeleteSection,
+  onPermanentDeleteNote,
+  onEmptyTrash,
+}) => {
+  const sectionMap = new Map(allSections.map((s) => [s.id, s]));
+  const totalItems = trashedSections.length + trashedNotes.length;
+
+  return (
+    <main className="editor-sheet" style={{ flex: 1 }}>
+      <div className="editor-header" style={{ paddingBottom: 14, borderBottom: '1px solid var(--outline-subtle)' }}>
+        <div className="editor-breadcrumb-row">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+            <div
+              style={{
+                width: 34,
+                height: 34,
+                borderRadius: 12,
+                background: 'var(--danger-bg)',
+                color: 'var(--danger)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Trash2 size={17} />
+            </div>
+            <div>
+              <h1
+                style={{
+                  margin: 0,
+                  fontFamily: 'var(--font-display)',
+                  fontSize: 20,
+                  fontWeight: 800,
+                }}
+              >
+                Cestino
+              </h1>
+              <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                Gli elementi nel Cestino vengono eliminati definitivamente in automatico dopo 30 giorni.
+              </div>
+            </div>
+          </div>
+
+          {totalItems > 0 && (
+            <button
+              type="button"
+              className="pill-btn"
+              style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+              onClick={onEmptyTrash}
+            >
+              <Trash2 size={13} /> Svuota cestino
+            </button>
+          )}
+        </div>
+      </div>
+
+      <div className="editor-body-scroll" style={{ paddingTop: 18 }}>
+        {totalItems === 0 ? (
+          <div className="empty-editor" style={{ minHeight: 340 }}>
+            <div
+              style={{
+                width: 48,
+                height: 48,
+                borderRadius: 16,
+                background: 'var(--surface-container)',
+                color: 'var(--text-muted)',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+              }}
+            >
+              <Trash2 size={22} />
+            </div>
+            <div style={{ fontWeight: 700, fontSize: 15, color: 'var(--text-primary)' }}>
+              Il Cestino è vuoto
+            </div>
+            <div style={{ fontSize: 13 }}>
+              Le note e le sezioni che elimini compariranno qui e resteranno recuperabili per 30 giorni.
+            </div>
+          </div>
+        ) : (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 820 }}>
+            {trashedSections.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="day-group-label" style={{ paddingLeft: 2 }}>
+                  Sezioni cestinate ({trashedSections.length})
+                </div>
+                {trashedSections.map((sec) => {
+                  const pal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                  const rem = daysRemaining(sec);
+                  return (
+                    <div key={sec.id} className="account-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <Folder size={16} style={{ color: pal.dot, flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div style={{ fontWeight: 700, fontSize: 13.5 }}>{sec.name}</div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            Eliminazione automatica tra {rem} {rem === 1 ? 'giorno' : 'giorni'}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="pill-btn tonal"
+                          onClick={() => onRestoreSection(sec.id)}
+                        >
+                          <RotateCcw size={12} /> Ripristina
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                          onClick={() => onPermanentDeleteSection(sec)}
+                          title="Elimina definitivamente"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            {trashedNotes.length > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
+                <div className="day-group-label" style={{ paddingLeft: 2 }}>
+                  Note cestinate ({trashedNotes.length})
+                </div>
+                {trashedNotes.map((note) => {
+                  const sec = sectionMap.get(note.sectionId);
+                  const rem = daysRemaining(note);
+                  const dateLabel = format(parseISO(note.dateIso), 'd MMM yyyy', { locale: it });
+                  return (
+                    <div key={note.id} className="account-row">
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
+                        <FileText size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                        <div style={{ minWidth: 0 }}>
+                          <div
+                            style={{
+                              fontWeight: 700,
+                              fontSize: 13.5,
+                              whiteSpace: 'nowrap',
+                              overflow: 'hidden',
+                              textOverflow: 'ellipsis',
+                            }}
+                          >
+                            {note.title.trim() || 'Nota senza titolo'}
+                          </div>
+                          <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {sec ? sec.name : 'Giornata'} · {dateLabel} · Eliminazione tra {rem}{' '}
+                            {rem === 1 ? 'giorno' : 'giorni'}
+                          </div>
+                        </div>
+                      </div>
+                      <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                        <button
+                          type="button"
+                          className="pill-btn tonal"
+                          onClick={() => onRestoreNote(note.id)}
+                        >
+                          <RotateCcw size={12} /> Ripristina
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}
+                          onClick={() => onPermanentDeleteNote(note)}
+                          title="Elimina definitivamente"
+                        >
+                          <Trash2 size={12} />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+
+            <div
+              className="info-box"
+              style={{ display: 'flex', alignItems: 'center', gap: 8, marginTop: 4 }}
+            >
+              <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+              <span>
+                Ripristinando una nota appartenente a una sezione eliminata, la nota verrà spostata
+                automaticamente in <strong>Giornata</strong> (oppure ripristina prima la sezione).
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    </main>
+  );
+};

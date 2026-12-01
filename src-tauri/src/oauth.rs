@@ -1,0 +1,373 @@
+use crate::db::Database;
+use crate::models::StoredToken;
+use base64::engine::general_purpose::URL_SAFE_NO_PAD;
+use base64::Engine;
+use chrono::Utc;
+use rand::RngCore;
+use reqwest::Client;
+use serde::Deserialize;
+use sha2::{Digest, Sha256};
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use tokio::net::TcpListener;
+use url::Url;
+
+const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
+const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
+const GOOGLE_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v3/userinfo";
+
+const MS_AUTH_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
+const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
+const MS_ME_URL: &str = "https://graph.microsoft.com/v1.0/me";
+
+fn generate_pkce() -> (String, String) {
+    let mut bytes = [0u8; 32];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    let verifier = URL_SAFE_NO_PAD.encode(bytes);
+    let mut hasher = Sha256::new();
+    hasher.update(verifier.as_bytes());
+    let challenge = URL_SAFE_NO_PAD.encode(hasher.finalize());
+    (verifier, challenge)
+}
+
+fn generate_state() -> String {
+    let mut bytes = [0u8; 16];
+    rand::thread_rng().fill_bytes(&mut bytes);
+    URL_SAFE_NO_PAD.encode(bytes)
+}
+
+async fn wait_for_oauth_callback(
+    listener: TcpListener,
+    expected_state: &str,
+) -> Result<String, String> {
+    let (mut stream, _) = tokio::time::timeout(
+        std::time::Duration::from_secs(180),
+        listener.accept(),
+    )
+    .await
+    .map_err(|_| "Timeout: accesso OAuth non completato entro 3 minuti.".to_string())?
+    .map_err(|e| format!("Errore connessione loopback OAuth: {e}"))?;
+
+    let mut buffer = [0u8; 4096];
+    let n = stream
+        .read(&mut buffer)
+        .await
+        .map_err(|e| format!("Errore lettura callback OAuth: {e}"))?;
+    let request = String::from_utf8_lossy(&buffer[..n]);
+    let first_line = request.lines().next().unwrap_or("");
+    let path = first_line.split_whitespace().nth(1).unwrap_or("/");
+    let full_url = format!("http://127.0.0.1{path}");
+    let parsed = Url::parse(&full_url).map_err(|e| format!("URL callback non valido: {e}"))?;
+
+    let mut code: Option<String> = None;
+    let mut state: Option<String> = None;
+    let mut error: Option<String> = None;
+
+    for (k, v) in parsed.query_pairs() {
+        match k.as_ref() {
+            "code" => code = Some(v.into_owned()),
+            "state" => state = Some(v.into_owned()),
+            "error" => error = Some(v.into_owned()),
+            _ => {}
+        }
+    }
+
+    let (status_line, body) = if let Some(err) = error {
+        let html = format!(
+            "<!doctype html><html lang='it'><body style='font-family:Segoe UI,sans-serif;background:#F2F5F1;color:#1E2320;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='background:#fff;padding:32px 40px;border-radius:24px;box-shadow:0 4px 24px rgba(0,0,0,.06);text-align:center'><h2>Accesso annullato</h2><p>Errore: {err}. Puoi chiudere questa scheda.</p></div></body></html>"
+        );
+        let resp = format!(
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+            html.len(),
+            html
+        );
+        let _ = stream.write_all(resp.as_bytes()).await;
+        return Err(format!("Autorizzazione negata: {err}"));
+    } else if state.as_deref() != Some(expected_state) {
+        return Err("Verifica di sicurezza (state OAuth) non corrispondente.".to_string());
+    } else if let Some(c) = code {
+        let html = "<!doctype html><html lang='it'><body style='font-family:Segoe UI,sans-serif;background:#F2F5F1;color:#1E2320;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='background:#fff;padding:32px 40px;border-radius:24px;box-shadow:0 4px 24px rgba(0,0,0,.06);text-align:center'><h2 style='color:#3E6A58;margin-top:0'>Accesso completato</h2><p>Puoi chiudere questa finestra del browser e tornare all'app <strong>Giorno</strong>.</p></div></body></html>";
+        (
+            "HTTP/1.1 200 OK",
+            (html.to_string(), c),
+        )
+    } else {
+        return Err("Nessun codice di autorizzazione ricevuto.".to_string());
+    };
+
+    let resp = format!(
+        "{status_line}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+        body.0.len(),
+        body.0
+    );
+    let _ = stream.write_all(resp.as_bytes()).await;
+    Ok(body.1)
+}
+
+#[derive(Deserialize)]
+struct OAuthTokenResponse {
+    access_token: String,
+    refresh_token: Option<String>,
+    expires_in: Option<i64>,
+}
+
+#[derive(Deserialize)]
+struct GoogleUserInfo {
+    email: Option<String>,
+    name: Option<String>,
+    picture: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MicrosoftMe {
+    #[serde(rename = "displayName")]
+    display_name: Option<String>,
+    mail: Option<String>,
+    #[serde(rename = "userPrincipalName")]
+    user_principal_name: Option<String>,
+}
+
+pub async fn login_google(db: &Database) -> Result<StoredToken, String> {
+    let cfg = db.load_oauth_config()?;
+    if cfg.google_client_id.trim().is_empty() {
+        return Err("Inserisci prima il tuo Google OAuth Client ID nelle Impostazioni OAuth.".to_string());
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("Impossibile avviare il server locale OAuth: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+
+    let (verifier, challenge) = generate_pkce();
+    let state = generate_state();
+
+    let mut auth_url = Url::parse(GOOGLE_AUTH_URL).map_err(|e| e.to_string())?;
+    auth_url
+        .query_pairs_mut()
+        .append_pair("client_id", cfg.google_client_id.trim())
+        .append_pair("redirect_uri", &redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair(
+            "scope",
+            "openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.readonly",
+        )
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("access_type", "offline")
+        .append_pair("prompt", "consent")
+        .append_pair("state", &state);
+
+    opener::open(auth_url.as_str())
+        .map_err(|e| format!("Impossibile aprire il browser per l'accesso Google: {e}"))?;
+
+    let code = wait_for_oauth_callback(listener, &state).await?;
+
+    let client = Client::new();
+    let mut form = vec![
+        ("client_id", cfg.google_client_id.trim().to_string()),
+        ("code", code),
+        ("code_verifier", verifier),
+        ("grant_type", "authorization_code".to_string()),
+        ("redirect_uri", redirect_uri),
+    ];
+    if !cfg.google_client_secret.trim().is_empty() {
+        form.push(("client_secret", cfg.google_client_secret.trim().to_string()));
+    }
+
+    let token_res = client
+        .post(GOOGLE_TOKEN_URL)
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| format!("Errore scambio token Google: {e}"))?;
+
+    if !token_res.status().is_success() {
+        let err_body = token_res.text().await.unwrap_or_default();
+        return Err(format!("Scambio token Google fallito: {err_body}"));
+    }
+
+    let parsed: OAuthTokenResponse = token_res
+        .json()
+        .await
+        .map_err(|e| format!("Risposta token Google non valida: {e}"))?;
+
+    let profile = match client
+        .get(GOOGLE_USERINFO_URL)
+        .bearer_auth(&parsed.access_token)
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json::<GoogleUserInfo>().await.ok(),
+        _ => None,
+    };
+
+    let expires_at = Utc::now().timestamp() + parsed.expires_in.unwrap_or(3600) - 60;
+    let stored = StoredToken {
+        provider: "google".to_string(),
+        access_token: parsed.access_token,
+        refresh_token: parsed.refresh_token,
+        expires_at,
+        user_email: profile.as_ref().and_then(|p| p.email.clone()),
+        user_name: profile.as_ref().and_then(|p| p.name.clone()),
+        user_avatar: profile.as_ref().and_then(|p| p.picture.clone()),
+    };
+
+    db.save_token(&stored)?;
+    Ok(stored)
+}
+
+pub async fn login_microsoft(db: &Database) -> Result<StoredToken, String> {
+    let cfg = db.load_oauth_config()?;
+    if cfg.microsoft_client_id.trim().is_empty() {
+        return Err(
+            "Inserisci prima il tuo Microsoft Azure Client ID nelle Impostazioni OAuth."
+                .to_string(),
+        );
+    }
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .map_err(|e| format!("Impossibile avviare il server locale OAuth: {e}"))?;
+    let port = listener.local_addr().map_err(|e| e.to_string())?.port();
+    let redirect_uri = format!("http://127.0.0.1:{port}/callback");
+
+    let (verifier, challenge) = generate_pkce();
+    let state = generate_state();
+
+    let mut auth_url = Url::parse(MS_AUTH_URL).map_err(|e| e.to_string())?;
+    auth_url
+        .query_pairs_mut()
+        .append_pair("client_id", cfg.microsoft_client_id.trim())
+        .append_pair("redirect_uri", &redirect_uri)
+        .append_pair("response_type", "code")
+        .append_pair("scope", "openid profile email offline_access User.Read Calendars.Read")
+        .append_pair("code_challenge", &challenge)
+        .append_pair("code_challenge_method", "S256")
+        .append_pair("response_mode", "query")
+        .append_pair("state", &state);
+
+    opener::open(auth_url.as_str())
+        .map_err(|e| format!("Impossibile aprire il browser per l'accesso Microsoft: {e}"))?;
+
+    let code = wait_for_oauth_callback(listener, &state).await?;
+
+    let client = Client::new();
+    let form = [
+        ("client_id", cfg.microsoft_client_id.trim().to_string()),
+        ("code", code),
+        ("code_verifier", verifier),
+        ("grant_type", "authorization_code".to_string()),
+        ("redirect_uri", redirect_uri),
+    ];
+
+    let token_res = client
+        .post(MS_TOKEN_URL)
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| format!("Errore scambio token Microsoft: {e}"))?;
+
+    if !token_res.status().is_success() {
+        let err_body = token_res.text().await.unwrap_or_default();
+        return Err(format!("Scambio token Microsoft fallito: {err_body}"));
+    }
+
+    let parsed: OAuthTokenResponse = token_res
+        .json()
+        .await
+        .map_err(|e| format!("Risposta token Microsoft non valida: {e}"))?;
+
+    let profile = match client
+        .get(MS_ME_URL)
+        .bearer_auth(&parsed.access_token)
+        .send()
+        .await
+    {
+        Ok(r) if r.status().is_success() => r.json::<MicrosoftMe>().await.ok(),
+        _ => None,
+    };
+
+    let expires_at = Utc::now().timestamp() + parsed.expires_in.unwrap_or(3600) - 60;
+    let stored = StoredToken {
+        provider: "microsoft".to_string(),
+        access_token: parsed.access_token,
+        refresh_token: parsed.refresh_token,
+        expires_at,
+        user_email: profile
+            .as_ref()
+            .and_then(|p| p.mail.clone().or_else(|| p.user_principal_name.clone())),
+        user_name: profile.as_ref().and_then(|p| p.display_name.clone()),
+        user_avatar: None,
+    };
+
+    db.save_token(&stored)?;
+    Ok(stored)
+}
+
+pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<String, String> {
+    let token = db
+        .get_token(provider)?
+        .ok_or_else(|| format!("Account {provider} non connesso."))?;
+
+    if Utc::now().timestamp() < token.expires_at {
+        return Ok(token.access_token);
+    }
+
+    let refresh_token = token
+        .refresh_token
+        .clone()
+        .ok_or_else(|| format!("Sessione {provider} scaduta. Effettua nuovamente l'accesso."))?;
+
+    let cfg = db.load_oauth_config()?;
+    let client = Client::new();
+
+    let (token_url, mut form) = match provider {
+        "google" => {
+            let mut f = vec![
+                ("client_id", cfg.google_client_id.trim().to_string()),
+                ("refresh_token", refresh_token),
+                ("grant_type", "refresh_token".to_string()),
+            ];
+            if !cfg.google_client_secret.trim().is_empty() {
+                f.push(("client_secret", cfg.google_client_secret.trim().to_string()));
+            }
+            (GOOGLE_TOKEN_URL, f)
+        }
+        "microsoft" => (
+            MS_TOKEN_URL,
+            vec![
+                ("client_id", cfg.microsoft_client_id.trim().to_string()),
+                ("refresh_token", refresh_token),
+                ("grant_type", "refresh_token".to_string()),
+                ("scope", "openid profile email offline_access User.Read Calendars.Read".to_string()),
+            ],
+        ),
+        _ => return Err(format!("Provider sconosciuto: {provider}")),
+    };
+
+    let res = client
+        .post(token_url)
+        .form(&form)
+        .send()
+        .await
+        .map_err(|e| format!("Errore rinnovo token {provider}: {e}"))?;
+
+    if !res.status().is_success() {
+        let text = res.text().await.unwrap_or_default();
+        return Err(format!("Rinnovo token {provider} fallito: {text}"));
+    }
+
+    let parsed: OAuthTokenResponse = res.json().await.map_err(|e| e.to_string())?;
+    let updated = StoredToken {
+        provider: provider.to_string(),
+        access_token: parsed.access_token.clone(),
+        refresh_token: parsed.refresh_token.or(token.refresh_token),
+        expires_at: Utc::now().timestamp() + parsed.expires_in.unwrap_or(3600) - 60,
+        user_email: token.user_email,
+        user_name: token.user_name,
+        user_avatar: token.user_avatar,
+    };
+    db.save_token(&updated)?;
+    let _ = &mut form;
+    Ok(parsed.access_token)
+}

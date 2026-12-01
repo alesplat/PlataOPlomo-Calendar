@@ -1,0 +1,357 @@
+use crate::db::Database;
+use crate::models::{CalendarEvent, SyncResult, SyncSnapshot};
+use crate::oauth::ensure_valid_access_token;
+use reqwest::Client;
+use serde::Deserialize;
+use serde_json::json;
+
+const DRIVE_SYNC_FILENAME: &str = "giorno-sync.json";
+
+#[derive(Deserialize)]
+struct DriveFileList {
+    files: Vec<DriveFileEntry>,
+}
+
+#[derive(Deserialize)]
+struct DriveFileEntry {
+    id: String,
+}
+
+/// Syncs local SQLite sections & notes with Google Drive (`appDataFolder/giorno-sync.json`).
+pub async fn sync_with_google_drive(db: &Database) -> Result<SyncResult, String> {
+    let access_token = ensure_valid_access_token(db, "google").await?;
+    let client = Client::new();
+
+    // 1. Search for existing sync file in appDataFolder
+    let list_res = client
+        .get("https://www.googleapis.com/drive/v3/files")
+        .bearer_auth(&access_token)
+        .query(&[
+            ("spaces", "appDataFolder"),
+            ("fields", "files(id, name, modifiedTime)"),
+            ("q", &format!("name = '{DRIVE_SYNC_FILENAME}' and trashed = false")),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("Errore connessione Google Drive: {e}"))?;
+
+    if !list_res.status().is_success() {
+        let err = list_res.text().await.unwrap_or_default();
+        return Err(format!("Errore ricerca file su Google Drive: {err}"));
+    }
+
+    let list: DriveFileList = list_res.json().await.map_err(|e| e.to_string())?;
+    let existing_id = list.files.first().map(|f| f.id.clone());
+
+    // 2. If remote file exists, download and merge into local SQLite
+    let merged_snapshot = if let Some(ref file_id) = existing_id {
+        let dl_res = client
+            .get(format!(
+                "https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+            ))
+            .bearer_auth(&access_token)
+            .send()
+            .await
+            .map_err(|e| format!("Errore download backup Google Drive: {e}"))?;
+
+        if dl_res.status().is_success() {
+            if let Ok(remote_snapshot) = dl_res.json::<SyncSnapshot>().await {
+                db.merge_remote_snapshot(&remote_snapshot)?
+            } else {
+                db.build_snapshot()?
+            }
+        } else {
+            db.build_snapshot()?
+        }
+    } else {
+        db.build_snapshot()?
+    };
+
+    let payload_bytes = serde_json::to_vec(&merged_snapshot).map_err(|e| e.to_string())?;
+
+    // 3. Upload merged snapshot back to Google Drive
+    let drive_file_id = if let Some(file_id) = existing_id {
+        let up_res = client
+            .patch(format!(
+                "https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media"
+            ))
+            .bearer_auth(&access_token)
+            .header("Content-Type", "application/json")
+            .body(payload_bytes)
+            .send()
+            .await
+            .map_err(|e| format!("Errore aggiornamento file su Google Drive: {e}"))?;
+
+        if !up_res.status().is_success() {
+            let err = up_res.text().await.unwrap_or_default();
+            return Err(format!("Aggiornamento Google Drive fallito: {err}"));
+        }
+        file_id
+    } else {
+        // Create file metadata in appDataFolder, then upload content
+        let meta_res = client
+            .post("https://www.googleapis.com/drive/v3/files")
+            .bearer_auth(&access_token)
+            .json(&json!({
+                "name": DRIVE_SYNC_FILENAME,
+                "parents": ["appDataFolder"],
+                "mimeType": "application/json"
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("Errore creazione file su Google Drive: {e}"))?;
+
+        if !meta_res.status().is_success() {
+            let err = meta_res.text().await.unwrap_or_default();
+            return Err(format!("Creazione file Google Drive fallita: {err}"));
+        }
+        let created: DriveFileEntry = meta_res.json().await.map_err(|e| e.to_string())?;
+
+        let up_res = client
+            .patch(format!(
+                "https://www.googleapis.com/upload/drive/v3/files/{}?uploadType=media",
+                created.id
+            ))
+            .bearer_auth(&access_token)
+            .header("Content-Type", "application/json")
+            .body(payload_bytes)
+            .send()
+            .await
+            .map_err(|e| format!("Errore caricamento dati su Google Drive: {e}"))?;
+
+        if !up_res.status().is_success() {
+            let err = up_res.text().await.unwrap_or_default();
+            return Err(format!("Caricamento dati Google Drive fallito: {err}"));
+        }
+        created.id
+    };
+
+    Ok(SyncResult {
+        synced_at: merged_snapshot.synced_at,
+        sections_count: merged_snapshot.sections.len(),
+        notes_count: merged_snapshot.notes.iter().filter(|n| !n.deleted).count(),
+        drive_file_id,
+    })
+}
+
+#[derive(Deserialize)]
+struct GCalResponse {
+    items: Option<Vec<GCalItem>>,
+}
+
+#[derive(Deserialize)]
+struct GCalItem {
+    id: String,
+    summary: Option<String>,
+    start: Option<GCalDateTime>,
+    end: Option<GCalDateTime>,
+    #[serde(rename = "hangoutLink")]
+    hangout_link: Option<String>,
+    attendees: Option<Vec<GCalAttendee>>,
+}
+
+#[derive(Deserialize)]
+struct GCalDateTime {
+    #[serde(rename = "dateTime")]
+    date_time: Option<String>,
+    date: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct GCalAttendee {
+    email: Option<String>,
+    #[serde(rename = "displayName")]
+    display_name: Option<String>,
+}
+
+fn extract_date_and_time(dt: Option<&GCalDateTime>) -> (String, String) {
+    if let Some(d) = dt {
+        if let Some(ref iso) = d.date_time {
+            let date_part = iso.get(0..10).unwrap_or("").to_string();
+            let time_part = iso.get(11..16).unwrap_or("09:00").to_string();
+            return (date_part, time_part);
+        }
+        if let Some(ref date_only) = d.date {
+            return (date_only.clone(), "Tutto il giorno".to_string());
+        }
+    }
+    (String::new(), "09:00".to_string())
+}
+
+pub async fn fetch_google_calendar_events(
+    db: &Database,
+    start_iso: &str,
+    end_iso: &str,
+) -> Result<Vec<CalendarEvent>, String> {
+    let access_token = match ensure_valid_access_token(db, "google").await {
+        Ok(t) => t,
+        Err(_) => return Ok(Vec::new()),
+    };
+
+    let client = Client::new();
+    let time_min = format!("{start_iso}T00:00:00Z");
+    let time_max = format!("{end_iso}T23:59:59Z");
+
+    let res = client
+        .get("https://www.googleapis.com/calendar/v3/calendars/primary/events")
+        .bearer_auth(&access_token)
+        .query(&[
+            ("timeMin", time_min.as_str()),
+            ("timeMax", time_max.as_str()),
+            ("singleEvents", "true"),
+            ("orderBy", "startTime"),
+            ("maxResults", "250"),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("Errore lettura Google Calendar: {e}"))?;
+
+    if !res.status().is_success() {
+        let err = res.text().await.unwrap_or_default();
+        return Err(format!("Errore API Google Calendar: {err}"));
+    }
+
+    let parsed: GCalResponse = res.json().await.map_err(|e| e.to_string())?;
+    let mut events = Vec::new();
+    for item in parsed.items.unwrap_or_default() {
+        let (date_iso, start_time) = extract_date_and_time(item.start.as_ref());
+        let (_, end_time) = extract_date_and_time(item.end.as_ref());
+        if date_iso.is_empty() {
+            continue;
+        }
+        let attendees = item
+            .attendees
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|a| a.display_name.or(a.email))
+            .collect();
+        events.push(CalendarEvent {
+            id: format!("gcal_{}", item.id),
+            provider: "google".to_string(),
+            title: item.summary.unwrap_or_else(|| "(Senza titolo)".to_string()),
+            date_iso,
+            start_time,
+            end_time,
+            join_url: item.hangout_link,
+            attendees,
+        });
+    }
+    Ok(events)
+}
+
+#[derive(Deserialize)]
+struct MsCalendarResponse {
+    value: Option<Vec<MsEventItem>>,
+}
+
+#[derive(Deserialize)]
+struct MsEventItem {
+    id: String,
+    subject: Option<String>,
+    start: Option<MsDateTime>,
+    end: Option<MsDateTime>,
+    #[serde(rename = "onlineMeeting")]
+    online_meeting: Option<MsOnlineMeeting>,
+    attendees: Option<Vec<MsAttendee>>,
+}
+
+#[derive(Deserialize)]
+struct MsDateTime {
+    #[serde(rename = "dateTime")]
+    date_time: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MsOnlineMeeting {
+    #[serde(rename = "joinUrl")]
+    join_url: Option<String>,
+}
+
+#[derive(Deserialize)]
+struct MsAttendee {
+    #[serde(rename = "emailAddress")]
+    email_address: Option<MsEmailAddress>,
+}
+
+#[derive(Deserialize)]
+struct MsEmailAddress {
+    name: Option<String>,
+    address: Option<String>,
+}
+
+pub async fn fetch_microsoft_teams_events(
+    db: &Database,
+    start_iso: &str,
+    end_iso: &str,
+) -> Result<Vec<CalendarEvent>, String> {
+    let access_token = match ensure_valid_access_token(db, "microsoft").await {
+        Ok(t) => t,
+        Err(_) => return Ok(Vec::new()),
+    };
+
+    let client = Client::new();
+    let start_dt = format!("{start_iso}T00:00:00Z");
+    let end_dt = format!("{end_iso}T23:59:59Z");
+
+    let res = client
+        .get("https://graph.microsoft.com/v1.0/me/calendarView")
+        .bearer_auth(&access_token)
+        .header("Prefer", "outlook.timezone=\"Europe/Rome\"")
+        .query(&[
+            ("startDateTime", start_dt.as_str()),
+            ("endDateTime", end_dt.as_str()),
+            ("$top", "250"),
+            ("$orderby", "start/dateTime"),
+        ])
+        .send()
+        .await
+        .map_err(|e| format!("Errore lettura Microsoft Teams Calendar: {e}"))?;
+
+    if !res.status().is_success() {
+        let err = res.text().await.unwrap_or_default();
+        return Err(format!("Errore API Microsoft Graph: {err}"));
+    }
+
+    let parsed: MsCalendarResponse = res.json().await.map_err(|e| e.to_string())?;
+    let mut events = Vec::new();
+    for item in parsed.value.unwrap_or_default() {
+        let start_str = item
+            .start
+            .as_ref()
+            .and_then(|s| s.date_time.as_deref())
+            .unwrap_or("");
+        let end_str = item
+            .end
+            .as_ref()
+            .and_then(|e| e.date_time.as_deref())
+            .unwrap_or("");
+        let date_iso = start_str.get(0..10).unwrap_or("").to_string();
+        if date_iso.is_empty() {
+            continue;
+        }
+        let start_time = start_str.get(11..16).unwrap_or("09:00").to_string();
+        let end_time = end_str.get(11..16).unwrap_or("10:00").to_string();
+        let attendees = item
+            .attendees
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|a| {
+                a.email_address
+                    .and_then(|ea| ea.name.or(ea.address))
+            })
+            .collect();
+
+        events.push(CalendarEvent {
+            id: format!("teams_{}", item.id),
+            provider: "teams".to_string(),
+            title: item.subject.unwrap_or_else(|| "(Senza titolo)".to_string()),
+            date_iso,
+            start_time,
+            end_time,
+            join_url: item.online_meeting.and_then(|m| m.join_url),
+            attendees,
+        });
+    }
+
+    Ok(events)
+}

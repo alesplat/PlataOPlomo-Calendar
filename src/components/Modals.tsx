@@ -1,0 +1,454 @@
+import React, { useMemo, useState } from 'react';
+import { format, parseISO } from 'date-fns';
+import { it } from 'date-fns/locale';
+import { X, Search, Cloud, RefreshCw, LogOut, Video, Calendar } from 'lucide-react';
+import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
+import type { AuthStatus, Note, OAuthConfig, Section, SectionColorKey } from '../types';
+
+/* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
+interface CommandPaletteModalProps {
+  notes: Note[];
+  sections: Section[];
+  onClose: () => void;
+  onJumpToNote: (note: Note) => void;
+}
+
+export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
+  notes,
+  sections,
+  onClose,
+  onJumpToNote,
+}) => {
+  const [query, setQuery] = useState('');
+
+  const sectionMap = useMemo(() => {
+    const m = new Map<string, Section>();
+    sections.forEach((s) => m.set(s.id, s));
+    return m;
+  }, [sections]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    return notes
+      .filter((n) => !n.deleted)
+      .filter((n) => {
+        if (!q) return true;
+        const sec = sectionMap.get(n.sectionId)?.name.toLowerCase() || '';
+        const text = n.contentHtml.replace(/<[^>]+>/g, ' ').toLowerCase();
+        return (
+          n.title.toLowerCase().includes(q) ||
+          text.includes(q) ||
+          n.dateIso.includes(q) ||
+          sec.includes(q) ||
+          (n.linkedEvent?.title.toLowerCase().includes(q) ?? false)
+        );
+      })
+      .slice(0, 20);
+  }, [notes, query, sectionMap]);
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 500 }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+          <Search size={16} style={{ color: 'var(--text-muted)' }} />
+          <input
+            autoFocus
+            className="text-input"
+            style={{ flex: 1, border: 'none', background: 'transparent', padding: 0, fontSize: 14 }}
+            placeholder="Cerca per titolo, testo, sezione o data (es. 2026-12)..."
+            value={query}
+            onChange={(e) => setQuery(e.target.value)}
+          />
+          <button type="button" className="icon-btn-sm" onClick={onClose}>
+            <X size={15} />
+          </button>
+        </div>
+
+        <div className="cmd-list">
+          {results.length === 0 ? (
+            <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
+              Nessun risultato trovato.
+            </div>
+          ) : (
+            results.map((n) => {
+              const sec = sectionMap.get(n.sectionId);
+              const pal = sec ? SECTION_PALETTES[sec.color] : SECTION_PALETTES.sage;
+              return (
+                <button
+                  key={n.id}
+                  type="button"
+                  className="cmd-item"
+                  onClick={() => {
+                    onJumpToNote(n);
+                    onClose();
+                  }}
+                >
+                  <div style={{ minWidth: 0 }}>
+                    <div
+                      style={{
+                        fontWeight: 600,
+                        fontSize: 13,
+                        whiteSpace: 'nowrap',
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {n.title || 'Nota senza titolo'}
+                    </div>
+                    <div
+                      style={{
+                        fontSize: 11.5,
+                        color: 'var(--text-muted)',
+                        display: 'flex',
+                        alignItems: 'center',
+                        gap: 6,
+                      }}
+                    >
+                      <span className="section-dot" style={{ background: pal.dot, width: 7, height: 7 }} />
+                      <span>{sec?.name || 'Giornata'}</span>
+                      <span>·</span>
+                      <span style={{ textTransform: 'capitalize' }}>
+                        {format(parseISO(n.dateIso), 'd MMM yyyy', { locale: it })}
+                      </span>
+                    </div>
+                  </div>
+                  {n.linkedEvent && (
+                    <span className={`provider-badge ${n.linkedEvent.provider}`}>
+                      {n.linkedEvent.provider === 'google' ? 'Google' : 'Teams'}
+                    </span>
+                  )}
+                </button>
+              );
+            })
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};
+
+/* ==================== NEW SECTION MODAL ==================== */
+interface NewSectionModalProps {
+  onClose: () => void;
+  onCreate: (name: string, color: SectionColorKey) => void;
+}
+
+export const NewSectionModal: React.FC<NewSectionModalProps> = ({ onClose, onCreate }) => {
+  const [name, setName] = useState('');
+  const [color, setColor] = useState<SectionColorKey>('blue');
+
+  const handleSubmit = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!name.trim()) return;
+    onCreate(name.trim(), color);
+    onClose();
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <form className="modal-card" onClick={(e) => e.stopPropagation()} onSubmit={handleSubmit}>
+        <div className="modal-header">
+          <h2 className="modal-title">Nuova sezione personalizzata</h2>
+          <button type="button" className="icon-btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
+          Ogni sezione personalizzata avrà il proprio calendario interno (Mese / Sett. / Giorno) per
+          organizzare gli appunti per data.
+        </p>
+
+        <div className="field-group">
+          <label className="field-label">Nome sezione</label>
+          <input
+            autoFocus
+            className="text-input"
+            placeholder="es. Progetto Alpha, Clienti, Formazione..."
+            value={name}
+            onChange={(e) => setName(e.target.value)}
+          />
+        </div>
+
+        <div className="field-group">
+          <label className="field-label">Colore tonale</label>
+          <div className="color-swatches">
+            {SECTION_COLOR_LIST.map((c) => (
+              <button
+                key={c.key}
+                type="button"
+                className={`color-swatch ${color === c.key ? 'selected' : ''}`}
+                onClick={() => setColor(c.key)}
+              >
+                <span className="section-dot" style={{ background: c.dot }} />
+                {c.label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 4 }}>
+          <button type="button" className="pill-btn" onClick={onClose}>
+            Annulla
+          </button>
+          <button type="submit" className="pill-btn primary" disabled={!name.trim()}>
+            Crea sezione
+          </button>
+        </div>
+      </form>
+    </div>
+  );
+};
+
+/* ==================== SETTINGS & OAUTH MODAL ==================== */
+interface SettingsModalProps {
+  auth: AuthStatus;
+  oauthConfig: OAuthConfig;
+  syncState: 'idle' | 'syncing' | 'synced' | 'error';
+  lastSyncedLabel: string | null;
+  error: string | null;
+  loadingProvider: 'google' | 'microsoft' | null;
+  onClose: () => void;
+  onSaveOAuthConfig: (cfg: OAuthConfig) => Promise<void>;
+  onLoginGoogle: () => Promise<void>;
+  onLoginMicrosoft: () => Promise<void>;
+  onLogout: (provider: 'google' | 'microsoft') => Promise<void>;
+  onSyncNow: () => Promise<void>;
+}
+
+export const SettingsModal: React.FC<SettingsModalProps> = ({
+  auth,
+  oauthConfig,
+  syncState,
+  lastSyncedLabel,
+  error,
+  loadingProvider,
+  onClose,
+  onSaveOAuthConfig,
+  onLoginGoogle,
+  onLoginMicrosoft,
+  onLogout,
+  onSyncNow,
+}) => {
+  const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
+  const googleClientSecret = oauthConfig.googleClientSecret;
+  const [microsoftClientId, setMicrosoftClientId] = useState(oauthConfig.microsoftClientId);
+  const [saved, setSaved] = useState(false);
+
+  const persistConfig = async () => {
+    await onSaveOAuthConfig({
+      googleClientId: googleClientId.trim(),
+      googleClientSecret: googleClientSecret.trim(),
+      microsoftClientId: microsoftClientId.trim(),
+    });
+    setSaved(true);
+    setTimeout(() => setSaved(false), 1800);
+  };
+
+  return (
+    <div className="modal-overlay" onClick={onClose}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+        <div className="modal-header">
+          <h2 className="modal-title">Account, Google Drive &amp; Calendari OAuth</h2>
+          <button type="button" className="icon-btn-sm" onClick={onClose}>
+            <X size={16} />
+          </button>
+        </div>
+
+        {error && <div className="error-banner">{error}</div>}
+
+        {/* Google Account (Drive + Calendar) */}
+        <div className="account-row">
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Calendar size={14} /> Google (Drive + Calendar)
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              {auth.google.connected
+                ? `${auth.google.name || 'Connesso'} (${auth.google.email || 'Account Google'})`
+                : 'Sincronizza le note su Google Drive e importa Google Calendar'}
+            </div>
+          </div>
+          <div style={{ display: 'flex', gap: 6 }}>
+            {auth.google.connected ? (
+              <>
+                <button
+                  type="button"
+                  className="pill-btn tonal"
+                  onClick={onSyncNow}
+                  disabled={syncState === 'syncing'}
+                >
+                  <RefreshCw size={12} /> {syncState === 'syncing' ? 'Sync...' : 'Sync Drive'}
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => onLogout('google')}
+                  title="Disconnetti Google"
+                >
+                  <LogOut size={12} />
+                </button>
+              </>
+            ) : (
+              <button
+                type="button"
+                className="pill-btn primary"
+                disabled={loadingProvider !== null}
+                onClick={async () => {
+                  await persistConfig();
+                  await onLoginGoogle();
+                }}
+              >
+                <Cloud size={13} />
+                {loadingProvider === 'google' ? 'Attesa browser...' : 'Accedi Google'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {auth.google.connected && lastSyncedLabel && (
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: -8, paddingLeft: 4 }}>
+            Ultimo backup su Google Drive: {lastSyncedLabel}
+          </div>
+        )}
+
+        {/* Microsoft Teams Account */}
+        <div className="account-row">
+          <div>
+            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
+              <Video size={14} /> Microsoft Teams (Graph API OAuth)
+            </div>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
+              {auth.microsoft.connected
+                ? `${auth.microsoft.name || 'Connesso'} (${auth.microsoft.email || 'Account Microsoft'})`
+                : 'Importa direttamente le riunioni Teams dal tuo calendario Microsoft 365'}
+            </div>
+          </div>
+          <div>
+            {auth.microsoft.connected ? (
+              <button
+                type="button"
+                className="pill-btn"
+                onClick={() => onLogout('microsoft')}
+                title="Disconnetti Microsoft Teams"
+              >
+                <LogOut size={12} /> Disconnetti
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="pill-btn tonal"
+                disabled={loadingProvider !== null}
+                onClick={async () => {
+                  await persistConfig();
+                  await onLoginMicrosoft();
+                }}
+              >
+                {loadingProvider === 'microsoft' ? 'Attesa browser...' : 'Collega Teams'}
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Advanced OAuth Configuration (hidden by default for clean consumer UI) */}
+        <details style={{ marginTop: 2 }}>
+          <summary
+            style={{
+              fontSize: 12,
+              fontWeight: 600,
+              color: 'var(--text-muted)',
+              cursor: 'pointer',
+              padding: '4px 2px',
+            }}
+          >
+            Impostazioni avanzate OAuth (Google / Microsoft Azure)
+          </summary>
+          <div className="info-box" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
+            <div className="field-group">
+              <label className="field-label">Google OAuth Client ID</label>
+              <input
+                className="text-input"
+                placeholder="123456789-xxxx.apps.googleusercontent.com"
+                value={googleClientId}
+                onChange={(e) => setGoogleClientId(e.target.value)}
+              />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Microsoft Azure App Client ID (per Teams)</label>
+              <input
+                className="text-input"
+                placeholder="00000000-0000-0000-0000-000000000000"
+                value={microsoftClientId}
+                onChange={(e) => setMicrosoftClientId(e.target.value)}
+              />
+            </div>
+            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                Redirect URI:{' '}
+                <code>
+                  {typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
+                    ? `${window.location.origin}${window.location.pathname}`
+                    : 'http://127.0.0.1'}
+                </code>
+              </span>
+              <button type="button" className="pill-btn tonal" onClick={persistConfig} style={{ flexShrink: 0 }}>
+                {saved ? 'Salvato!' : 'Salva'}
+              </button>
+            </div>
+          </div>
+        </details>
+      </div>
+    </div>
+  );
+};
+
+/* ==================== CONFIRM MODAL ==================== */
+interface ConfirmModalProps {
+  title: string;
+  message: string;
+  confirmLabel?: string;
+  danger?: boolean;
+  onCancel: () => void;
+  onConfirm: () => void;
+}
+
+export const ConfirmModal: React.FC<ConfirmModalProps> = ({
+  title,
+  message,
+  confirmLabel = 'Conferma',
+  danger = true,
+  onCancel,
+  onConfirm,
+}) => {
+  return (
+    <div className="modal-overlay" onClick={onCancel}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+        <div className="modal-header">
+          <h2 className="modal-title">{title}</h2>
+          <button type="button" className="icon-btn-sm" onClick={onCancel}>
+            <X size={16} />
+          </button>
+        </div>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+          {message}
+        </p>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+          <button type="button" className="pill-btn" onClick={onCancel}>
+            Annulla
+          </button>
+          <button
+            type="button"
+            className="pill-btn primary"
+            style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}
+            onClick={() => {
+              onConfirm();
+              onCancel();
+            }}
+          >
+            {confirmLabel}
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+};
