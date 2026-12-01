@@ -22,8 +22,13 @@ import type {
   OAuthConfig,
   Section,
   SectionColorKey,
+  SectionSortMode,
   ThemeMode,
 } from './types';
+
+function isPinnedSection(section: Section): boolean {
+  return section.isDefault || section.id === 'giornata';
+}
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
@@ -82,12 +87,35 @@ export const App: React.FC = () => {
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [lastSyncedLabel, setLastSyncedLabel] = useState<string | null>(null);
 
+  const [sectionSortMode, setSectionSortMode] = useState<SectionSortMode>(() => {
+    const saved = localStorage.getItem('giorno_section_sort_mode');
+    if (
+      saved === 'name-asc' ||
+      saved === 'name-desc' ||
+      saved === 'created-asc' ||
+      saved === 'created-desc'
+    ) {
+      return saved;
+    }
+    return 'manual';
+  });
+
   const driveSyncTimerRef = useRef<number | null>(null);
   const isSyncingRef = useRef<boolean>(false);
   const syncQueuedRef = useRef<boolean>(false);
 
-  // Derived active & trashed lists
-  const sections = useMemo(() => allSections.filter((s) => !s.deleted), [allSections]);
+  // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0
+  const sections = useMemo(() => {
+    const active = allSections.filter((s) => !s.deleted);
+    return [...active].sort((a, b) => {
+      const aPinned = isPinnedSection(a);
+      const bPinned = isPinnedSection(b);
+      if (aPinned && !bPinned) return -1;
+      if (!aPinned && bPinned) return 1;
+      if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
+      return a.createdAt.localeCompare(b.createdAt);
+    });
+  }, [allSections]);
   const notes = useMemo(() => allNotes.filter((n) => !n.deleted), [allNotes]);
   const trashedSections = useMemo(() => allSections.filter((s) => s.deleted), [allSections]);
   const trashedNotes = useMemo(() => allNotes.filter((n) => n.deleted), [allNotes]);
@@ -341,12 +369,13 @@ export const App: React.FC = () => {
   const handleCreateSection = useCallback(
     async (name: string, color: SectionColorKey) => {
       const now = new Date().toISOString();
+      const maxOrder = sections.reduce((max, s) => Math.max(max, s.sortOrder), 0);
       const sec: Section = {
         id: createId('sec'),
         name,
         color,
         isDefault: false,
-        sortOrder: sections.length,
+        sortOrder: maxOrder + 1,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -358,7 +387,84 @@ export const App: React.FC = () => {
       await backend.upsertSection(sec);
       scheduleDriveSync();
     },
-    [sections.length, scheduleDriveSync]
+    [sections, scheduleDriveSync]
+  );
+
+  // Sort custom sections while keeping "Giornata" strictly pinned at the top
+  const handleSortSections = useCallback(
+    async (mode: Exclude<SectionSortMode, 'manual'>) => {
+      const now = new Date().toISOString();
+      const pinned = sections.filter(isPinnedSection);
+      const custom = sections.filter((s) => !isPinnedSection(s));
+
+      const sortedCustom = [...custom].sort((a, b) => {
+        if (mode === 'name-asc') {
+          return a.name.localeCompare(b.name, 'it', { sensitivity: 'base' });
+        }
+        if (mode === 'name-desc') {
+          return b.name.localeCompare(a.name, 'it', { sensitivity: 'base' });
+        }
+        if (mode === 'created-asc') {
+          return a.createdAt.localeCompare(b.createdAt);
+        }
+        return b.createdAt.localeCompare(a.createdAt);
+      });
+
+      const updatedSections: Section[] = [
+        ...pinned.map((s) => ({ ...s, sortOrder: 0 })),
+        ...sortedCustom.map((s, idx) => ({
+          ...s,
+          sortOrder: idx + 1,
+          updatedAt: now,
+        })),
+      ];
+
+      const updatedById = new Map(updatedSections.map((s) => [s.id, s]));
+      setAllSections((prev) => prev.map((s) => updatedById.get(s.id) || s));
+      setSectionSortMode(mode);
+      localStorage.setItem('giorno_section_sort_mode', mode);
+      await backend.saveSectionsOrder(updatedSections);
+      scheduleDriveSync();
+    },
+    [sections, scheduleDriveSync]
+  );
+
+  // Drag-and-drop reorder custom sections ("Giornata" can never be dragged or displaced)
+  const handleReorderSections = useCallback(
+    async (draggedId: string, targetId: string, position: 'before' | 'after') => {
+      if (draggedId === targetId) return;
+      const dragged = sections.find((s) => s.id === draggedId);
+      const target = sections.find((s) => s.id === targetId);
+      if (!dragged || !target || isPinnedSection(dragged) || isPinnedSection(target)) {
+        return;
+      }
+
+      const now = new Date().toISOString();
+      const pinned = sections.filter(isPinnedSection);
+      const custom = sections.filter((s) => !isPinnedSection(s) && s.id !== draggedId);
+      const targetIdx = custom.findIndex((s) => s.id === targetId);
+      if (targetIdx < 0) return;
+
+      const insertIdx = position === 'before' ? targetIdx : targetIdx + 1;
+      custom.splice(insertIdx, 0, dragged);
+
+      const updatedSections: Section[] = [
+        ...pinned.map((s) => ({ ...s, sortOrder: 0 })),
+        ...custom.map((s, idx) => ({
+          ...s,
+          sortOrder: idx + 1,
+          updatedAt: now,
+        })),
+      ];
+
+      const updatedById = new Map(updatedSections.map((s) => [s.id, s]));
+      setAllSections((prev) => prev.map((s) => updatedById.get(s.id) || s));
+      setSectionSortMode('manual');
+      localStorage.setItem('giorno_section_sort_mode', 'manual');
+      await backend.saveSectionsOrder(updatedSections);
+      scheduleDriveSync();
+    },
+    [sections, scheduleDriveSync]
   );
 
   // Move Section to Trash (with confirmation)
@@ -556,6 +662,9 @@ export const App: React.FC = () => {
           activeSectionId={activeSection.id}
           isTrashView={isTrashView}
           trashCount={trashedSections.length + trashedNotes.length}
+          sortMode={sectionSortMode}
+          onSortSections={handleSortSections}
+          onReorderSections={handleReorderSections}
           onSelectSection={(id) => {
             setIsTrashView(false);
             setActiveSectionId(id);

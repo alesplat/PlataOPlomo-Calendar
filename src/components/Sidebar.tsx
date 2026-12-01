@@ -1,8 +1,19 @@
-import React, { useState } from 'react';
-import { CalendarDays, Plus, Trash2, Download } from 'lucide-react';
+import React, { useEffect, useRef, useState } from 'react';
+import {
+  CalendarDays,
+  Plus,
+  Trash2,
+  Download,
+  ArrowUpDown,
+  ArrowDownAZ,
+  ArrowUpZA,
+  Clock,
+  Check,
+  GripVertical,
+} from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { exportSectionMarkdown, exportSectionTxt } from '../utils/exportNotes';
-import type { AuthStatus, Note, Section } from '../types';
+import type { AuthStatus, Note, Section, SectionSortMode } from '../types';
 
 interface SidebarProps {
   sections: Section[];
@@ -10,6 +21,9 @@ interface SidebarProps {
   activeSectionId: string;
   isTrashView: boolean;
   trashCount: number;
+  sortMode: SectionSortMode;
+  onSortSections: (mode: Exclude<SectionSortMode, 'manual'>) => void;
+  onReorderSections: (draggedId: string, targetId: string, position: 'before' | 'after') => void;
   onSelectSection: (id: string) => void;
   onSelectTrash: () => void;
   onNewSection: () => void;
@@ -24,6 +38,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
   activeSectionId,
   isTrashView,
   trashCount,
+  sortMode,
+  onSortSections,
+  onReorderSections,
   onSelectSection,
   onSelectTrash,
   onNewSection,
@@ -32,6 +49,25 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onOpenSettings,
 }) => {
   const [showExportMenu, setShowExportMenu] = useState(false);
+  const [showSortMenu, setShowSortMenu] = useState(false);
+  const [draggedId, setDraggedId] = useState<string | null>(null);
+  const [dropTarget, setDropTarget] = useState<{
+    id: string;
+    position: 'before' | 'after';
+  } | null>(null);
+
+  const sortMenuRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!showSortMenu) return;
+    const handleClickOutside = (e: MouseEvent) => {
+      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+        setShowSortMenu(false);
+      }
+    };
+    document.addEventListener('mousedown', handleClickOutside);
+    return () => document.removeEventListener('mousedown', handleClickOutside);
+  }, [showSortMenu]);
 
   const countFor = (sectionId: string) =>
     notes.filter((n) => n.sectionId === sectionId && !n.deleted).length;
@@ -43,18 +79,145 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   return (
     <aside className="sidebar">
-      <div className="sidebar-label">Sezioni</div>
+      <div className="sidebar-header-row" ref={sortMenuRef}>
+        <div className="sidebar-label">Sezioni</div>
+        <button
+          type="button"
+          className={`icon-btn-sm sidebar-sort-btn ${showSortMenu || sortMode !== 'manual' ? 'active' : ''}`}
+          title="Ordina sezioni (Giornata resta sempre in alto)"
+          aria-label="Ordina sezioni"
+          onClick={() => setShowSortMenu((v) => !v)}
+        >
+          <ArrowUpDown size={13} />
+        </button>
+
+        {showSortMenu && (
+          <div className="sort-popover" role="menu" aria-label="Opzioni ordinamento sezioni">
+            <div className="sort-popover-header">Ordina sezioni</div>
+            <button
+              type="button"
+              role="menuitem"
+              className={`sort-popover-item ${sortMode === 'name-asc' ? 'active' : ''}`}
+              onClick={() => {
+                onSortSections('name-asc');
+                setShowSortMenu(false);
+              }}
+            >
+              <span className="sort-popover-item-left">
+                <ArrowDownAZ size={13} />
+                <span>Nome (A → Z)</span>
+              </span>
+              {sortMode === 'name-asc' && <Check size={12} />}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={`sort-popover-item ${sortMode === 'name-desc' ? 'active' : ''}`}
+              onClick={() => {
+                onSortSections('name-desc');
+                setShowSortMenu(false);
+              }}
+            >
+              <span className="sort-popover-item-left">
+                <ArrowUpZA size={13} />
+                <span>Nome (Z → A)</span>
+              </span>
+              {sortMode === 'name-desc' && <Check size={12} />}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={`sort-popover-item ${sortMode === 'created-desc' ? 'active' : ''}`}
+              onClick={() => {
+                onSortSections('created-desc');
+                setShowSortMenu(false);
+              }}
+            >
+              <span className="sort-popover-item-left">
+                <Clock size={13} />
+                <span>Data (più recenti)</span>
+              </span>
+              {sortMode === 'created-desc' && <Check size={12} />}
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className={`sort-popover-item ${sortMode === 'created-asc' ? 'active' : ''}`}
+              onClick={() => {
+                onSortSections('created-asc');
+                setShowSortMenu(false);
+              }}
+            >
+              <span className="sort-popover-item-left">
+                <Clock size={13} />
+                <span>Data (meno recenti)</span>
+              </span>
+              {sortMode === 'created-asc' && <Check size={12} />}
+            </button>
+            <div className="sort-popover-hint">
+              Trascina le sezioni per riordinarle. «Giornata» resta sempre in alto.
+            </div>
+          </div>
+        )}
+      </div>
 
       <div className="section-list">
         {sections.map((section) => {
+          const isPinned = section.isDefault || section.id === 'giornata';
           const isActive = !isTrashView && section.id === activeSectionId;
           const palette = SECTION_PALETTES[section.color] || SECTION_PALETTES.sage;
           const count = countFor(section.id);
+          const isDragging = draggedId === section.id;
+          const isDropBefore = dropTarget?.id === section.id && dropTarget.position === 'before';
+          const isDropAfter = dropTarget?.id === section.id && dropTarget.position === 'after';
 
           return (
             <div
               key={section.id}
-              className={`section-item ${isActive ? 'active' : ''}`}
+              draggable={!isPinned}
+              className={`section-item ${isActive ? 'active' : ''} ${!isPinned ? 'draggable' : ''} ${
+                isDragging ? 'dragging' : ''
+              } ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}`}
+              onDragStart={(e) => {
+                if (isPinned) {
+                  e.preventDefault();
+                  return;
+                }
+                setDraggedId(section.id);
+                e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData('text/plain', section.id);
+              }}
+              onDragOver={(e) => {
+                if (isPinned || !draggedId || draggedId === section.id) return;
+                e.preventDefault();
+                e.dataTransfer.dropEffect = 'move';
+                const rect = e.currentTarget.getBoundingClientRect();
+                const midY = rect.top + rect.height / 2;
+                const position = e.clientY < midY ? 'before' : 'after';
+                setDropTarget((prev) =>
+                  prev?.id === section.id && prev.position === position
+                    ? prev
+                    : { id: section.id, position }
+                );
+              }}
+              onDragLeave={() => {
+                setDropTarget((prev) => (prev?.id === section.id ? null : prev));
+              }}
+              onDrop={(e) => {
+                if (isPinned) return;
+                e.preventDefault();
+                const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+                const position = dropTarget?.id === section.id ? dropTarget.position : 'before';
+                setDraggedId(null);
+                setDropTarget(null);
+                if (sourceId && sourceId !== section.id) {
+                  onReorderSections(sourceId, section.id, position);
+                }
+              }}
+              onDragEnd={() => {
+                setDraggedId(null);
+                setDropTarget(null);
+              }}
               onClick={() => {
                 onSelectSection(section.id);
                 setShowExportMenu(false);
@@ -65,13 +228,16 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 if (e.key === 'Enter' || e.key === ' ') onSelectSection(section.id);
               }}
             >
-              {section.isDefault ? (
+              {isPinned ? (
                 <CalendarDays size={15} style={{ flexShrink: 0 }} />
               ) : (
-                <span className="section-dot" style={{ background: palette.dot }} />
+                <>
+                  <GripVertical size={12} className="section-drag-handle" aria-hidden="true" />
+                  <span className="section-dot" style={{ background: palette.dot }} />
+                </>
               )}
               <span className="section-name">{section.name}</span>
-              {!section.isDefault && (
+              {!isPinned && (
                 <button
                   type="button"
                   className="section-delete-btn"

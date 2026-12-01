@@ -1,4 +1,20 @@
-export type SectionColorKey = 'sage' | 'blue' | 'terracotta' | 'lavender' | 'ochre' | 'rose';
+export type SectionColorKey =
+  | 'sage'
+  | 'blue'
+  | 'terracotta'
+  | 'lavender'
+  | 'ochre'
+  | 'rose'
+  | 'teal'
+  | 'coral'
+  | 'amber'
+  | 'indigo'
+  | 'emerald'
+  | 'plum'
+  | 'slate'
+  | 'sky';
+
+export type SectionSortMode = 'manual' | 'name-asc' | 'name-desc' | 'created-asc' | 'created-desc';
 
 export type Granularity = 'month' | 'week' | 'day';
 export type ThemeMode = 'light' | 'dark';

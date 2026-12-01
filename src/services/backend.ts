@@ -141,6 +141,20 @@ export const backend = {
     return section;
   },
 
+  async saveSectionsOrder(orderedSections: Section[]): Promise<void> {
+    if (isTauriRuntime()) {
+      await Promise.all(
+        orderedSections.map((section) => invoke<Section>('upsert_section', { section }))
+      );
+      return;
+    }
+    const raw = localStorage.getItem(LS_SECTIONS);
+    const list: Section[] = raw ? JSON.parse(raw) : [];
+    const updatedById = new Map(orderedSections.map((s) => [s.id, s]));
+    const nextList = list.map((s) => updatedById.get(s.id) || s);
+    localStorage.setItem(LS_SECTIONS, JSON.stringify(nextList));
+  },
+
   async deleteSection(sectionId: string): Promise<void> {
     if (isTauriRuntime()) {
       return invoke<void>('delete_section', { sectionId });

@@ -23,14 +23,32 @@ import {
   Video,
   Download,
   Minus,
+  ArrowUpDown,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { FontSize } from '../extensions/FontSize';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import type { CalendarEvent, Note, Section } from '../types';
 
-const FONT_SIZES = [11, 12, 14, 15, 16, 18, 20, 24, 28, 32];
-const DEFAULT_SIZE = 15;
+const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
+const DEFAULT_SIZE = 13;
+
+interface LineHeightOption {
+  key: 'compact' | 'normal' | 'relaxed' | 'double';
+  label: string;
+  shortLabel: string;
+  lineHeight: number;
+  paragraphGapPx: number;
+}
+
+const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
+  { key: 'compact', label: 'Compatta (1.2)', shortLabel: '1.2', lineHeight: 1.2, paragraphGapPx: 4 },
+  { key: 'normal', label: 'Normale (1.5)', shortLabel: '1.5', lineHeight: 1.5, paragraphGapPx: 8 },
+  { key: 'relaxed', label: 'Ampia (1.85)', shortLabel: '1.85', lineHeight: 1.85, paragraphGapPx: 12 },
+  { key: 'double', label: 'Doppia (2.15)', shortLabel: '2.15', lineHeight: 2.15, paragraphGapPx: 16 },
+];
+
+const LS_LINE_HEIGHT = 'giorno_editor_line_height';
 
 interface NoteEditorProps {
   note: Note | null;
@@ -53,6 +71,21 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 }) => {
   const [showEventPicker, setShowEventPicker] = useState(false);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
+  const [lineHeightKey, setLineHeightKey] = useState<LineHeightOption['key']>(() => {
+    const saved = localStorage.getItem(LS_LINE_HEIGHT);
+    if (LINE_HEIGHT_OPTIONS.some((o) => o.key === saved)) {
+      return saved as LineHeightOption['key'];
+    }
+    return 'normal';
+  });
+
+  const activeLineHeight =
+    LINE_HEIGHT_OPTIONS.find((o) => o.key === lineHeightKey) || LINE_HEIGHT_OPTIONS[1];
+
+  const handleChangeLineHeight = (key: LineHeightOption['key']) => {
+    setLineHeightKey(key);
+    localStorage.setItem(LS_LINE_HEIGHT, key);
+  };
 
   const editor = useEditor({
     extensions: [
@@ -291,6 +324,26 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
 
           <span className="tb-divider" />
 
+          {/* Line Height (Interlinea) selector */}
+          <div className="tb-line-height-wrap" title="Interlinea del testo">
+            <ArrowUpDown size={12} style={{ color: 'var(--text-secondary)', flexShrink: 0 }} />
+            <select
+              aria-label="Interlinea"
+              title="Seleziona interlinea"
+              value={lineHeightKey}
+              onChange={(e) => handleChangeLineHeight(e.target.value as LineHeightOption['key'])}
+              className="tb-select"
+            >
+              {LINE_HEIGHT_OPTIONS.map((opt) => (
+                <option key={opt.key} value={opt.key}>
+                  {opt.label}
+                </option>
+              ))}
+            </select>
+          </div>
+
+          <span className="tb-divider" />
+
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('bold') ? 'active' : ''}`}
@@ -411,7 +464,16 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       </div>
 
       {/* Rich Text Body */}
-      <div className="editor-body-scroll" style={{ fontSize: `${DEFAULT_SIZE}px` }}>
+      <div
+        className="editor-body-scroll"
+        style={
+          {
+            fontSize: `${DEFAULT_SIZE}px`,
+            '--editor-line-height': String(activeLineHeight.lineHeight),
+            '--editor-p-gap': `${activeLineHeight.paragraphGapPx}px`,
+          } as React.CSSProperties
+        }
+      >
         <EditorContent editor={editor} />
       </div>
     </main>
