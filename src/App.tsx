@@ -126,6 +126,54 @@ export const App: React.FC = () => {
     }
   );
 
+  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('giorno_sidebar_width'));
+    return Number.isFinite(saved) && saved >= 150 && saved <= 360 ? saved : 196;
+  });
+  const [notesColWidth, setNotesColWidth] = useState<number>(() => {
+    const saved = Number(localStorage.getItem('giorno_notes_col_width'));
+    return Number.isFinite(saved) && saved >= 200 && saved <= 480 ? saved : 266;
+  });
+  const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
+
+  const startPaneResize = useCallback(
+    (pane: 'sidebar' | 'notes', e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = pane === 'sidebar' ? sidebarWidth : notesColWidth;
+      const minW = pane === 'sidebar' ? 150 : 200;
+      const maxW = pane === 'sidebar' ? 360 : 480;
+      let latestWidth = startWidth;
+
+      setResizingPane(pane);
+      document.body.classList.add('is-resizing-pane');
+
+      const onMove = (ev: PointerEvent) => {
+        const next = Math.round(Math.min(maxW, Math.max(minW, startWidth + (ev.clientX - startX))));
+        latestWidth = next;
+        if (pane === 'sidebar') setSidebarWidth(next);
+        else setNotesColWidth(next);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.classList.remove('is-resizing-pane');
+        setResizingPane(null);
+        localStorage.setItem(
+          pane === 'sidebar' ? 'giorno_sidebar_width' : 'giorno_notes_col_width',
+          String(latestWidth)
+        );
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [sidebarWidth, notesColWidth]
+  );
+
   const driveSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
   const isSyncingRef = useRef<boolean>(false);
@@ -950,7 +998,15 @@ export const App: React.FC = () => {
         }}
       />
 
-      <div className="workspace">
+      <div
+        className="workspace"
+        style={
+          {
+            '--sidebar-width': `${sidebarWidth}px`,
+            '--notes-col-width': `${notesColWidth}px`,
+          } as React.CSSProperties
+        }
+      >
         <Sidebar
           sections={sections}
           notes={notes}
@@ -977,6 +1033,19 @@ export const App: React.FC = () => {
           onOpenSettings={() => {
             setAuthError(null);
             setShowSettings(true);
+          }}
+        />
+
+        <div
+          role="separator"
+          aria-orientation="vertical"
+          aria-label="Ridimensiona pannello sezioni"
+          title="Trascina per ridimensionare le sezioni (doppio clic per ripristinare)"
+          className={`pane-resizer ${resizingPane === 'sidebar' ? 'dragging' : ''}`}
+          onPointerDown={(e) => startPaneResize('sidebar', e)}
+          onDoubleClick={() => {
+            setSidebarWidth(196);
+            localStorage.setItem('giorno_sidebar_width', '196');
           }}
         />
 
@@ -1018,6 +1087,19 @@ export const App: React.FC = () => {
               onReorderNotes={handleReorderNotes}
               onSelectNote={setActiveNoteId}
               onCreateFreeNote={() => handleCreateNote()}
+            />
+
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              aria-label="Ridimensiona pannello note"
+              title="Trascina per ridimensionare l'elenco note (doppio clic per ripristinare)"
+              className={`pane-resizer ${resizingPane === 'notes' ? 'dragging' : ''}`}
+              onPointerDown={(e) => startPaneResize('notes', e)}
+              onDoubleClick={() => {
+                setNotesColWidth(266);
+                localStorage.setItem('giorno_notes_col_width', '266');
+              }}
             />
 
             <NoteEditor

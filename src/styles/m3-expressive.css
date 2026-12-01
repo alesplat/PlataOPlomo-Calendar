@@ -320,13 +320,45 @@ button {
   flex: 1;
   min-height: 0;
   display: flex;
-  gap: 10px;
+  gap: 0;
   padding: 2px 12px 12px 10px;
+}
+
+.pane-resizer {
+  width: 10px;
+  flex-shrink: 0;
+  cursor: col-resize;
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  touch-action: none;
+}
+
+.pane-resizer::after {
+  content: '';
+  width: 3px;
+  height: 36px;
+  border-radius: 999px;
+  background: transparent;
+  transition: background 0.15s ease, height 0.15s ease;
+}
+
+.pane-resizer:hover::after,
+.pane-resizer.dragging::after {
+  background: var(--accent);
+  height: 56px;
+}
+
+body.is-resizing-pane,
+body.is-resizing-pane * {
+  cursor: col-resize !important;
+  user-select: none !important;
 }
 
 /* ==================== LEFT SIDEBAR ==================== */
 .sidebar {
-  width: 196px;
+  width: var(--sidebar-width, 196px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -599,7 +631,7 @@ button {
 
 /* ==================== COMPACT CALENDAR & DAY COLUMN ==================== */
 .calendar-col {
-  width: 266px;
+  width: var(--notes-col-width, 266px);
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
@@ -1295,19 +1327,24 @@ button {
 .tiptap ul[data-type='taskList'] {
   list-style: none;
   padding: 0;
-  margin: 8px 0 12px;
+  margin: 6px 0 10px;
 }
 
 .tiptap ul[data-type='taskList'] li {
   display: flex;
   align-items: flex-start;
-  gap: 9px;
-  margin-bottom: 6px;
+  gap: 8px;
+  margin-bottom: 5px;
 }
 
 .tiptap ul[data-type='taskList'] li > label {
   flex: 0 0 auto;
-  margin-top: 3px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.2em;
+  margin: 0;
+  padding: 0;
   user-select: none;
   cursor: pointer;
 }
@@ -1315,10 +1352,12 @@ button {
 .tiptap ul[data-type='taskList'] li > label input[type='checkbox'] {
   appearance: none;
   -webkit-appearance: none;
-  width: 17px;
-  height: 17px;
-  border-radius: 6px;
-  border: 1.8px solid var(--outline);
+  margin: 0;
+  padding: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 5px;
+  border: 1.6px solid var(--outline);
   background: var(--surface-container-low);
   cursor: pointer;
   display: grid;
@@ -1333,15 +1372,20 @@ button {
 
 .tiptap ul[data-type='taskList'] li > label input[type='checkbox']:checked::after {
   content: '';
-  width: 5px;
-  height: 9px;
+  width: 4.5px;
+  height: 8px;
   border: solid #ffffff;
-  border-width: 0 2px 2px 0;
-  transform: rotate(45deg) translate(-1px, -1px);
+  border-width: 0 1.8px 1.8px 0;
+  transform: rotate(45deg) translate(-0.5px, -1px);
 }
 
 .tiptap ul[data-type='taskList'] li > div {
   flex: 1 1 auto;
+  min-width: 0;
+}
+
+.tiptap ul[data-type='taskList'] li > div > p:last-child {
+  margin-bottom: 0;
 }
 
 .tiptap ul[data-type='taskList'] li[data-checked='true'] > div p {
