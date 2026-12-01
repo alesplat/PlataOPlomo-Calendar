@@ -25,6 +25,9 @@ import {
   Minus,
   ArrowUpDown,
   ChevronDown,
+  FolderInput,
+  Copy,
+  CalendarDays,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { FontSize } from '../extensions/FontSize';
@@ -38,51 +41,100 @@ const DEFAULT_SIZE = 13;
 interface LineHeightOption {
   value: string;
   label: string;
-  hint?: string;
 }
 
 const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
-  { value: '1.2', label: 'Compatta', hint: 'Predefinita' },
+  { value: '1.2', label: 'Compatta' },
   { value: '1.5', label: 'Normale' },
   { value: '1.85', label: 'Ampia' },
   { value: '2.15', label: 'Doppia' },
 ];
 
+// Module-level stable extension instances so TipTap never reconfigures options across renders
+const EDITOR_EXTENSIONS = [
+  StarterKit.configure({
+    heading: false,
+  }),
+  Underline,
+  FontSize,
+  LineHeight,
+  TaskList,
+  TaskItem.configure({
+    nested: true,
+  }),
+  Placeholder.configure({
+    placeholder:
+      'Inizia a scrivere i tuoi appunti... Seleziona parole o righe per cambiare dimensione del testo, interlinea, grassetto, corsivo, sottolineato, barrato o aggiungere checkbox.',
+  }),
+];
+
+export type NotePatch = Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>>;
+
 interface NoteEditorProps {
   note: Note | null;
   section: Section;
+  sections: Section[];
   selectedDateIso: string;
   availableEvents: CalendarEvent[];
-  onChangeNote: (updated: Note) => void;
+  onPatchNote: (noteId: string, patch: NotePatch) => void;
+  onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
   onCreateNote: () => void;
 }
 
-export const NoteEditor: React.FC<NoteEditorProps> = ({
+interface ActiveNoteEditorProps {
+  note: Note;
+  section: Section;
+  sections: Section[];
+  availableEvents: CalendarEvent[];
+  onPatchNote: (noteId: string, patch: NotePatch) => void;
+  onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onRequestDeleteNote: (note: Note) => void;
+}
+
+const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   note,
   section,
-  selectedDateIso,
+  sections,
   availableEvents,
-  onChangeNote,
+  onPatchNote,
+  onMoveNoteToSection,
+  onCopyNoteToSection,
   onRequestDeleteNote,
-  onCreateNote,
 }) => {
+  // Locked note ID for the entire lifecycle of this keyed instance
+  const lockedNoteId = note.id;
+  const initialContentRef = useRef<string>(note.contentHtml || '');
+  const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
+  const isApplyingRemoteRef = useRef<boolean>(false);
+
   const [showEventPicker, setShowEventPicker] = useState(false);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
+  const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const headerActionsRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!openMenu) return;
+    if (!openMenu && !headerMenu) return;
     const handleOutside = (e: MouseEvent) => {
-      if (toolbarRef.current && !toolbarRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
         setOpenMenu(null);
+      }
+      if (headerMenu && headerActionsRef.current && !headerActionsRef.current.contains(target)) {
+        setHeaderMenu(null);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenMenu(null);
+      if (e.key === 'Escape') {
+        setOpenMenu(null);
+        setHeaderMenu(null);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
     document.addEventListener('keydown', handleKey);
@@ -90,26 +142,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [openMenu]);
+  }, [openMenu, headerMenu]);
 
   const editor = useEditor({
-    extensions: [
-      StarterKit.configure({
-        heading: false,
-      }),
-      Underline,
-      FontSize,
-      LineHeight,
-      TaskList,
-      TaskItem.configure({
-        nested: true,
-      }),
-      Placeholder.configure({
-        placeholder:
-          'Inizia a scrivere i tuoi appunti... Seleziona parole o righe per cambiare dimensione del testo, interlinea, grassetto, corsivo, sottolineato, barrato o aggiungere checkbox.',
-      }),
-    ],
-    content: note?.contentHtml || '',
+    extensions: EDITOR_EXTENSIONS,
+    content: initialContentRef.current,
     onSelectionUpdate: ({ editor: ed }) => {
       const attrs = ed.getAttributes('fontSize');
       const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : DEFAULT_SIZE;
@@ -121,30 +158,35 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       );
     },
     onUpdate: ({ editor: ed }) => {
-      if (!note) return;
+      if (isApplyingRemoteRef.current) return;
       const html = ed.getHTML();
-      if (html !== note.contentHtml) {
-        onChangeNote({
-          ...note,
-          contentHtml: html,
-          updatedAt: new Date().toISOString(),
-        });
+      if (html !== lastKnownHtmlRef.current) {
+        lastKnownHtmlRef.current = html;
+        onPatchNote(lockedNoteId, { contentHtml: html });
       }
     },
   });
 
-  // Sync editor content ONLY when switching to a different note ID
+  // Apply external content updates (e.g. from Google Drive sync or another tab) without losing cursor
   useEffect(() => {
-    if (!editor) return;
-    const nextHtml = note?.contentHtml || '';
-    if (editor.getHTML() !== nextHtml) {
-      editor.commands.setContent(nextHtml, false);
+    if (!editor || editor.isDestroyed) return;
+    const incomingHtml = note.contentHtml || '';
+    if (incomingHtml !== lastKnownHtmlRef.current) {
+      isApplyingRemoteRef.current = true;
+      lastKnownHtmlRef.current = incomingHtml;
+      const wasFocused = editor.isFocused;
+      const { from, to } = editor.state.selection;
+      editor.commands.setContent(incomingHtml, false);
+      if (wasFocused) {
+        const maxPos = editor.state.doc.content.size;
+        editor.commands.setTextSelection({
+          from: Math.min(from, maxPos),
+          to: Math.min(to, maxPos),
+        });
+      }
+      isApplyingRemoteRef.current = false;
     }
-    setSelectionFontSize(DEFAULT_SIZE);
-    setSelectionLineHeight(DEFAULT_LINE_HEIGHT);
-    setShowEventPicker(false);
-    setOpenMenu(null);
-  }, [note?.id, editor]);
+  }, [note.contentHtml, editor]);
 
   const applySelectionFontSize = (nextPx: number) => {
     const clamped = Math.min(36, Math.max(10, nextPx));
@@ -168,56 +210,15 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   };
 
   const palette = SECTION_PALETTES[section.color] || SECTION_PALETTES.sage;
-  const formattedDate = format(parseISO(note?.dateIso || selectedDateIso), 'EEEE, d MMMM yyyy', {
+  const formattedDate = format(parseISO(note.dateIso), 'EEEE, d MMMM yyyy', {
     locale: it,
   });
 
-  if (!note) {
-    return (
-      <main className="editor-sheet">
-        <div className="empty-editor">
-          <div
-            style={{
-              width: 48,
-              height: 48,
-              borderRadius: 16,
-              background: 'var(--accent-container)',
-              color: 'var(--accent-on-container)',
-              display: 'flex',
-              alignItems: 'center',
-              justifyContent: 'center',
-            }}
-          >
-            <Plus size={22} />
-          </div>
-          <div>
-            <div
-              style={{
-                fontFamily: 'var(--font-display)',
-                fontSize: 15,
-                fontWeight: 700,
-                color: 'var(--text-primary)',
-                marginBottom: 4,
-              }}
-            >
-              Nessuna nota selezionata
-            </div>
-            <div style={{ fontSize: 12 }}>
-              Seleziona un appuntamento o crea una nuova nota per{' '}
-              <strong style={{ textTransform: 'capitalize' }}>{formattedDate}</strong> in{' '}
-              <strong>{section.name}</strong>.
-            </div>
-          </div>
-          <button type="button" className="pill-btn primary" onClick={onCreateNote}>
-            <Plus size={14} /> Crea nuova nota
-          </button>
-        </div>
-      </main>
-    );
-  }
-
   const activeLineHeightObj =
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
+
+  const otherSections = sections.filter((s) => s.id !== section.id);
+  const copyTargetSections = [...otherSections, section];
 
   return (
     <main className="editor-sheet">
@@ -229,7 +230,133 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <span>›</span>
             <span style={{ textTransform: 'capitalize' }}>{formattedDate}</span>
           </div>
-          <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+
+          <div
+            ref={headerActionsRef}
+            style={{ display: 'flex', alignItems: 'center', gap: 5, flexWrap: 'wrap' }}
+          >
+            {/* Move Note to another section */}
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`pill-btn ${headerMenu === 'move' ? 'tonal' : ''}`}
+                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                title="Sposta questa nota in un'altra sezione"
+                onClick={() => setHeaderMenu((m) => (m === 'move' ? null : 'move'))}
+              >
+                <FolderInput size={12} /> Sposta
+                <ChevronDown
+                  size={11}
+                  className={`m3-dropdown-chevron ${headerMenu === 'move' ? 'open' : ''}`}
+                />
+              </button>
+
+              {headerMenu === 'move' && (
+                <div
+                  className="m3-dropdown-menu section-action-menu right-aligned"
+                  role="menu"
+                  aria-label="Sposta nota nella sezione"
+                >
+                  <div className="m3-dropdown-header">Sposta nota in...</div>
+                  {otherSections.length === 0 ? (
+                    <div className="m3-dropdown-empty">
+                      Crea una nuova sezione a sinistra per poter spostare le note.
+                    </div>
+                  ) : (
+                    <div className="m3-dropdown-scroll">
+                      {otherSections.map((sec) => {
+                        const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                        const isPinned = sec.isDefault || sec.id === 'giornata';
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            role="menuitem"
+                            className="m3-dropdown-item"
+                            onClick={() => {
+                              setHeaderMenu(null);
+                              onMoveNoteToSection(lockedNoteId, sec.id);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              {isPinned ? (
+                                <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                              ) : (
+                                <span
+                                  className="section-dot"
+                                  style={{ background: secPal.dot, width: 8, height: 8 }}
+                                />
+                              )}
+                              <span>{sec.name}</span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
+
+            {/* Copy Note to another (or same) section */}
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`pill-btn ${headerMenu === 'copy' ? 'tonal' : ''}`}
+                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                title="Copia questa nota in un'altra sezione"
+                onClick={() => setHeaderMenu((m) => (m === 'copy' ? null : 'copy'))}
+              >
+                <Copy size={12} /> Copia
+                <ChevronDown
+                  size={11}
+                  className={`m3-dropdown-chevron ${headerMenu === 'copy' ? 'open' : ''}`}
+                />
+              </button>
+
+              {headerMenu === 'copy' && (
+                <div
+                  className="m3-dropdown-menu section-action-menu right-aligned"
+                  role="menu"
+                  aria-label="Copia nota nella sezione"
+                >
+                  <div className="m3-dropdown-header">Copia nota in...</div>
+                  <div className="m3-dropdown-scroll">
+                    {copyTargetSections.map((sec) => {
+                      const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                      const isPinned = sec.isDefault || sec.id === 'giornata';
+                      const isCurrent = sec.id === section.id;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            setHeaderMenu(null);
+                            onCopyNoteToSection(lockedNoteId, sec.id);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            {isPinned ? (
+                              <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                            ) : (
+                              <span
+                                className="section-dot"
+                                style={{ background: secPal.dot, width: 8, height: 8 }}
+                              />
+                            )}
+                            <span>{sec.name}</span>
+                            {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
             <button
               type="button"
               className="pill-btn"
@@ -254,13 +381,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
           className="editor-title-input"
           value={note.title}
           placeholder="Titolo della nota..."
-          onChange={(e) =>
-            onChangeNote({
-              ...note,
-              title: e.target.value,
-              updatedAt: new Date().toISOString(),
-            })
-          }
+          onChange={(e) => onPatchNote(lockedNoteId, { title: e.target.value })}
         />
 
         <div className="editor-meta-row">
@@ -273,13 +394,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                 <button
                   type="button"
                   title="Scollega appuntamento"
-                  onClick={() =>
-                    onChangeNote({
-                      ...note,
-                      linkedEvent: null,
-                      updatedAt: new Date().toISOString(),
-                    })
-                  }
+                  onClick={() => onPatchNote(lockedNoteId, { linkedEvent: null })}
                   style={{ display: 'inline-flex', marginLeft: 3 }}
                 >
                   <X size={11} />
@@ -540,12 +655,11 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
                   type="button"
                   className="cmd-item"
                   onClick={() => {
-                    onChangeNote({
-                      ...note,
-                      linkedEvent: ev,
-                      title: note.title.trim() ? note.title : ev.title,
-                      updatedAt: new Date().toISOString(),
-                    });
+                    const patch: NotePatch = { linkedEvent: ev };
+                    if (!note.title.trim()) {
+                      patch.title = ev.title;
+                    }
+                    onPatchNote(lockedNoteId, patch);
                     setShowEventPicker(false);
                   }}
                 >
@@ -570,5 +684,79 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
         <EditorContent editor={editor} />
       </div>
     </main>
+  );
+};
+
+export const NoteEditor: React.FC<NoteEditorProps> = ({
+  note,
+  section,
+  sections,
+  selectedDateIso,
+  availableEvents,
+  onPatchNote,
+  onMoveNoteToSection,
+  onCopyNoteToSection,
+  onRequestDeleteNote,
+  onCreateNote,
+}) => {
+  if (!note) {
+    const formattedDate = format(parseISO(selectedDateIso), 'EEEE, d MMMM yyyy', {
+      locale: it,
+    });
+    return (
+      <main className="editor-sheet">
+        <div className="empty-editor">
+          <div
+            style={{
+              width: 48,
+              height: 48,
+              borderRadius: 16,
+              background: 'var(--accent-container)',
+              color: 'var(--accent-on-container)',
+              display: 'flex',
+              alignItems: 'center',
+              justifyContent: 'center',
+            }}
+          >
+            <Plus size={22} />
+          </div>
+          <div>
+            <div
+              style={{
+                fontFamily: 'var(--font-display)',
+                fontSize: 15,
+                fontWeight: 700,
+                color: 'var(--text-primary)',
+                marginBottom: 4,
+              }}
+            >
+              Nessuna nota selezionata
+            </div>
+            <div style={{ fontSize: 12 }}>
+              Seleziona un appuntamento o crea una nuova nota per{' '}
+              <strong style={{ textTransform: 'capitalize' }}>{formattedDate}</strong> in{' '}
+              <strong>{section.name}</strong>.
+            </div>
+          </div>
+          <button type="button" className="pill-btn primary" onClick={onCreateNote}>
+            <Plus size={14} /> Crea nuova nota
+          </button>
+        </div>
+      </main>
+    );
+  }
+
+  return (
+    <ActiveNoteEditor
+      key={note.id}
+      note={note}
+      section={section}
+      sections={sections}
+      availableEvents={availableEvents}
+      onPatchNote={onPatchNote}
+      onMoveNoteToSection={onMoveNoteToSection}
+      onCopyNoteToSection={onCopyNoteToSection}
+      onRequestDeleteNote={onRequestDeleteNote}
+    />
   );
 };

@@ -1,6 +1,10 @@
-use crate::models::{AuthStatus, CalendarEvent, Note, OAuthConfig, ProviderAccount, Section, StoredToken, SyncSnapshot};
+use crate::models::{
+    AuthStatus, CalendarEvent, Note, OAuthConfig, ProviderAccount, Section, StoredToken,
+    SyncSnapshot,
+};
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
@@ -34,7 +38,9 @@ impl Database {
                 is_default INTEGER NOT NULL DEFAULT 0,
                 sort_order INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
-                updated_at TEXT NOT NULL
+                updated_at TEXT NOT NULL,
+                deleted INTEGER NOT NULL DEFAULT 0,
+                deleted_at TEXT
             );
 
             CREATE TABLE IF NOT EXISTS notes (
@@ -47,9 +53,15 @@ impl Database {
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0,
-                FOREIGN KEY(section_id) REFERENCES sections(id)
+                deleted_at TEXT
             );
             CREATE INDEX IF NOT EXISTS idx_notes_section_date ON notes(section_id, date_iso);
+
+            CREATE TABLE IF NOT EXISTS purged_items (
+                id TEXT NOT NULL,
+                kind TEXT NOT NULL,
+                PRIMARY KEY (id, kind)
+            );
 
             CREATE TABLE IF NOT EXISTS oauth_tokens (
                 provider TEXT PRIMARY KEY,
@@ -68,19 +80,29 @@ impl Database {
             ",
         )
         .map_err(|e| e.to_string())?;
+
+        // Safe additive migrations for existing SQLite databases
+        let _ = conn.execute("ALTER TABLE sections ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute("ALTER TABLE sections ADD COLUMN deleted_at TEXT", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT", []);
+
         Ok(())
     }
 
     fn seed_default_section(&self) -> Result<(), String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
-        let count: i64 = conn
-            .query_row("SELECT COUNT(*) FROM sections", [], |r| r.get(0))
+        let exists: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sections WHERE id = 'giornata' OR is_default = 1",
+                [],
+                |r| r.get(0),
+            )
             .map_err(|e| e.to_string())?;
-        if count == 0 {
+        if exists == 0 {
             let now = Utc::now().to_rfc3339();
             conn.execute(
-                "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at)
-                 VALUES (?1, ?2, ?3, 1, 0, ?4, ?4)",
+                "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
+                 VALUES (?1, ?2, ?3, 1, 0, ?4, ?4, 0, NULL)",
                 params!["giornata", "Giornata", "sage", now],
             )
             .map_err(|e| e.to_string())?;
@@ -92,7 +114,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, color, is_default, sort_order, created_at, updated_at
+                "SELECT id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at
                  FROM sections ORDER BY is_default DESC, sort_order ASC, created_at ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -106,6 +128,8 @@ impl Database {
                     sort_order: row.get(4)?,
                     created_at: row.get(5)?,
                     updated_at: row.get(6)?,
+                    deleted: row.get::<_, i64>(7).unwrap_or(0) != 0,
+                    deleted_at: row.get(8).ok().flatten(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -119,26 +143,42 @@ impl Database {
 
     pub fn upsert_section(&self, section: &Section) -> Result<Section, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let is_pinned = section.is_default || section.id == "giornata";
+        let deleted = if is_pinned { false } else { section.deleted };
+        let deleted_at = if is_pinned {
+            None
+        } else {
+            section.deleted_at.clone()
+        };
         conn.execute(
-            "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+            "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                color = excluded.color,
                sort_order = excluded.sort_order,
-               updated_at = excluded.updated_at",
+               updated_at = excluded.updated_at,
+               deleted = excluded.deleted,
+               deleted_at = excluded.deleted_at",
             params![
                 section.id,
                 section.name,
                 section.color,
-                if section.is_default { 1 } else { 0 },
-                section.sort_order,
+                if is_pinned { 1 } else { 0 },
+                if is_pinned { 0 } else { section.sort_order },
                 section.created_at,
-                section.updated_at
+                section.updated_at,
+                if deleted { 1 } else { 0 },
+                deleted_at
             ],
         )
         .map_err(|e| e.to_string())?;
-        Ok(section.clone())
+        Ok(Section {
+            is_default: is_pinned,
+            deleted,
+            deleted_at,
+            ..section.clone()
+        })
     }
 
     pub fn delete_section(&self, section_id: &str) -> Result<(), String> {
@@ -148,10 +188,83 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
         conn.execute(
-            "UPDATE notes SET deleted = 1, updated_at = ?1 WHERE section_id = ?2",
+            "UPDATE sections SET deleted = 1, deleted_at = ?1, updated_at = ?1 WHERE id = ?2 AND is_default = 0",
             params![now, section_id],
         )
         .map_err(|e| e.to_string())?;
+        conn.execute(
+            "UPDATE notes SET deleted = 1, deleted_at = ?1, updated_at = ?1 WHERE section_id = ?2 AND deleted = 0",
+            params![now, section_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn restore_section(&self, section_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let target_deleted_at: Option<String> = conn
+            .query_row(
+                "SELECT deleted_at FROM sections WHERE id = ?1",
+                params![section_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?
+            .flatten();
+
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE sections SET deleted = 0, deleted_at = NULL, updated_at = ?1 WHERE id = ?2",
+            params![now, section_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        if let Some(del_at) = target_deleted_at {
+            conn.execute(
+                "UPDATE notes SET deleted = 0, deleted_at = NULL, updated_at = ?1 WHERE section_id = ?2 AND deleted = 1 AND deleted_at = ?3",
+                params![now, section_id, del_at],
+            )
+            .map_err(|e| e.to_string())?;
+        } else {
+            conn.execute(
+                "UPDATE notes SET deleted = 0, deleted_at = NULL, updated_at = ?1 WHERE section_id = ?2 AND deleted = 1",
+                params![now, section_id],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        Ok(())
+    }
+
+    pub fn permanently_delete_section(&self, section_id: &str) -> Result<(), String> {
+        if section_id == "giornata" {
+            return Ok(());
+        }
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id FROM notes WHERE section_id = ?1")
+            .map_err(|e| e.to_string())?;
+        let note_ids: Vec<String> = stmt
+            .query_map(params![section_id], |r| r.get(0))
+            .map_err(|e| e.to_string())?
+            .filter_map(Result::ok)
+            .collect();
+        drop(stmt);
+
+        for nid in note_ids {
+            conn.execute(
+                "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'note')",
+                params![nid],
+            )
+            .map_err(|e| e.to_string())?;
+        }
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'section')",
+            params![section_id],
+        )
+        .map_err(|e| e.to_string())?;
+
+        conn.execute("DELETE FROM notes WHERE section_id = ?1", params![section_id])
+            .map_err(|e| e.to_string())?;
         conn.execute("DELETE FROM sections WHERE id = ?1", params![section_id])
             .map_err(|e| e.to_string())?;
         Ok(())
@@ -160,11 +273,11 @@ impl Database {
     pub fn list_notes(&self, include_deleted: bool) -> Result<Vec<Note>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let sql = if include_deleted {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted
-             FROM notes ORDER BY date_iso DESC, updated_at DESC"
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted, deleted_at
+             FROM notes ORDER BY created_at DESC, id ASC"
         } else {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted
-             FROM notes WHERE deleted = 0 ORDER BY date_iso DESC, updated_at DESC"
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted, deleted_at
+             FROM notes WHERE deleted = 0 ORDER BY created_at DESC, id ASC"
         };
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
         let rows = stmt
@@ -183,6 +296,7 @@ impl Database {
                     created_at: row.get(6)?,
                     updated_at: row.get(7)?,
                     deleted: row.get::<_, i64>(8)? != 0,
+                    deleted_at: row.get(9).ok().flatten(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -201,8 +315,8 @@ impl Database {
             .as_ref()
             .and_then(|ev| serde_json::to_string(ev).ok());
         conn.execute(
-            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, created_at, updated_at, deleted, deleted_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET
                section_id = excluded.section_id,
                date_iso = excluded.date_iso,
@@ -210,7 +324,8 @@ impl Database {
                content_html = excluded.content_html,
                linked_event_json = excluded.linked_event_json,
                updated_at = excluded.updated_at,
-               deleted = excluded.deleted",
+               deleted = excluded.deleted,
+               deleted_at = excluded.deleted_at",
             params![
                 note.id,
                 note.section_id,
@@ -220,7 +335,8 @@ impl Database {
                 linked_json,
                 note.created_at,
                 note.updated_at,
-                if note.deleted { 1 } else { 0 }
+                if note.deleted { 1 } else { 0 },
+                note.deleted_at
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -231,11 +347,137 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let now = Utc::now().to_rfc3339();
         conn.execute(
-            "UPDATE notes SET deleted = 1, updated_at = ?1 WHERE id = ?2",
+            "UPDATE notes SET deleted = 1, deleted_at = ?1, updated_at = ?1 WHERE id = ?2",
             params![now, note_id],
         )
         .map_err(|e| e.to_string())?;
         Ok(())
+    }
+
+    pub fn restore_note(&self, note_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let section_id: Option<String> = conn
+            .query_row(
+                "SELECT section_id FROM notes WHERE id = ?1",
+                params![note_id],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+
+        let Some(sec_id) = section_id else {
+            return Ok(());
+        };
+
+        let sec_active: i64 = conn
+            .query_row(
+                "SELECT COUNT(*) FROM sections WHERE id = ?1 AND deleted = 0",
+                params![sec_id],
+                |r| r.get(0),
+            )
+            .unwrap_or(0);
+
+        let target_sec = if sec_active > 0 {
+            sec_id
+        } else {
+            "giornata".to_string()
+        };
+        let now = Utc::now().to_rfc3339();
+        conn.execute(
+            "UPDATE notes SET section_id = ?1, deleted = 0, deleted_at = NULL, updated_at = ?2 WHERE id = ?3",
+            params![target_sec, now, note_id],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn permanently_delete_note(&self, note_id: &str) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'note')",
+            params![note_id],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM notes WHERE id = ?1", params![note_id])
+            .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn empty_trash(&self) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind)
+             SELECT id, 'section' FROM sections WHERE deleted = 1 AND is_default = 0 AND id != 'giornata'",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind)
+             SELECT id, 'note' FROM notes WHERE deleted = 1",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute("DELETE FROM notes WHERE deleted = 1", [])
+            .map_err(|e| e.to_string())?;
+        conn.execute(
+            "DELETE FROM sections WHERE deleted = 1 AND is_default = 0 AND id != 'giornata'",
+            [],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn purge_expired_trash(&self) -> Result<bool, String> {
+        let cutoff = (Utc::now() - chrono::Duration::days(30)).to_rfc3339();
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind)
+             SELECT id, 'section' FROM sections
+             WHERE deleted = 1 AND is_default = 0 AND id != 'giornata' AND COALESCE(deleted_at, updated_at) <= ?1",
+            params![cutoff],
+        )
+        .map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT OR IGNORE INTO purged_items (id, kind)
+             SELECT id, 'note' FROM notes
+             WHERE deleted = 1 AND COALESCE(deleted_at, updated_at) <= ?1",
+            params![cutoff],
+        )
+        .map_err(|e| e.to_string())?;
+        let del_notes = conn
+            .execute(
+                "DELETE FROM notes WHERE deleted = 1 AND COALESCE(deleted_at, updated_at) <= ?1",
+                params![cutoff],
+            )
+            .map_err(|e| e.to_string())?;
+        let del_secs = conn
+            .execute(
+                "DELETE FROM sections WHERE deleted = 1 AND is_default = 0 AND id != 'giornata' AND COALESCE(deleted_at, updated_at) <= ?1",
+                params![cutoff],
+            )
+            .map_err(|e| e.to_string())?;
+        Ok(del_notes > 0 || del_secs > 0)
+    }
+
+    pub fn list_purged_ids(&self) -> Result<(Vec<String>, Vec<String>), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let mut stmt = conn
+            .prepare("SELECT id, kind FROM purged_items")
+            .map_err(|e| e.to_string())?;
+        let rows = stmt
+            .query_map([], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+            .map_err(|e| e.to_string())?;
+        let mut secs = Vec::new();
+        let mut notes = Vec::new();
+        for row in rows {
+            let (id, kind) = row.map_err(|e| e.to_string())?;
+            if kind == "section" && id != "giornata" {
+                secs.push(id);
+            } else if kind == "note" {
+                notes.push(id);
+            }
+        }
+        Ok((secs, notes))
     }
 
     pub fn save_oauth_config(&self, cfg: &OAuthConfig) -> Result<(), String> {
@@ -370,41 +612,89 @@ impl Database {
     pub fn build_snapshot(&self) -> Result<SyncSnapshot, String> {
         let sections = self.list_sections()?;
         let notes = self.list_notes(true)?;
+        let (purged_section_ids, purged_note_ids) = self.list_purged_ids()?;
         Ok(SyncSnapshot {
-            version: 1,
+            version: 2,
             synced_at: Utc::now().to_rfc3339(),
             sections,
             notes,
+            purged_section_ids,
+            purged_note_ids,
         })
     }
 
-    /// Merges a remote Google Drive snapshot into local SQLite using last-write-wins by updated_at.
+    /// Merges remote Google Drive snapshot(s) into local SQLite using last-write-wins by updated_at
+    /// while respecting permanent deletion tombstones.
     pub fn merge_remote_snapshot(&self, remote: &SyncSnapshot) -> Result<SyncSnapshot, String> {
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            for sec_id in &remote.purged_section_ids {
+                if sec_id != "giornata" && !sec_id.is_empty() {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'section')",
+                        params![sec_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    conn.execute("DELETE FROM notes WHERE section_id = ?1", params![sec_id])
+                        .map_err(|e| e.to_string())?;
+                    conn.execute(
+                        "DELETE FROM sections WHERE id = ?1 AND is_default = 0",
+                        params![sec_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+            for note_id in &remote.purged_note_ids {
+                if !note_id.is_empty() {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'note')",
+                        params![note_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                    conn.execute("DELETE FROM notes WHERE id = ?1", params![note_id])
+                        .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        let (purged_secs, purged_notes) = self.list_purged_ids()?;
+        let purged_sec_set: HashSet<String> = purged_secs.into_iter().collect();
+        let purged_note_set: HashSet<String> = purged_notes.into_iter().collect();
+
         let local_sections = self.list_sections()?;
-        let mut sec_map: std::collections::HashMap<String, Section> = local_sections
+        let mut sec_map: HashMap<String, Section> = local_sections
             .into_iter()
             .map(|s| (s.id.clone(), s))
             .collect();
 
         for r_sec in &remote.sections {
+            if purged_sec_set.contains(&r_sec.id) {
+                continue;
+            }
             match sec_map.get(&r_sec.id) {
                 Some(l_sec) if l_sec.updated_at >= r_sec.updated_at => {}
                 _ => {
-                    self.upsert_section(r_sec)?;
-                    sec_map.insert(r_sec.id.clone(), r_sec.clone());
+                    let saved = self.upsert_section(r_sec)?;
+                    sec_map.insert(saved.id.clone(), saved);
                 }
             }
         }
 
         let local_notes = self.list_notes(true)?;
-        let mut note_map: std::collections::HashMap<String, Note> = local_notes
+        let mut note_map: HashMap<String, Note> = local_notes
             .into_iter()
             .map(|n| (n.id.clone(), n))
             .collect();
 
         for r_note in &remote.notes {
+            if purged_note_set.contains(&r_note.id) || purged_sec_set.contains(&r_note.section_id) {
+                continue;
+            }
             match note_map.get(&r_note.id) {
-                Some(l_note) if l_note.updated_at >= r_note.updated_at => {}
+                Some(l_note)
+                    if l_note.updated_at > r_note.updated_at
+                        || (l_note.updated_at == r_note.updated_at
+                            && l_note.content_html.trim().len() >= r_note.content_html.trim().len()) => {}
                 _ => {
                     self.upsert_note(r_note)?;
                     note_map.insert(r_note.id.clone(), r_note.clone());

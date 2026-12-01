@@ -279,7 +279,15 @@ export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
   return token;
 }
 
-function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
+function hasRichContent(item: unknown): number {
+  if (item && typeof item === 'object' && 'contentHtml' in item) {
+    const html = (item as { contentHtml?: unknown }).contentHtml;
+    if (typeof html === 'string') return html.trim().length;
+  }
+  return 0;
+}
+
+export function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
   base: T[],
   incoming: T[]
 ): T[] {
@@ -287,97 +295,125 @@ function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
   for (const item of base) map.set(item.id, item);
   for (const item of incoming) {
     const cur = map.get(item.id);
-    if (!cur || item.updatedAt > cur.updatedAt) {
+    if (!cur) {
+      map.set(item.id, item);
+    } else if (item.updatedAt > cur.updatedAt) {
+      map.set(item.id, item);
+    } else if (
+      item.updatedAt === cur.updatedAt &&
+      hasRichContent(item) > hasRichContent(cur)
+    ) {
       map.set(item.id, item);
     }
   }
   return Array.from(map.values());
 }
 
-export async function webSyncGoogleDrive(
-  getFreshLocal: () => {
-    sections: Section[];
-    notes: Note[];
-    purgedSectionIds: string[];
-    purgedNoteIds: string[];
-  }
-): Promise<{
+export interface LocalSyncSnapshotInput {
+  revision: number;
+  sections: Section[];
+  notes: Note[];
+  purgedSectionIds: string[];
+  purgedNoteIds: string[];
+}
+
+export interface WebDriveSyncOutcome {
   result: SyncResult;
   sections: Section[];
   notes: Note[];
   purgedSectionIds: string[];
   purgedNoteIds: string[];
-}> {
+  dirtyDuringUpload: boolean;
+}
+
+export async function webSyncGoogleDrive(
+  getFreshLocal: () => LocalSyncSnapshotInput
+): Promise<WebDriveSyncOutcome> {
   const token = getStoredWebToken('google');
   if (!token) {
     throw new Error('Sessione Google scaduta o non connessa. Effettua nuovamente l’accesso.');
   }
   const headers = { Authorization: `Bearer ${token.accessToken}` };
 
-  // 1. Find giorno-sync.json in appDataFolder
+  // 1. Find all giorno-sync.json files in appDataFolder (ordered newest first)
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
   const listRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&fields=files(id,name)&q=${q}`,
+    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`,
     { headers }
   );
   if (!listRes.ok) {
     throw new Error(`Errore Google Drive (${listRes.status}): ${await listRes.text()}`);
   }
-  const listData = (await listRes.json()) as { files?: { id: string }[] };
-  let fileId = listData.files?.[0]?.id;
+  const listData = (await listRes.json()) as { files?: { id: string; modifiedTime?: string }[] };
+  const files = listData.files || [];
+  let fileId = files[0]?.id;
+  const duplicateFileIds = files.slice(1).map((f) => f.id);
 
-  // 2. Download remote snapshot first (while user may still be typing)
+  // 2. Download remote snapshot(s) first (merging all if duplicates ever existed so zero data is lost)
   let remoteSections: Section[] = [];
   let remoteNotes: Note[] = [];
-  let remotePurgedSectionIds: string[] = [];
-  let remotePurgedNoteIds: string[] = [];
+  const remotePurgedSecSet = new Set<string>();
+  const remotePurgedNoteSet = new Set<string>();
 
-  if (fileId) {
-    const dlRes = await fetch(
-      `https://www.googleapis.com/drive/v3/files/${fileId}?alt=media`,
-      { headers }
-    );
-    if (dlRes.ok) {
-      try {
+  for (const fileEntry of files) {
+    try {
+      const dlRes = await fetch(
+        `https://www.googleapis.com/drive/v3/files/${fileEntry.id}?alt=media`,
+        { headers }
+      );
+      if (dlRes.ok) {
         const remote = (await dlRes.json()) as {
           sections?: Section[];
           notes?: Note[];
           purgedSectionIds?: string[];
           purgedNoteIds?: string[];
         };
-        remoteSections = remote.sections || [];
-        remoteNotes = remote.notes || [];
-        remotePurgedSectionIds = Array.isArray(remote.purgedSectionIds)
-          ? remote.purgedSectionIds
-          : [];
-        remotePurgedNoteIds = Array.isArray(remote.purgedNoteIds) ? remote.purgedNoteIds : [];
-      } catch {
-        // ignore malformed remote file
+        if (Array.isArray(remote.sections)) {
+          remoteSections = mergeByUpdatedAt(remoteSections, remote.sections);
+        }
+        if (Array.isArray(remote.notes)) {
+          remoteNotes = mergeByUpdatedAt(remoteNotes, remote.notes);
+        }
+        if (Array.isArray(remote.purgedSectionIds)) {
+          for (const id of remote.purgedSectionIds) {
+            if (id && id !== 'giornata') remotePurgedSecSet.add(id);
+          }
+        }
+        if (Array.isArray(remote.purgedNoteIds)) {
+          for (const id of remote.purgedNoteIds) {
+            if (id) remotePurgedNoteSet.add(id);
+          }
+        }
       }
+    } catch {
+      // ignore malformed remote file
     }
   }
 
   // 3. Re-read FRESH local state AFTER network download so recent edits & trash purges are never overwritten
   const freshBeforeUpload = getFreshLocal();
   const purgedSecSetBefore = new Set<string>([
-    ...remotePurgedSectionIds,
-    ...freshBeforeUpload.purgedSectionIds,
+    ...remotePurgedSecSet,
+    ...freshBeforeUpload.purgedSectionIds.filter((id) => id !== 'giornata'),
   ]);
   const purgedNoteSetBefore = new Set<string>([
-    ...remotePurgedNoteIds,
+    ...remotePurgedNoteSet,
     ...freshBeforeUpload.purgedNoteIds,
   ]);
 
   const mergedForUploadSections = mergeByUpdatedAt(
     remoteSections.filter((s) => !purgedSecSetBefore.has(s.id)),
     freshBeforeUpload.sections.filter((s) => !purgedSecSetBefore.has(s.id))
+  ).map((s) =>
+    s.isDefault || s.id === 'giornata' ? { ...s, isDefault: true, deleted: false, deletedAt: null } : s
   );
+
   const mergedForUploadNotes = mergeByUpdatedAt(
     remoteNotes.filter((n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId)),
     freshBeforeUpload.notes.filter(
       (n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId)
     )
-  );
+  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 
   const syncedAt = new Date().toISOString();
   const snapshot = JSON.stringify({
@@ -389,7 +425,7 @@ export async function webSyncGoogleDrive(
     purgedNoteIds: Array.from(purgedNoteSetBefore),
   });
 
-  // 4. Create or update file in Drive
+  // 4. Create or update primary file in Drive
   if (!fileId) {
     const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
       method: 'POST',
@@ -419,11 +455,23 @@ export async function webSyncGoogleDrive(
     throw new Error(`Caricamento Drive fallito: ${await upRes.text()}`);
   }
 
-  // 5. Final merge against ultra-fresh local state (in case user edited or emptied trash DURING upload too!)
+  // Clean up any historical duplicate sync files in appDataFolder (best-effort, after safe upload)
+  if (duplicateFileIds.length > 0) {
+    for (const dupId of duplicateFileIds) {
+      fetch(`https://www.googleapis.com/drive/v3/files/${dupId}`, {
+        method: 'DELETE',
+        headers,
+      }).catch(() => {});
+    }
+  }
+
+  // 5. Final merge against ultra-fresh local state (in case user typed/moved/created DURING upload!)
   const freshAfterUpload = getFreshLocal();
+  const dirtyDuringUpload = freshAfterUpload.revision !== freshBeforeUpload.revision;
+
   const finalPurgedSecSet = new Set<string>([
     ...purgedSecSetBefore,
-    ...freshAfterUpload.purgedSectionIds,
+    ...freshAfterUpload.purgedSectionIds.filter((id) => id !== 'giornata'),
   ]);
   const finalPurgedNoteSet = new Set<string>([
     ...purgedNoteSetBefore,
@@ -433,7 +481,10 @@ export async function webSyncGoogleDrive(
   const finalSections = mergeByUpdatedAt(
     mergedForUploadSections.filter((s) => !finalPurgedSecSet.has(s.id)),
     freshAfterUpload.sections.filter((s) => !finalPurgedSecSet.has(s.id))
+  ).map((s) =>
+    s.isDefault || s.id === 'giornata' ? { ...s, isDefault: true, deleted: false, deletedAt: null } : s
   );
+
   const finalNotes = mergeByUpdatedAt(
     mergedForUploadNotes.filter(
       (n) => !finalPurgedNoteSet.has(n.id) && !finalPurgedSecSet.has(n.sectionId)
@@ -441,7 +492,7 @@ export async function webSyncGoogleDrive(
     freshAfterUpload.notes.filter(
       (n) => !finalPurgedNoteSet.has(n.id) && !finalPurgedSecSet.has(n.sectionId)
     )
-  );
+  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
 
   return {
     result: {
@@ -454,6 +505,7 @@ export async function webSyncGoogleDrive(
     notes: finalNotes,
     purgedSectionIds: Array.from(finalPurgedSecSet),
     purgedNoteIds: Array.from(finalPurgedNoteSet),
+    dirtyDuringUpload,
   };
 }
 

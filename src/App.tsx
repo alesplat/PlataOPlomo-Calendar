@@ -1,12 +1,12 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { endOfMonth, format, parseISO, startOfMonth } from 'date-fns';
-import { backend } from './services/backend';
+import { backend, nextUpdatedAt, onExternalStorageChange } from './services/backend';
 import { SECTION_PALETTES } from './theme';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
 import { Sidebar } from './components/Sidebar';
 import { CalendarColumn } from './components/CalendarColumn';
-import { NoteEditor } from './components/NoteEditor';
+import { NoteEditor, type NotePatch } from './components/NoteEditor';
 import { TrashView } from './components/TrashView';
 import {
   CommandPaletteModal,
@@ -37,11 +37,24 @@ function createId(prefix: string): string {
   return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
+function sortNotesDeterministic(list: Note[]): Note[] {
+  return [...list].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+  );
+}
+
 interface ConfirmDialogState {
   title: string;
   message: string;
   confirmLabel: string;
   onConfirm: () => void;
+}
+
+interface ToastBannerState {
+  id: number;
+  message: string;
+  actionLabel?: string;
+  onAction?: () => void;
 }
 
 export const App: React.FC = () => {
@@ -81,6 +94,7 @@ export const App: React.FC = () => {
   const [showNewSection, setShowNewSection] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
+  const [toast, setToast] = useState<ToastBannerState | null>(null);
 
   const [authLoading, setAuthLoading] = useState<'google' | 'microsoft' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
@@ -101,8 +115,28 @@ export const App: React.FC = () => {
   });
 
   const driveSyncTimerRef = useRef<number | null>(null);
+  const toastTimerRef = useRef<number | null>(null);
   const isSyncingRef = useRef<boolean>(false);
   const syncQueuedRef = useRef<boolean>(false);
+  const lastSyncCompletedMsRef = useRef<number>(0);
+
+  // Live refs so callbacks never read stale closures
+  const allNotesRef = useRef<Note[]>(allNotes);
+  allNotesRef.current = allNotes;
+  const allSectionsRef = useRef<Section[]>(allSections);
+  allSectionsRef.current = allSections;
+
+  const showToast = useCallback(
+    (message: string, actionLabel?: string, onAction?: () => void) => {
+      if (toastTimerRef.current) window.clearTimeout(toastTimerRef.current);
+      const id = Date.now();
+      setToast({ id, message, actionLabel, onAction });
+      toastTimerRef.current = window.setTimeout(() => {
+        setToast((cur) => (cur?.id === id ? null : cur));
+      }, 4200);
+    },
+    []
+  );
 
   // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0
   const sections = useMemo(() => {
@@ -136,17 +170,36 @@ export const App: React.FC = () => {
       backend.getAuthStatus(),
     ]);
     setAllSections(secList);
-    setAllNotes(noteList);
+    setAllNotes(sortNotesDeterministic(noteList));
     setOAuthConfig(cfg);
     setAuth(authSt);
-    const activeSecs = secList.filter((s) => !s.deleted);
-    if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === activeSectionId)) {
-      setActiveSectionId(activeSecs[0].id);
+    if (authSt.google.connected) {
+      localStorage.setItem('giorno_offline_ok', '1');
+      setOfflineBypass(true);
     }
-  }, [activeSectionId]);
+    setActiveSectionId((prevId) => {
+      const activeSecs = secList.filter((s) => !s.deleted);
+      if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === prevId)) {
+        return activeSecs[0].id;
+      }
+      return prevId;
+    });
+  }, []);
 
   useEffect(() => {
     reloadLocalData().finally(() => setBooting(false));
+  }, [reloadLocalData]);
+
+  // Cross-tab storage synchronization so multiple open windows never diverge
+  useEffect(() => {
+    return onExternalStorageChange(async () => {
+      const [secList, noteList] = await Promise.all([
+        backend.listAllSections(),
+        backend.listAllNotes(),
+      ]);
+      setAllSections(secList);
+      setAllNotes(sortNotesDeterministic(noteList));
+    });
   }, []);
 
   // Fetch calendar events for the visible month
@@ -173,10 +226,14 @@ export const App: React.FC = () => {
     try {
       await backend.purgeExpiredTrash();
       const res = await backend.syncGoogleDrive();
+      lastSyncCompletedMsRef.current = Date.now();
       setSyncState('synced');
       setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+      if (res.dirtyDuringUpload) {
+        syncQueuedRef.current = true;
+      }
 
-      // Non-destructive merge: never overwrite a note or section that was edited locally during sync,
+      // Non-destructive merge: keep any brand-new or newer local items, adopt newer remote items,
       // and never resurrect items that were permanently purged from the Trash.
       const [secList, noteList] = await Promise.all([
         backend.listAllSections(),
@@ -191,7 +248,7 @@ export const App: React.FC = () => {
         for (const p of prev) {
           if (purgedSecSet.has(p.id)) continue;
           const incoming = byId.get(p.id);
-          if (incoming && p.updatedAt > incoming.updatedAt) {
+          if (!incoming || p.updatedAt > incoming.updatedAt) {
             byId.set(p.id, p);
           }
         }
@@ -206,22 +263,27 @@ export const App: React.FC = () => {
         for (const p of prev) {
           if (purgedNoteSet.has(p.id) || purgedSecSet.has(p.sectionId)) continue;
           const incoming = byId.get(p.id);
-          if (incoming && p.updatedAt > incoming.updatedAt) {
+          if (!incoming || p.updatedAt > incoming.updatedAt) {
             byId.set(p.id, p);
           }
         }
-        return Array.from(byId.values());
+        return sortNotesDeterministic(Array.from(byId.values()));
       });
     } catch (err) {
       setSyncState('error');
       setAuthError(String(err));
+      // Refresh auth status in case the web OAuth token expired
+      backend
+        .getAuthStatus()
+        .then((st) => setAuth(st))
+        .catch(() => {});
     } finally {
       isSyncingRef.current = false;
       if (syncQueuedRef.current) {
         syncQueuedRef.current = false;
         driveSyncTimerRef.current = window.setTimeout(() => {
           runGoogleDriveSync();
-        }, 1200);
+        }, 900);
       }
     }
   }, [auth.google.connected]);
@@ -235,8 +297,28 @@ export const App: React.FC = () => {
     }
     driveSyncTimerRef.current = window.setTimeout(() => {
       runGoogleDriveSync();
-    }, 3000);
+    }, 1000);
   }, [auth.google.connected, runGoogleDriveSync]);
+
+  // Automatically sync with Google Drive on startup and when returning to the app window
+  useEffect(() => {
+    if (booting || !auth.google.connected) return;
+    runGoogleDriveSync();
+
+    const maybeSyncOnFocus = () => {
+      if (document.visibilityState === 'visible') {
+        if (Date.now() - lastSyncCompletedMsRef.current >= 12000) {
+          runGoogleDriveSync();
+        }
+      }
+    };
+    window.addEventListener('focus', maybeSyncOnFocus);
+    document.addEventListener('visibilitychange', maybeSyncOnFocus);
+    return () => {
+      window.removeEventListener('focus', maybeSyncOnFocus);
+      document.removeEventListener('visibilitychange', maybeSyncOnFocus);
+    };
+  }, [booting, auth.google.connected, runGoogleDriveSync]);
 
   // Global keyboard shortcuts (Ctrl+K for search)
   useEffect(() => {
@@ -287,27 +369,33 @@ export const App: React.FC = () => {
     [events, selectedDateIso]
   );
 
-  // Auto-select first note of the selected day when changing day or section
-  useEffect(() => {
-    const dayNotes = notesInActiveSection.filter((n) => n.dateIso === selectedDateIso);
-    if (dayNotes.length > 0) {
-      if (!dayNotes.some((n) => n.id === activeNoteId)) {
-        setActiveNoteId(dayNotes[0].id);
-      }
-    } else {
-      setActiveNoteId(null);
-    }
-  }, [selectedDateIso, activeSection.id, notesInActiveSection.length]);
-
-  const activeNote = useMemo(
-    () => notes.find((n) => n.id === activeNoteId) || null,
-    [notes, activeNoteId]
+  const notesForSelectedDayInSection = useMemo(
+    () => notesInActiveSection.filter((n) => n.dateIso === selectedDateIso),
+    [notesInActiveSection, selectedDateIso]
   );
+
+  // Synchronously resolve the active note for (activeSection, selectedDateIso) with ZERO render lag
+  const activeNote = useMemo(() => {
+    if (notesForSelectedDayInSection.length === 0) return null;
+    if (activeNoteId) {
+      const match = notesForSelectedDayInSection.find((n) => n.id === activeNoteId);
+      if (match) return match;
+    }
+    return notesForSelectedDayInSection[0];
+  }, [notesForSelectedDayInSection, activeNoteId]);
+
+  const resolvedActiveNoteId = activeNote?.id ?? null;
+
+  useEffect(() => {
+    if (activeNoteId !== resolvedActiveNoteId) {
+      setActiveNoteId(resolvedActiveNoteId);
+    }
+  }, [activeNoteId, resolvedActiveNoteId]);
 
   // Handlers
   const handleCreateNote = useCallback(
     async (linkedEvent?: CalendarEvent) => {
-      const now = new Date().toISOString();
+      const now = nextUpdatedAt();
       const newNote: Note = {
         id: createId('note'),
         sectionId: activeSection.id,
@@ -320,7 +408,7 @@ export const App: React.FC = () => {
         deleted: false,
         deletedAt: null,
       };
-      setAllNotes((prev) => [newNote, ...prev]);
+      setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
       setActiveNoteId(newNote.id);
       await backend.upsertNote(newNote);
       scheduleDriveSync();
@@ -330,8 +418,9 @@ export const App: React.FC = () => {
 
   const handleOpenOrCreateEventNote = useCallback(
     async (event: CalendarEvent) => {
-      const existing = notes.find(
+      const existing = allNotesRef.current.find(
         (n) =>
+          !n.deleted &&
           n.sectionId === activeSection.id &&
           n.dateIso === selectedDateIso &&
           n.linkedEvent?.id === event.id
@@ -342,16 +431,111 @@ export const App: React.FC = () => {
         await handleCreateNote(event);
       }
     },
-    [notes, activeSection.id, selectedDateIso, handleCreateNote]
+    [activeSection.id, selectedDateIso, handleCreateNote]
   );
 
-  const handleChangeNote = useCallback(
-    (updated: Note) => {
-      setAllNotes((prev) => prev.map((n) => (n.id === updated.id ? updated : n)));
-      backend.upsertNote(updated);
+  // Atomic field-level patch: never clobbers concurrent title/body/section updates
+  const handlePatchNote = useCallback(
+    (noteId: string, patch: NotePatch) => {
+      const cur = allNotesRef.current.find((n) => n.id === noteId);
+      const updatedAt = nextUpdatedAt(cur?.updatedAt);
+      setAllNotes((prev) =>
+        prev.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                ...patch,
+                updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
+              }
+            : n
+        )
+      );
+      backend.patchNote(noteId, { ...patch, updatedAt });
       scheduleDriveSync();
     },
     [scheduleDriveSync]
+  );
+
+  // Move Note to another section seamlessly
+  const handleMoveNoteToSection = useCallback(
+    async (noteId: string, targetSectionId: string) => {
+      const sourceNote = allNotesRef.current.find((n) => n.id === noteId && !n.deleted);
+      const targetSec = allSectionsRef.current.find((s) => s.id === targetSectionId && !s.deleted);
+      if (!sourceNote || !targetSec) return;
+      if (sourceNote.sectionId === targetSectionId) {
+        showToast(`La nota si trova già in «${targetSec.name}»`);
+        return;
+      }
+
+      const updatedAt = nextUpdatedAt(sourceNote.updatedAt);
+      setAllNotes((prev) =>
+        prev.map((n) =>
+          n.id === noteId
+            ? {
+                ...n,
+                sectionId: targetSectionId,
+                updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
+              }
+            : n
+        )
+      );
+      setIsTrashView(false);
+      setActiveSectionId(targetSectionId);
+      setSelectedDateIso(sourceNote.dateIso);
+      setActiveNoteId(sourceNote.id);
+
+      await backend.patchNote(noteId, { sectionId: targetSectionId, updatedAt });
+      showToast(`Nota spostata in «${targetSec.name}»`);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
+  );
+
+  // Copy Note to another (or same) section
+  const handleCopyNoteToSection = useCallback(
+    async (noteId: string, targetSectionId: string) => {
+      const sourceNote = allNotesRef.current.find((n) => n.id === noteId && !n.deleted);
+      const targetSec = allSectionsRef.current.find((s) => s.id === targetSectionId && !s.deleted);
+      if (!sourceNote || !targetSec) return;
+
+      const isSameSection = sourceNote.sectionId === targetSectionId;
+      const now = nextUpdatedAt(sourceNote.updatedAt);
+      const baseTitle = sourceNote.title.trim();
+      const copiedTitle = isSameSection
+        ? `${baseTitle || 'Nota senza titolo'} (copia)`
+        : sourceNote.title;
+
+      const copiedNote: Note = {
+        id: createId('note'),
+        sectionId: targetSectionId,
+        dateIso: sourceNote.dateIso,
+        title: copiedTitle,
+        contentHtml: sourceNote.contentHtml,
+        linkedEvent: sourceNote.linkedEvent ? { ...sourceNote.linkedEvent } : null,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+        deletedAt: null,
+      };
+
+      setAllNotes((prev) => sortNotesDeterministic([copiedNote, ...prev]));
+      if (isSameSection) {
+        setActiveNoteId(copiedNote.id);
+        showToast(`Nota duplicata in «${targetSec.name}»`);
+      } else {
+        showToast(`Nota copiata in «${targetSec.name}»`, 'Apri', () => {
+          setIsTrashView(false);
+          setActiveSectionId(targetSectionId);
+          setSelectedDateIso(copiedNote.dateIso);
+          setActiveNoteId(copiedNote.id);
+          setToast(null);
+        });
+      }
+
+      await backend.upsertNote(copiedNote);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
   );
 
   // Move Note to Trash (with confirmation)
@@ -362,24 +546,26 @@ export const App: React.FC = () => {
         message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà spostata nel Cestino. Potrai recuperarla entro 30 giorni prima della cancellazione automatica.`,
         confirmLabel: 'Sposta nel Cestino',
         onConfirm: async () => {
-          const now = new Date().toISOString();
+          const now = nextUpdatedAt(note.updatedAt);
           setAllNotes((prev) =>
             prev.map((n) =>
-              n.id === note.id ? { ...n, deleted: true, deletedAt: now, updatedAt: now } : n
+              n.id === note.id
+                ? { ...n, deleted: true, deletedAt: now, updatedAt: nextUpdatedAt(n.updatedAt, now) }
+                : n
             )
           );
-          if (activeNoteId === note.id) setActiveNoteId(null);
+          if (resolvedActiveNoteId === note.id) setActiveNoteId(null);
           await backend.deleteNote(note.id);
           scheduleDriveSync();
         },
       });
     },
-    [activeNoteId, scheduleDriveSync]
+    [resolvedActiveNoteId, scheduleDriveSync]
   );
 
   const handleCreateSection = useCallback(
     async (name: string, color: SectionColorKey) => {
-      const now = new Date().toISOString();
+      const now = nextUpdatedAt();
       const maxOrder = sections.reduce((max, s) => Math.max(max, s.sortOrder), 0);
       const sec: Section = {
         id: createId('sec'),
@@ -404,7 +590,6 @@ export const App: React.FC = () => {
   // Sort custom sections while keeping "Giornata" strictly pinned at the top
   const handleSortSections = useCallback(
     async (mode: Exclude<SectionSortMode, 'manual'>) => {
-      const now = new Date().toISOString();
       const pinned = sections.filter(isPinnedSection);
       const custom = sections.filter((s) => !isPinnedSection(s));
 
@@ -426,7 +611,7 @@ export const App: React.FC = () => {
         ...sortedCustom.map((s, idx) => ({
           ...s,
           sortOrder: idx + 1,
-          updatedAt: now,
+          updatedAt: nextUpdatedAt(s.updatedAt),
         })),
       ];
 
@@ -450,7 +635,6 @@ export const App: React.FC = () => {
         return;
       }
 
-      const now = new Date().toISOString();
       const pinned = sections.filter(isPinnedSection);
       const custom = sections.filter((s) => !isPinnedSection(s) && s.id !== draggedId);
       const targetIdx = custom.findIndex((s) => s.id === targetId);
@@ -464,7 +648,7 @@ export const App: React.FC = () => {
         ...custom.map((s, idx) => ({
           ...s,
           sortOrder: idx + 1,
-          updatedAt: now,
+          updatedAt: nextUpdatedAt(s.updatedAt),
         })),
       ];
 
@@ -486,16 +670,18 @@ export const App: React.FC = () => {
         message: `La sezione «${section.name}» e tutte le note al suo interno verranno spostate nel Cestino. Potrai recuperarle entro 30 giorni prima della cancellazione automatica.`,
         confirmLabel: 'Sposta nel Cestino',
         onConfirm: async () => {
-          const now = new Date().toISOString();
+          const now = nextUpdatedAt(section.updatedAt);
           setAllSections((prev) =>
             prev.map((s) =>
-              s.id === section.id ? { ...s, deleted: true, deletedAt: now, updatedAt: now } : s
+              s.id === section.id
+                ? { ...s, deleted: true, deletedAt: now, updatedAt: nextUpdatedAt(s.updatedAt, now) }
+                : s
             )
           );
           setAllNotes((prev) =>
             prev.map((n) =>
               n.sectionId === section.id && !n.deleted
-                ? { ...n, deleted: true, deletedAt: now, updatedAt: now }
+                ? { ...n, deleted: true, deletedAt: now, updatedAt: nextUpdatedAt(n.updatedAt, now) }
                 : n
             )
           );
@@ -519,7 +705,7 @@ export const App: React.FC = () => {
         backend.listAllNotes(),
       ]);
       setAllSections(secList);
-      setAllNotes(noteList);
+      setAllNotes(sortNotesDeterministic(noteList));
       scheduleDriveSync();
     },
     [scheduleDriveSync]
@@ -529,7 +715,7 @@ export const App: React.FC = () => {
     async (noteId: string) => {
       await backend.restoreNote(noteId);
       const noteList = await backend.listAllNotes();
-      setAllNotes(noteList);
+      setAllNotes(sortNotesDeterministic(noteList));
       scheduleDriveSync();
     },
     [scheduleDriveSync]
@@ -594,8 +780,10 @@ export const App: React.FC = () => {
     try {
       const st = await backend.loginGoogle();
       setAuth(st);
+      localStorage.setItem('giorno_offline_ok', '1');
       setOfflineBypass(true);
       const syncRes = await backend.syncGoogleDrive();
+      lastSyncCompletedMsRef.current = Date.now();
       setSyncState('synced');
       setLastSyncedLabel(format(parseISO(syncRes.syncedAt), 'HH:mm:ss'));
       await reloadLocalData();
@@ -676,6 +864,8 @@ export const App: React.FC = () => {
           sortMode={sectionSortMode}
           onSortSections={handleSortSections}
           onReorderSections={handleReorderSections}
+          onMoveNoteToSection={handleMoveNoteToSection}
+          onCopyNoteToSection={handleCopyNoteToSection}
           onSelectSection={(id) => {
             setIsTrashView(false);
             setActiveSectionId(id);
@@ -712,8 +902,12 @@ export const App: React.FC = () => {
               notesInSection={notesInActiveSection}
               eventsForDate={eventsForSelectedDate}
               allEvents={events}
-              activeNoteId={activeNoteId}
+              activeNoteId={resolvedActiveNoteId}
               onSelectNote={setActiveNoteId}
+              onJumpToSectionNote={(n) => {
+                setSelectedDateIso(n.dateIso);
+                setActiveNoteId(n.id);
+              }}
               onOpenOrCreateEventNote={handleOpenOrCreateEventNote}
               onCreateFreeNote={() => handleCreateNote()}
             />
@@ -721,15 +915,29 @@ export const App: React.FC = () => {
             <NoteEditor
               note={activeNote}
               section={activeSection}
+              sections={sections}
               selectedDateIso={selectedDateIso}
               availableEvents={eventsForSelectedDate}
-              onChangeNote={handleChangeNote}
+              onPatchNote={handlePatchNote}
+              onMoveNoteToSection={handleMoveNoteToSection}
+              onCopyNoteToSection={handleCopyNoteToSection}
               onRequestDeleteNote={handleRequestDeleteNote}
               onCreateNote={() => handleCreateNote()}
             />
           </>
         )}
       </div>
+
+      {toast && (
+        <div className="m3-toast" role="status" aria-live="polite">
+          <span>{toast.message}</span>
+          {toast.actionLabel && toast.onAction && (
+            <button type="button" className="m3-toast-action" onClick={toast.onAction}>
+              {toast.actionLabel}
+            </button>
+          )}
+        </div>
+      )}
 
       {showSearch && (
         <CommandPaletteModal

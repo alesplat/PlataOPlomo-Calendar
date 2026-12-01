@@ -4,6 +4,7 @@ import type { AuthStatus, CalendarEvent, Note, OAuthConfig, Section, SyncResult 
 import {
   clearStoredWebToken,
   getStoredWebToken,
+  mergeByUpdatedAt,
   webFetchCalendarEvents,
   webLoginGoogle,
   webLoginMicrosoft,
@@ -19,37 +20,29 @@ const LS_NOTES = 'giorno_notes_v1';
 const LS_OAUTH_CFG = 'giorno_oauth_cfg_v1';
 const LS_PURGED = 'giorno_purged_ids_v1';
 
-interface PurgedIdsStore {
+let lastIssuedTimestampMs = 0;
+
+/**
+ * Generates a strictly monotonic ISO-8601 UTC timestamp guaranteed to be greater than
+ * Date.now(), any previously issued local timestamp, and any existing item timestamps.
+ * Prevents cross-device clock skew or same-millisecond edits from ever reverting content.
+ */
+export function nextUpdatedAt(...previousIsos: Array<string | null | undefined>): string {
+  let candidate = Math.max(Date.now(), lastIssuedTimestampMs + 1);
+  for (const iso of previousIsos) {
+    if (!iso) continue;
+    const parsed = Date.parse(iso);
+    if (!Number.isNaN(parsed) && parsed >= candidate) {
+      candidate = parsed + 1;
+    }
+  }
+  lastIssuedTimestampMs = candidate;
+  return new Date(candidate).toISOString();
+}
+
+export interface PurgedIdsStore {
   sections: string[];
   notes: string[];
-}
-
-function readPurgedIds(): PurgedIdsStore {
-  try {
-    const raw = localStorage.getItem(LS_PURGED);
-    if (!raw) return { sections: [], notes: [] };
-    const parsed = JSON.parse(raw) as Partial<PurgedIdsStore>;
-    return {
-      sections: Array.isArray(parsed.sections) ? parsed.sections : [],
-      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
-    };
-  } catch {
-    return { sections: [], notes: [] };
-  }
-}
-
-function writePurgedIds(store: PurgedIdsStore): void {
-  localStorage.setItem(LS_PURGED, JSON.stringify(store));
-}
-
-function recordPurgedIds(sectionIds: string[], noteIds: string[]): void {
-  if (sectionIds.length === 0 && noteIds.length === 0) return;
-  const cur = readPurgedIds();
-  const next: PurgedIdsStore = {
-    sections: Array.from(new Set([...cur.sections, ...sectionIds])),
-    notes: Array.from(new Set([...cur.notes, ...noteIds])),
-  };
-  writePurgedIds(next);
 }
 
 function todayIso(): string {
@@ -57,7 +50,7 @@ function todayIso(): string {
 }
 
 function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
-  const now = new Date().toISOString();
+  const now = nextUpdatedAt();
   const today = todayIso();
   const sections: Section[] = [
     {
@@ -105,53 +98,225 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
   return { sections, notes };
 }
 
+/* ==================== AUTHORITATIVE WEB STORE ==================== */
+let memHydrated = false;
+let memSections: Section[] = [];
+let memNotes: Note[] = [];
+let memPurged: PurgedIdsStore = { sections: [], notes: [] };
+let localRevision = 0;
+
+const storageListeners = new Set<() => void>();
+
+export function onExternalStorageChange(listener: () => void): () => void {
+  storageListeners.add(listener);
+  return () => {
+    storageListeners.delete(listener);
+  };
+}
+
+function parseJsonArray<T>(raw: string | null): T[] | null {
+  if (!raw) return null;
+  try {
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? (parsed as T[]) : null;
+  } catch {
+    return null;
+  }
+}
+
+function parsePurgedStore(raw: string | null): PurgedIdsStore {
+  if (!raw) return { sections: [], notes: [] };
+  try {
+    const parsed = JSON.parse(raw) as Partial<PurgedIdsStore>;
+    return {
+      sections: Array.isArray(parsed.sections)
+        ? parsed.sections.filter((id) => id !== 'giornata')
+        : [],
+      notes: Array.isArray(parsed.notes) ? parsed.notes : [],
+    };
+  } catch {
+    return { sections: [], notes: [] };
+  }
+}
+
+function ensureDefaultGiornata(sections: Section[]): Section[] {
+  const hasGiornata = sections.some((s) => s.isDefault || s.id === 'giornata');
+  if (hasGiornata) {
+    return sections.map((s) =>
+      s.isDefault || s.id === 'giornata'
+        ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+        : s
+    );
+  }
+  const now = nextUpdatedAt();
+  return [
+    {
+      id: 'giornata',
+      name: 'Giornata',
+      color: 'sage',
+      isDefault: true,
+      sortOrder: 0,
+      createdAt: now,
+      updatedAt: now,
+    },
+    ...sections,
+  ];
+}
+
+function sortNotesStable(list: Note[]): Note[] {
+  return [...list].sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+  );
+}
+
+function hydrateWebStoreIfNeeded(): void {
+  if (memHydrated || typeof window === 'undefined' || isTauriRuntime()) return;
+  memHydrated = true;
+
+  memPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
+
+  const storedSections = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
+  const storedNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
+
+  if (storedSections === null && storedNotes === null) {
+    const seed = getDefaultBrowserSeed();
+    memSections = ensureDefaultGiornata(seed.sections);
+    memNotes = sortNotesStable(seed.notes);
+    localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
+    localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
+  } else {
+    memSections = ensureDefaultGiornata(storedSections || []);
+    memNotes = sortNotesStable(storedNotes || []);
+    if (storedSections === null) {
+      localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
+    }
+    if (storedNotes === null) {
+      localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
+    }
+  }
+
+  // Keep multiple tabs/windows seamlessly synchronized without clobbering edits
+  window.addEventListener('storage', (ev) => {
+    if (ev.key !== LS_SECTIONS && ev.key !== LS_NOTES && ev.key !== LS_PURGED) return;
+    const incomingPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
+    memPurged = {
+      sections: Array.from(new Set([...memPurged.sections, ...incomingPurged.sections])),
+      notes: Array.from(new Set([...memPurged.notes, ...incomingPurged.notes])),
+    };
+    const purgedSec = new Set(memPurged.sections);
+    const purgedNotes = new Set(memPurged.notes);
+
+    const extSecs = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
+    if (extSecs) {
+      memSections = ensureDefaultGiornata(
+        mergeByUpdatedAt(memSections, extSecs).filter((s) => !purgedSec.has(s.id))
+      );
+    }
+    const extNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
+    if (extNotes) {
+      memNotes = sortNotesStable(
+        mergeByUpdatedAt(memNotes, extNotes).filter(
+          (n) => !purgedNotes.has(n.id) && !purgedSec.has(n.sectionId)
+        )
+      );
+    }
+    storageListeners.forEach((cb) => cb());
+  });
+}
+
+function flushSectionsToStorage(): void {
+  localRevision += 1;
+  localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
+}
+
+function flushNotesToStorage(): void {
+  localRevision += 1;
+  localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
+}
+
+function flushPurgedToStorage(): void {
+  localRevision += 1;
+  localStorage.setItem(LS_PURGED, JSON.stringify(memPurged));
+}
+
+function recordPurgedIds(sectionIds: string[], noteIds: string[]): void {
+  const validSecs = sectionIds.filter((id) => id && id !== 'giornata');
+  const validNotes = noteIds.filter(Boolean);
+  if (validSecs.length === 0 && validNotes.length === 0) return;
+  memPurged = {
+    sections: Array.from(new Set([...memPurged.sections, ...validSecs])),
+    notes: Array.from(new Set([...memPurged.notes, ...validNotes])),
+  };
+  flushPurgedToStorage();
+}
+
 const TRASH_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 
-function isExpiredTrashItem(item: { deleted?: boolean; deletedAt?: string | null; updatedAt: string }): boolean {
+function isExpiredTrashItem(item: {
+  deleted?: boolean;
+  deletedAt?: string | null;
+  updatedAt: string;
+}): boolean {
   if (!item.deleted) return false;
   const ts = Date.parse(item.deletedAt || item.updatedAt);
   if (Number.isNaN(ts)) return false;
   return Date.now() - ts >= TRASH_RETENTION_MS;
 }
 
+export interface ExtendedSyncResult extends SyncResult {
+  dirtyDuringUpload?: boolean;
+}
+
 export const backend = {
   getPurgedIds(): PurgedIdsStore {
-    return readPurgedIds();
+    hydrateWebStoreIfNeeded();
+    return {
+      sections: [...memPurged.sections],
+      notes: [...memPurged.notes],
+    };
   },
 
   async purgeExpiredTrash(): Promise<boolean> {
-    if (isTauriRuntime()) return false;
+    if (isTauriRuntime()) {
+      try {
+        return await invoke<boolean>('purge_expired_trash');
+      } catch {
+        return false;
+      }
+    }
+    hydrateWebStoreIfNeeded();
     let changed = false;
     const purgedSecIds: string[] = [];
     const purgedNoteIds: string[] = [];
 
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    if (rawSec) {
-      const secs = JSON.parse(rawSec) as Section[];
-      const kept: Section[] = [];
-      for (const s of secs) {
-        if (isExpiredTrashItem(s)) purgedSecIds.push(s.id);
-        else kept.push(s);
+    const keptSecs: Section[] = [];
+    for (const s of memSections) {
+      if (!s.isDefault && s.id !== 'giornata' && isExpiredTrashItem(s)) {
+        purgedSecIds.push(s.id);
+      } else {
+        keptSecs.push(s);
       }
-      if (kept.length !== secs.length) {
-        localStorage.setItem(LS_SECTIONS, JSON.stringify(kept));
-        changed = true;
-      }
+    }
+    if (keptSecs.length !== memSections.length) {
+      memSections = ensureDefaultGiornata(keptSecs);
+      flushSectionsToStorage();
+      changed = true;
     }
 
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    if (rawNotes) {
-      const notes = JSON.parse(rawNotes) as Note[];
-      const kept: Note[] = [];
-      for (const n of notes) {
-        if (isExpiredTrashItem(n)) purgedNoteIds.push(n.id);
-        else kept.push(n);
-      }
-      if (kept.length !== notes.length) {
-        localStorage.setItem(LS_NOTES, JSON.stringify(kept));
-        changed = true;
+    const keptNotes: Note[] = [];
+    for (const n of memNotes) {
+      if (isExpiredTrashItem(n)) {
+        purgedNoteIds.push(n.id);
+      } else {
+        keptNotes.push(n);
       }
     }
+    if (keptNotes.length !== memNotes.length) {
+      memNotes = sortNotesStable(keptNotes);
+      flushNotesToStorage();
+      changed = true;
+    }
+
     recordPurgedIds(purgedSecIds, purgedNoteIds);
     return changed;
   },
@@ -160,16 +325,8 @@ export const backend = {
     if (isTauriRuntime()) {
       return invoke<Section[]>('list_sections');
     }
-    const raw = localStorage.getItem(LS_SECTIONS);
-    if (raw) {
-      return JSON.parse(raw) as Section[];
-    }
-    const seed = getDefaultBrowserSeed();
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(seed.sections));
-    if (!localStorage.getItem(LS_NOTES)) {
-      localStorage.setItem(LS_NOTES, JSON.stringify(seed.notes));
-    }
-    return seed.sections;
+    hydrateWebStoreIfNeeded();
+    return memSections.map((s) => ({ ...s }));
   },
 
   async listSections(): Promise<Section[]> {
@@ -181,13 +338,20 @@ export const backend = {
     if (isTauriRuntime()) {
       return invoke<Section>('upsert_section', { section });
     }
-    const raw = localStorage.getItem(LS_SECTIONS);
-    const list: Section[] = raw ? JSON.parse(raw) : [];
-    const idx = list.findIndex((s) => s.id === section.id);
-    if (idx >= 0) list[idx] = section;
-    else list.push(section);
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(list));
-    return section;
+    hydrateWebStoreIfNeeded();
+    const idx = memSections.findIndex((s) => s.id === section.id);
+    const updated: Section = {
+      ...section,
+      updatedAt: nextUpdatedAt(idx >= 0 ? memSections[idx].updatedAt : undefined, section.updatedAt),
+    };
+    if (idx >= 0) {
+      memSections = memSections.map((s, i) => (i === idx ? updated : s));
+    } else {
+      memSections = [...memSections, updated];
+    }
+    memSections = ensureDefaultGiornata(memSections);
+    flushSectionsToStorage();
+    return updated;
   },
 
   async saveSectionsOrder(orderedSections: Section[]): Promise<void> {
@@ -197,99 +361,109 @@ export const backend = {
       );
       return;
     }
-    const raw = localStorage.getItem(LS_SECTIONS);
-    const list: Section[] = raw ? JSON.parse(raw) : [];
+    hydrateWebStoreIfNeeded();
     const updatedById = new Map(orderedSections.map((s) => [s.id, s]));
-    const nextList = list.map((s) => updatedById.get(s.id) || s);
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(nextList));
+    memSections = ensureDefaultGiornata(
+      memSections.map((s) => {
+        const incoming = updatedById.get(s.id);
+        if (!incoming) return s;
+        return {
+          ...incoming,
+          updatedAt: nextUpdatedAt(s.updatedAt, incoming.updatedAt),
+        };
+      })
+    );
+    flushSectionsToStorage();
   },
 
   async deleteSection(sectionId: string): Promise<void> {
+    if (sectionId === 'giornata') return;
     if (isTauriRuntime()) {
       return invoke<void>('delete_section', { sectionId });
     }
-    const now = new Date().toISOString();
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    const secList: Section[] = rawSec ? JSON.parse(rawSec) : [];
-    const updatedSec = secList.map((s) =>
-      s.id === sectionId ? { ...s, deleted: true, deletedAt: now, updatedAt: now } : s
+    hydrateWebStoreIfNeeded();
+    const now = nextUpdatedAt();
+    memSections = memSections.map((s) =>
+      s.id === sectionId && !s.isDefault
+        ? {
+            ...s,
+            deleted: true,
+            deletedAt: now,
+            updatedAt: nextUpdatedAt(s.updatedAt, now),
+          }
+        : s
     );
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(updatedSec));
-
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    const noteList: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
-    const updatedNotes = noteList.map((n) =>
+    memNotes = memNotes.map((n) =>
       n.sectionId === sectionId && !n.deleted
-        ? { ...n, deleted: true, deletedAt: now, updatedAt: now }
+        ? {
+            ...n,
+            deleted: true,
+            deletedAt: now,
+            updatedAt: nextUpdatedAt(n.updatedAt, now),
+          }
         : n
     );
-    localStorage.setItem(LS_NOTES, JSON.stringify(updatedNotes));
+    flushSectionsToStorage();
+    flushNotesToStorage();
   },
 
   async restoreSection(sectionId: string): Promise<void> {
-    const now = new Date().toISOString();
     if (isTauriRuntime()) {
-      const all = await this.listAllSections();
-      const target = all.find((s) => s.id === sectionId);
-      if (target) {
-        await invoke('upsert_section', {
-          section: { ...target, deleted: false, deletedAt: null, updatedAt: now },
-        });
-      }
-      return;
+      return invoke<void>('restore_section', { sectionId });
     }
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    const secList: Section[] = rawSec ? JSON.parse(rawSec) : [];
-    const targetSec = secList.find((s) => s.id === sectionId);
+    hydrateWebStoreIfNeeded();
+    const targetSec = memSections.find((s) => s.id === sectionId);
     const targetDeletedAt = targetSec?.deletedAt;
+    const now = nextUpdatedAt(targetSec?.updatedAt);
 
-    const updatedSec = secList.map((s) =>
-      s.id === sectionId ? { ...s, deleted: false, deletedAt: null, updatedAt: now } : s
+    memSections = memSections.map((s) =>
+      s.id === sectionId
+        ? {
+            ...s,
+            deleted: false,
+            deletedAt: null,
+            updatedAt: nextUpdatedAt(s.updatedAt, now),
+          }
+        : s
     );
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(updatedSec));
-
-    // Also restore notes that were trashed together with this section
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    const noteList: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
-    const updatedNotes = noteList.map((n) =>
-      n.sectionId === sectionId && n.deleted && (!targetDeletedAt || n.deletedAt === targetDeletedAt)
-        ? { ...n, deleted: false, deletedAt: null, updatedAt: now }
+    memNotes = memNotes.map((n) =>
+      n.sectionId === sectionId &&
+      n.deleted &&
+      (!targetDeletedAt || n.deletedAt === targetDeletedAt)
+        ? {
+            ...n,
+            deleted: false,
+            deletedAt: null,
+            updatedAt: nextUpdatedAt(n.updatedAt, now),
+          }
         : n
     );
-    localStorage.setItem(LS_NOTES, JSON.stringify(updatedNotes));
+    flushSectionsToStorage();
+    flushNotesToStorage();
   },
 
   async permanentlyDeleteSection(sectionId: string): Promise<void> {
+    if (sectionId === 'giornata') return;
     if (isTauriRuntime()) {
-      return invoke<void>('delete_section', { sectionId });
+      return invoke<void>('permanently_delete_section', { sectionId });
     }
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    const secList: Section[] = rawSec ? JSON.parse(rawSec) : [];
-    localStorage.setItem(
-      LS_SECTIONS,
-      JSON.stringify(secList.filter((s) => s.id !== sectionId))
-    );
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    const noteList: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
-    const removedNoteIds = noteList.filter((n) => n.sectionId === sectionId).map((n) => n.id);
-    localStorage.setItem(
-      LS_NOTES,
-      JSON.stringify(noteList.filter((n) => n.sectionId !== sectionId))
-    );
+    hydrateWebStoreIfNeeded();
+    const removedNoteIds = memNotes
+      .filter((n) => n.sectionId === sectionId)
+      .map((n) => n.id);
+    memSections = ensureDefaultGiornata(memSections.filter((s) => s.id !== sectionId));
+    memNotes = memNotes.filter((n) => n.sectionId !== sectionId);
+    flushSectionsToStorage();
+    flushNotesToStorage();
     recordPurgedIds([sectionId], removedNoteIds);
   },
 
   async listAllNotes(): Promise<Note[]> {
     if (isTauriRuntime()) {
-      return invoke<Note[]>('list_notes');
+      return invoke<Note[]>('list_all_notes');
     }
-    const raw = localStorage.getItem(LS_NOTES);
-    if (raw) {
-      return JSON.parse(raw) as Note[];
-    }
-    const seed = getDefaultBrowserSeed();
-    localStorage.setItem(LS_NOTES, JSON.stringify(seed.notes));
-    return seed.notes;
+    hydrateWebStoreIfNeeded();
+    return memNotes.map((n) => ({ ...n }));
   },
 
   async listNotes(): Promise<Note[]> {
@@ -299,42 +473,89 @@ export const backend = {
 
   async upsertNote(note: Note): Promise<Note> {
     if (isTauriRuntime()) {
-      return invoke<Note>('upsert_note', { note });
+      const existingList = await this.listAllNotes();
+      const prev = existingList.find((n) => n.id === note.id);
+      const safeNote: Note = {
+        ...note,
+        updatedAt: nextUpdatedAt(prev?.updatedAt, note.updatedAt),
+      };
+      return invoke<Note>('upsert_note', { note: safeNote });
     }
-    const raw = localStorage.getItem(LS_NOTES);
-    const list: Note[] = raw ? JSON.parse(raw) : [];
-    const idx = list.findIndex((n) => n.id === note.id);
-    if (idx >= 0) list[idx] = note;
-    else list.unshift(note);
-    localStorage.setItem(LS_NOTES, JSON.stringify(list));
-    return note;
+    hydrateWebStoreIfNeeded();
+    const idx = memNotes.findIndex((n) => n.id === note.id);
+    const safeNote: Note = {
+      ...note,
+      updatedAt: nextUpdatedAt(idx >= 0 ? memNotes[idx].updatedAt : undefined, note.updatedAt),
+    };
+    if (idx >= 0) {
+      memNotes = memNotes.map((n, i) => (i === idx ? safeNote : n));
+    } else {
+      memNotes = sortNotesStable([safeNote, ...memNotes]);
+    }
+    flushNotesToStorage();
+    return safeNote;
+  },
+
+  /**
+   * Atomically patches specific fields of a single note without ever overwriting
+   * concurrent edits to other fields (e.g. title vs contentHtml vs sectionId).
+   */
+  async patchNote(
+    noteId: string,
+    patch: Partial<Omit<Note, 'id' | 'createdAt'>>
+  ): Promise<Note | null> {
+    if (isTauriRuntime()) {
+      const all = await this.listAllNotes();
+      const target = all.find((n) => n.id === noteId);
+      if (!target) return null;
+      const merged: Note = {
+        ...target,
+        ...patch,
+        updatedAt: nextUpdatedAt(target.updatedAt, patch.updatedAt),
+      };
+      return invoke<Note>('upsert_note', { note: merged });
+    }
+    hydrateWebStoreIfNeeded();
+    const idx = memNotes.findIndex((n) => n.id === noteId);
+    if (idx < 0) return null;
+    const cur = memNotes[idx];
+    const merged: Note = {
+      ...cur,
+      ...patch,
+      updatedAt: nextUpdatedAt(cur.updatedAt, patch.updatedAt),
+    };
+    memNotes = memNotes.map((n, i) => (i === idx ? merged : n));
+    flushNotesToStorage();
+    return merged;
   },
 
   async deleteNote(noteId: string): Promise<void> {
     if (isTauriRuntime()) {
       return invoke<void>('delete_note', { noteId });
     }
-    const raw = localStorage.getItem(LS_NOTES);
-    const list: Note[] = raw ? JSON.parse(raw) : [];
-    const now = new Date().toISOString();
-    const updated = list.map((n) =>
-      n.id === noteId ? { ...n, deleted: true, deletedAt: now, updatedAt: now } : n
+    hydrateWebStoreIfNeeded();
+    const now = nextUpdatedAt();
+    memNotes = memNotes.map((n) =>
+      n.id === noteId
+        ? {
+            ...n,
+            deleted: true,
+            deletedAt: now,
+            updatedAt: nextUpdatedAt(n.updatedAt, now),
+          }
+        : n
     );
-    localStorage.setItem(LS_NOTES, JSON.stringify(updated));
+    flushNotesToStorage();
   },
 
   async restoreNote(noteId: string): Promise<void> {
-    const now = new Date().toISOString();
-    if (isTauriRuntime()) return;
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    const activeSecIds = new Set(
-      (rawSec ? (JSON.parse(rawSec) as Section[]) : [])
-        .filter((s) => !s.deleted)
-        .map((s) => s.id)
-    );
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    const list: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
-    const updated = list.map((n) => {
+    if (isTauriRuntime()) {
+      return invoke<void>('restore_note', { noteId });
+    }
+    hydrateWebStoreIfNeeded();
+    const activeSecIds = new Set(memSections.filter((s) => !s.deleted).map((s) => s.id));
+    const now = nextUpdatedAt();
+    memNotes = memNotes.map((n) => {
       if (n.id !== noteId) return n;
       const targetSectionId = activeSecIds.has(n.sectionId) ? n.sectionId : 'giornata';
       return {
@@ -342,45 +563,50 @@ export const backend = {
         sectionId: targetSectionId,
         deleted: false,
         deletedAt: null,
-        updatedAt: now,
+        updatedAt: nextUpdatedAt(n.updatedAt, now),
       };
     });
-    localStorage.setItem(LS_NOTES, JSON.stringify(updated));
+    flushNotesToStorage();
   },
 
   async permanentlyDeleteNote(noteId: string): Promise<void> {
-    if (isTauriRuntime()) return;
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    const list: Note[] = rawNotes ? JSON.parse(rawNotes) : [];
-    localStorage.setItem(LS_NOTES, JSON.stringify(list.filter((n) => n.id !== noteId)));
+    if (isTauriRuntime()) {
+      return invoke<void>('permanently_delete_note', { noteId });
+    }
+    hydrateWebStoreIfNeeded();
+    memNotes = memNotes.filter((n) => n.id !== noteId);
+    flushNotesToStorage();
     recordPurgedIds([], [noteId]);
   },
 
   async emptyTrash(): Promise<void> {
-    if (isTauriRuntime()) return;
+    if (isTauriRuntime()) {
+      return invoke<void>('empty_trash');
+    }
+    hydrateWebStoreIfNeeded();
     const purgedSecIds: string[] = [];
     const purgedNoteIds: string[] = [];
 
-    const rawSec = localStorage.getItem(LS_SECTIONS);
-    if (rawSec) {
-      const secs = JSON.parse(rawSec) as Section[];
-      const kept: Section[] = [];
-      for (const s of secs) {
-        if (s.deleted) purgedSecIds.push(s.id);
-        else kept.push(s);
+    const keptSecs: Section[] = [];
+    for (const s of memSections) {
+      if (s.deleted && !s.isDefault && s.id !== 'giornata') {
+        purgedSecIds.push(s.id);
+      } else {
+        keptSecs.push(s);
       }
-      localStorage.setItem(LS_SECTIONS, JSON.stringify(kept));
     }
-    const rawNotes = localStorage.getItem(LS_NOTES);
-    if (rawNotes) {
-      const notes = JSON.parse(rawNotes) as Note[];
-      const kept: Note[] = [];
-      for (const n of notes) {
-        if (n.deleted) purgedNoteIds.push(n.id);
-        else kept.push(n);
+    const keptNotes: Note[] = [];
+    for (const n of memNotes) {
+      if (n.deleted) {
+        purgedNoteIds.push(n.id);
+      } else {
+        keptNotes.push(n);
       }
-      localStorage.setItem(LS_NOTES, JSON.stringify(kept));
     }
+    memSections = ensureDefaultGiornata(keptSecs);
+    memNotes = sortNotesStable(keptNotes);
+    flushSectionsToStorage();
+    flushNotesToStorage();
     recordPurgedIds(purgedSecIds, purgedNoteIds);
   },
 
@@ -396,11 +622,15 @@ export const backend = {
     }
     const raw = localStorage.getItem(LS_OAUTH_CFG);
     if (raw) {
-      const parsed = JSON.parse(raw) as OAuthConfig;
-      return {
-        ...parsed,
-        googleClientId: parsed.googleClientId || defaultGoogleClientId,
-      };
+      try {
+        const parsed = JSON.parse(raw) as OAuthConfig;
+        return {
+          ...parsed,
+          googleClientId: parsed.googleClientId || defaultGoogleClientId,
+        };
+      } catch {
+        // ignore invalid json
+      }
     }
     return {
       googleClientId: defaultGoogleClientId,
@@ -458,32 +688,48 @@ export const backend = {
     return this.getAuthStatus();
   },
 
-  async syncGoogleDrive(): Promise<SyncResult> {
+  async syncGoogleDrive(): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
       return invoke<SyncResult>('sync_google_drive');
     }
-    const readFresh = () => {
-      const rawSec = localStorage.getItem(LS_SECTIONS);
-      const rawNotes = localStorage.getItem(LS_NOTES);
-      const purged = readPurgedIds();
-      return {
-        sections: rawSec ? (JSON.parse(rawSec) as Section[]) : [],
-        notes: rawNotes ? (JSON.parse(rawNotes) as Note[]) : [],
-        purgedSectionIds: purged.sections,
-        purgedNoteIds: purged.notes,
-      };
+    hydrateWebStoreIfNeeded();
+    const readFresh = () => ({
+      revision: localRevision,
+      sections: memSections.map((s) => ({ ...s })),
+      notes: memNotes.map((n) => ({ ...n })),
+      purgedSectionIds: [...memPurged.sections],
+      purgedNoteIds: [...memPurged.notes],
+    });
+
+    const outcome = await webSyncGoogleDrive(readFresh);
+
+    // Merge directly into the live authoritative store so zero concurrent local edits can ever be lost
+    memPurged = {
+      sections: Array.from(
+        new Set([...memPurged.sections, ...outcome.purgedSectionIds.filter((id) => id !== 'giornata')])
+      ),
+      notes: Array.from(new Set([...memPurged.notes, ...outcome.purgedNoteIds])),
     };
-    const {
-      result,
-      sections: mergedSec,
-      notes: mergedNotes,
-      purgedSectionIds,
-      purgedNoteIds,
-    } = await webSyncGoogleDrive(readFresh);
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(mergedSec));
-    localStorage.setItem(LS_NOTES, JSON.stringify(mergedNotes));
-    writePurgedIds({ sections: purgedSectionIds, notes: purgedNoteIds });
-    return result;
+    const purgedSecSet = new Set(memPurged.sections);
+    const purgedNoteSet = new Set(memPurged.notes);
+
+    memSections = ensureDefaultGiornata(
+      mergeByUpdatedAt(outcome.sections, memSections).filter((s) => !purgedSecSet.has(s.id))
+    );
+    memNotes = sortNotesStable(
+      mergeByUpdatedAt(outcome.notes, memNotes).filter(
+        (n) => !purgedNoteSet.has(n.id) && !purgedSecSet.has(n.sectionId)
+      )
+    );
+
+    localStorage.setItem(LS_PURGED, JSON.stringify(memPurged));
+    localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
+    localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
+
+    return {
+      ...outcome.result,
+      dirtyDuringUpload: outcome.dirtyDuringUpload,
+    };
   },
 
   async fetchCalendarEvents(startIso: string, endIso: string): Promise<CalendarEvent[]> {

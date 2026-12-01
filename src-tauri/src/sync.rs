@@ -22,12 +22,13 @@ pub async fn sync_with_google_drive(db: &Database) -> Result<SyncResult, String>
     let access_token = ensure_valid_access_token(db, "google").await?;
     let client = Client::new();
 
-    // 1. Search for existing sync file in appDataFolder
+    // 1. Search for existing sync file(s) in appDataFolder ordered newest first
     let list_res = client
         .get("https://www.googleapis.com/drive/v3/files")
         .bearer_auth(&access_token)
         .query(&[
             ("spaces", "appDataFolder"),
+            ("orderBy", "modifiedTime desc"),
             ("fields", "files(id, name, modifiedTime)"),
             ("q", &format!("name = '{DRIVE_SYNC_FILENAME}' and trashed = false")),
         ])
@@ -42,31 +43,29 @@ pub async fn sync_with_google_drive(db: &Database) -> Result<SyncResult, String>
 
     let list: DriveFileList = list_res.json().await.map_err(|e| e.to_string())?;
     let existing_id = list.files.first().map(|f| f.id.clone());
+    let duplicate_ids: Vec<String> = list.files.iter().skip(1).map(|f| f.id.clone()).collect();
 
-    // 2. If remote file exists, download and merge into local SQLite
-    let merged_snapshot = if let Some(ref file_id) = existing_id {
+    // 2. Download and merge all existing remote sync files into local SQLite so zero data is lost
+    for entry in &list.files {
         let dl_res = client
             .get(format!(
-                "https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+                "https://www.googleapis.com/drive/v3/files/{}?alt=media",
+                entry.id
             ))
             .bearer_auth(&access_token)
             .send()
-            .await
-            .map_err(|e| format!("Errore download backup Google Drive: {e}"))?;
+            .await;
 
-        if dl_res.status().is_success() {
-            if let Ok(remote_snapshot) = dl_res.json::<SyncSnapshot>().await {
-                db.merge_remote_snapshot(&remote_snapshot)?
-            } else {
-                db.build_snapshot()?
+        if let Ok(resp) = dl_res {
+            if resp.status().is_success() {
+                if let Ok(remote_snapshot) = resp.json::<SyncSnapshot>().await {
+                    let _ = db.merge_remote_snapshot(&remote_snapshot);
+                }
             }
-        } else {
-            db.build_snapshot()?
         }
-    } else {
-        db.build_snapshot()?
-    };
+    }
 
+    let merged_snapshot = db.build_snapshot()?;
     let payload_bytes = serde_json::to_vec(&merged_snapshot).map_err(|e| e.to_string())?;
 
     // 3. Upload merged snapshot back to Google Drive
@@ -126,9 +125,18 @@ pub async fn sync_with_google_drive(db: &Database) -> Result<SyncResult, String>
         created.id
     };
 
+    // Best-effort cleanup of any historical duplicate sync files
+    for dup_id in duplicate_ids {
+        let _ = client
+            .delete(format!("https://www.googleapis.com/drive/v3/files/{dup_id}"))
+            .bearer_auth(&access_token)
+            .send()
+            .await;
+    }
+
     Ok(SyncResult {
         synced_at: merged_snapshot.synced_at,
-        sections_count: merged_snapshot.sections.len(),
+        sections_count: merged_snapshot.sections.iter().filter(|s| !s.deleted).count(),
         notes_count: merged_snapshot.notes.iter().filter(|n| !n.deleted).count(),
         drive_file_id,
     })

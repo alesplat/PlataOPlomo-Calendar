@@ -10,6 +10,10 @@ pub struct Section {
     pub sort_order: i64,
     pub created_at: String,
     pub updated_at: String,
+    #[serde(default)]
+    pub deleted: bool,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -38,6 +42,8 @@ pub struct Note {
     pub updated_at: String,
     #[serde(default)]
     pub deleted: bool,
+    #[serde(default)]
+    pub deleted_at: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -83,6 +89,10 @@ pub struct SyncSnapshot {
     pub synced_at: String,
     pub sections: Vec<Section>,
     pub notes: Vec<Note>,
+    #[serde(default)]
+    pub purged_section_ids: Vec<String>,
+    #[serde(default)]
+    pub purged_note_ids: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

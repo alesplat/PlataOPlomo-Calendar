@@ -28,8 +28,23 @@ fn delete_section(state: State<'_, AppState>, section_id: String) -> Result<(), 
 }
 
 #[tauri::command]
+fn restore_section(state: State<'_, AppState>, section_id: String) -> Result<(), String> {
+    state.db.restore_section(&section_id)
+}
+
+#[tauri::command]
+fn permanently_delete_section(state: State<'_, AppState>, section_id: String) -> Result<(), String> {
+    state.db.permanently_delete_section(&section_id)
+}
+
+#[tauri::command]
 fn list_notes(state: State<'_, AppState>) -> Result<Vec<Note>, String> {
     state.db.list_notes(false)
+}
+
+#[tauri::command]
+fn list_all_notes(state: State<'_, AppState>) -> Result<Vec<Note>, String> {
+    state.db.list_notes(true)
 }
 
 #[tauri::command]
@@ -40,6 +55,26 @@ fn upsert_note(state: State<'_, AppState>, note: Note) -> Result<Note, String> {
 #[tauri::command]
 fn delete_note(state: State<'_, AppState>, note_id: String) -> Result<(), String> {
     state.db.soft_delete_note(&note_id)
+}
+
+#[tauri::command]
+fn restore_note(state: State<'_, AppState>, note_id: String) -> Result<(), String> {
+    state.db.restore_note(&note_id)
+}
+
+#[tauri::command]
+fn permanently_delete_note(state: State<'_, AppState>, note_id: String) -> Result<(), String> {
+    state.db.permanently_delete_note(&note_id)
+}
+
+#[tauri::command]
+fn empty_trash(state: State<'_, AppState>) -> Result<(), String> {
+    state.db.empty_trash()
+}
+
+#[tauri::command]
+fn purge_expired_trash(state: State<'_, AppState>) -> Result<bool, String> {
+    state.db.purge_expired_trash()
 }
 
 #[tauri::command]
@@ -116,9 +151,16 @@ pub fn run() {
             list_sections,
             upsert_section,
             delete_section,
+            restore_section,
+            permanently_delete_section,
             list_notes,
+            list_all_notes,
             upsert_note,
             delete_note,
+            restore_note,
+            permanently_delete_note,
+            empty_trash,
+            purge_expired_trash,
             get_oauth_config,
             save_oauth_config,
             get_auth_status,

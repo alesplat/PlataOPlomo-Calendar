@@ -13,7 +13,10 @@ import {
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { exportSectionMarkdown, exportSectionTxt } from '../utils/exportNotes';
+import { NOTE_DRAG_MIME } from './CalendarColumn';
 import type { AuthStatus, Note, Section, SectionSortMode } from '../types';
+
+const SECTION_DRAG_MIME = 'application/x-giorno-section-id';
 
 interface SidebarProps {
   sections: Section[];
@@ -24,6 +27,8 @@ interface SidebarProps {
   sortMode: SectionSortMode;
   onSortSections: (mode: Exclude<SectionSortMode, 'manual'>) => void;
   onReorderSections: (draggedId: string, targetId: string, position: 'before' | 'after') => void;
+  onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onSelectSection: (id: string) => void;
   onSelectTrash: () => void;
   onNewSection: () => void;
@@ -41,6 +46,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   sortMode,
   onSortSections,
   onReorderSections,
+  onMoveNoteToSection,
+  onCopyNoteToSection,
   onSelectSection,
   onSelectTrash,
   onNewSection,
@@ -55,6 +62,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
     id: string;
     position: 'before' | 'after';
   } | null>(null);
+  const [noteDropSectionId, setNoteDropSectionId] = useState<string | null>(null);
 
   const sortMenuRef = useRef<HTMLDivElement | null>(null);
 
@@ -170,6 +178,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           const isDragging = draggedId === section.id;
           const isDropBefore = dropTarget?.id === section.id && dropTarget.position === 'before';
           const isDropAfter = dropTarget?.id === section.id && dropTarget.position === 'after';
+          const isNoteDropTarget = noteDropSectionId === section.id;
 
           return (
             <div
@@ -177,7 +186,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
               draggable={!isPinned}
               className={`section-item ${isActive ? 'active' : ''} ${!isPinned ? 'draggable' : ''} ${
                 isDragging ? 'dragging' : ''
-              } ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}`}
+              } ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''} ${
+                isNoteDropTarget ? 'note-drop-target' : ''
+              }`}
               onDragStart={(e) => {
                 if (isPinned) {
                   e.preventDefault();
@@ -185,9 +196,22 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 }
                 setDraggedId(section.id);
                 e.dataTransfer.effectAllowed = 'move';
+                e.dataTransfer.setData(SECTION_DRAG_MIME, section.id);
                 e.dataTransfer.setData('text/plain', section.id);
               }}
               onDragOver={(e) => {
+                const types = Array.from(e.dataTransfer.types);
+                const isNoteDrag = types.includes(NOTE_DRAG_MIME);
+                if (isNoteDrag) {
+                  e.preventDefault();
+                  e.dataTransfer.dropEffect =
+                    e.altKey || e.ctrlKey || e.metaKey ? 'copy' : 'move';
+                  if (noteDropSectionId !== section.id) {
+                    setNoteDropSectionId(section.id);
+                  }
+                  return;
+                }
+
                 if (isPinned || !draggedId || draggedId === section.id) return;
                 e.preventDefault();
                 e.dataTransfer.dropEffect = 'move';
@@ -202,11 +226,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
               onDragLeave={() => {
                 setDropTarget((prev) => (prev?.id === section.id ? null : prev));
+                setNoteDropSectionId((prev) => (prev === section.id ? null : prev));
               }}
               onDrop={(e) => {
+                const droppedNoteId = e.dataTransfer.getData(NOTE_DRAG_MIME);
+                if (droppedNoteId) {
+                  e.preventDefault();
+                  setNoteDropSectionId(null);
+                  setDropTarget(null);
+                  if (e.altKey || e.ctrlKey || e.metaKey) {
+                    onCopyNoteToSection(droppedNoteId, section.id);
+                  } else {
+                    onMoveNoteToSection(droppedNoteId, section.id);
+                  }
+                  return;
+                }
+
                 if (isPinned) return;
                 e.preventDefault();
-                const sourceId = draggedId || e.dataTransfer.getData('text/plain');
+                const sourceId =
+                  draggedId ||
+                  e.dataTransfer.getData(SECTION_DRAG_MIME) ||
+                  e.dataTransfer.getData('text/plain');
                 const position = dropTarget?.id === section.id ? dropTarget.position : 'before';
                 setDraggedId(null);
                 setDropTarget(null);
@@ -217,6 +258,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               onDragEnd={() => {
                 setDraggedId(null);
                 setDropTarget(null);
+                setNoteDropSectionId(null);
               }}
               onClick={() => {
                 onSelectSection(section.id);

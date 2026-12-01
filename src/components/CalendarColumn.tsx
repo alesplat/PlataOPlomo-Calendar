@@ -20,6 +20,8 @@ import { it } from 'date-fns/locale';
 import { ChevronLeft, ChevronRight, Plus, FileText, Video } from 'lucide-react';
 import type { CalendarEvent, Granularity, Note, Section } from '../types';
 
+export const NOTE_DRAG_MIME = 'application/x-giorno-note-id';
+
 interface CalendarColumnProps {
   activeSection: Section;
   selectedDateIso: string;
@@ -31,6 +33,7 @@ interface CalendarColumnProps {
   allEvents: CalendarEvent[];
   activeNoteId: string | null;
   onSelectNote: (noteId: string) => void;
+  onJumpToSectionNote: (note: Note) => void;
   onOpenOrCreateEventNote: (event: CalendarEvent) => void;
   onCreateFreeNote: () => void;
 }
@@ -48,6 +51,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   allEvents,
   activeNoteId,
   onSelectNote,
+  onJumpToSectionNote,
   onOpenOrCreateEventNote,
   onCreateFreeNote,
 }) => {
@@ -85,24 +89,46 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
     [notesInSection, selectedDateIso]
   );
 
-  // In Giornata, separate notes linked to today's synced events vs free notes
-  const eventNoteMap = useMemo(() => {
+  // In Giornata, map each synced event to at most one primary note so extra notes are never hidden
+  const { eventNoteMap, primaryEventNoteIds } = useMemo(() => {
     const map = new Map<string, Note>();
-    for (const n of notesForSelectedDay) {
-      if (n.linkedEvent?.id) {
-        map.set(n.linkedEvent.id, n);
+    const usedIds = new Set<string>();
+    if (activeSection.isDefault) {
+      const syncedIds = new Set(eventsForDate.map((e) => e.id));
+      for (const n of notesForSelectedDay) {
+        const evId = n.linkedEvent?.id;
+        if (evId && syncedIds.has(evId) && !map.has(evId)) {
+          map.set(evId, n);
+          usedIds.add(n.id);
+        }
       }
     }
-    return map;
-  }, [notesForSelectedDay]);
+    return { eventNoteMap: map, primaryEventNoteIds: usedIds };
+  }, [activeSection.isDefault, eventsForDate, notesForSelectedDay]);
 
   const freeOrSectionNotes = useMemo(() => {
     if (!activeSection.isDefault) return notesForSelectedDay;
-    const syncedIds = new Set(eventsForDate.map((e) => e.id));
-    return notesForSelectedDay.filter(
-      (n) => !n.linkedEvent?.id || !syncedIds.has(n.linkedEvent.id)
-    );
-  }, [activeSection.isDefault, notesForSelectedDay, eventsForDate]);
+    return notesForSelectedDay.filter((n) => !primaryEventNoteIds.has(n.id));
+  }, [activeSection.isDefault, notesForSelectedDay, primaryEventNoteIds]);
+
+  // Notes in the same section on OTHER dates, so switching sections never makes notes appear "gone"
+  const otherDateNotesInSection = useMemo(
+    () =>
+      notesInSection
+        .filter((n) => !n.deleted && n.dateIso !== selectedDateIso)
+        .sort(
+          (a, b) =>
+            b.dateIso.localeCompare(a.dateIso) || b.updatedAt.localeCompare(a.updatedAt)
+        )
+        .slice(0, 15),
+    [notesInSection, selectedDateIso]
+  );
+
+  const handleNoteDragStart = (e: React.DragEvent, noteId: string) => {
+    e.dataTransfer.effectAllowed = 'copyMove';
+    e.dataTransfer.setData(NOTE_DRAG_MIME, noteId);
+    e.dataTransfer.setData('text/plain', noteId);
+  };
 
   return (
     <section className="calendar-col">
@@ -293,6 +319,10 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                   <button
                     key={ev.id}
                     type="button"
+                    draggable={Boolean(linkedNote)}
+                    onDragStart={
+                      linkedNote ? (e) => handleNoteDragStart(e, linkedNote.id) : undefined
+                    }
                     className={`day-card ${isSelected ? 'selected' : ''}`}
                     onClick={() => onOpenOrCreateEventNote(ev)}
                   >
@@ -338,6 +368,9 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                 <button
                   key={note.id}
                   type="button"
+                  draggable
+                  onDragStart={(e) => handleNoteDragStart(e, note.id)}
+                  title="Trascina su una sezione a sinistra per spostare (tieni premuto Alt o Ctrl per copiare)"
                   className={`day-card ${isSelected ? 'selected' : ''}`}
                   onClick={() => onSelectNote(note.id)}
                 >
@@ -350,7 +383,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                   {note.linkedEvent && (
                     <div className="day-card-meta">
                       <span className={`provider-badge ${note.linkedEvent.provider}`}>
-                        {note.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'} ·{' '}
+                        {note.linkedEvent.provider === 'google' ? 'Google' : 'Teams'} ·{' '}
                         {note.linkedEvent.startTime}
                       </span>
                     </div>
@@ -358,6 +391,35 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                 </button>
               );
             })
+          )}
+
+          {/* Notes in the same section on other dates so nothing ever looks "missing" */}
+          {otherDateNotesInSection.length > 0 && (
+            <>
+              <div className="day-group-label" style={{ marginTop: 6 }}>
+                Altre date · {activeSection.name}
+              </div>
+              {otherDateNotesInSection.map((note) => (
+                <button
+                  key={note.id}
+                  type="button"
+                  draggable
+                  onDragStart={(e) => handleNoteDragStart(e, note.id)}
+                  title="Clicca per andare alla data della nota, oppure trascina su un'altra sezione"
+                  className="day-card other-date-card"
+                  onClick={() => onJumpToSectionNote(note)}
+                >
+                  <div className="day-card-top">
+                    <span className="day-card-title">
+                      {note.title.trim() || 'Nota senza titolo'}
+                    </span>
+                    <span className="day-card-time" style={{ textTransform: 'capitalize' }}>
+                      {format(parseISO(note.dateIso), 'd MMM', { locale: it })}
+                    </span>
+                  </div>
+                </button>
+              ))}
+            </>
           )}
         </div>
 
