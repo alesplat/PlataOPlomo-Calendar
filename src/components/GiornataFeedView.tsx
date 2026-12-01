@@ -55,11 +55,21 @@ import type { CalendarEvent, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
+function isHtmlEmpty(html: string | undefined | null): boolean {
+  if (!html) return true;
+  const text = html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .trim();
+  return text.length === 0;
+}
+
 interface FeedNoteBodyProps {
   note: Note;
   autoFocus?: boolean;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onEditorFocus: (editor: Editor, note: Note) => void;
+  onEditorBlur?: (note: Note, html: string) => void;
   onSelectionStateChange: (editor: Editor) => void;
 }
 
@@ -68,6 +78,7 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   autoFocus = false,
   onPatchNote,
   onEditorFocus,
+  onEditorBlur,
   onSelectionStateChange,
 }) => {
   const lockedNoteId = note.id;
@@ -84,6 +95,9 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
     onFocus: ({ editor: ed }) => {
       onEditorFocus(ed, noteRef.current);
       onSelectionStateChange(ed);
+    },
+    onBlur: ({ editor: ed }) => {
+      onEditorBlur?.(noteRef.current, ed.getHTML());
     },
     onSelectionUpdate: ({ editor: ed }) => {
       if (ed.isFocused) {
@@ -333,6 +347,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   // Shared sticky toolbar state bound to whichever TipTap editor is focused
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(activeNoteId);
+  const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_FONT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
@@ -476,11 +491,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     (ed: Editor, note: Note) => {
       setActiveEditor(ed);
       setFocusedNoteId(note.id);
+      if (note.linkedEvent) {
+        setEditingEventNoteId(note.id);
+      } else {
+        setEditingEventNoteId(null);
+      }
       onSelectDate(note.dateIso);
       onSelectNote(note.id);
     },
     [onSelectDate, onSelectNote]
   );
+
+  const handleEventEditorBlur = useCallback((note: Note, html: string) => {
+    if (isHtmlEmpty(html)) {
+      setEditingEventNoteId((cur) => (cur === note.id ? null : cur));
+      setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
+    }
+  }, []);
 
   const applySelectionFontSize = (nextPx: number) => {
     const clamped = Math.min(36, Math.max(10, nextPx));
@@ -515,8 +542,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (autoFocusNoteId === '__next__' && activeNoteId) {
       setAutoFocusNoteId(activeNoteId);
       setFocusedNoteId(activeNoteId);
+      const created = notesInSection.find((n) => n.id === activeNoteId);
+      if (created?.linkedEvent) {
+        setEditingEventNoteId(activeNoteId);
+      }
     }
-  }, [autoFocusNoteId, activeNoteId]);
+  }, [autoFocusNoteId, activeNoteId, notesInSection]);
 
   const activeLineHeightObj =
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
@@ -913,15 +944,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <div className="giornata-events-list">
                     {dayEvents.map((ev) => {
                       const linkedNote = eventNoteMap.get(ev.id);
+                      const hasContent = Boolean(linkedNote && !isHtmlEmpty(linkedNote.contentHtml));
+                      const isEditingEmpty = Boolean(
+                        linkedNote && editingEventNoteId === linkedNote.id
+                      );
+                      const showEventEditor = Boolean(linkedNote && (hasContent || isEditingEmpty));
                       const isFocused = Boolean(
-                        linkedNote && linkedNote.id === currentHighlightedNoteId
+                        showEventEditor &&
+                          linkedNote &&
+                          linkedNote.id === currentHighlightedNoteId
                       );
                       return (
                         <div
                           key={ev.id}
-                          draggable={Boolean(linkedNote)}
+                          draggable={Boolean(linkedNote && hasContent)}
                           onDragStart={
-                            linkedNote
+                            linkedNote && hasContent
                               ? (e) => {
                                   e.dataTransfer.effectAllowed = 'copyMove';
                                   e.dataTransfer.setData(NOTE_DRAG_MIME, linkedNote.id);
@@ -932,7 +970,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
                           onClick={() => {
                             onSelectDate(dayIso);
-                            if (linkedNote) {
+                            if (linkedNote && showEventEditor) {
                               setFocusedNoteId(linkedNote.id);
                               onSelectNote(linkedNote.id);
                             }
@@ -960,7 +998,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               <span className="giornata-event-title">{ev.title}</span>
                             </div>
 
-                            {linkedNote && (
+                            {linkedNote && showEventEditor && (
                               <NoteQuickActions
                                 note={linkedNote}
                                 section={section}
@@ -972,22 +1010,34 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             )}
                           </div>
 
-                          {linkedNote ? (
+                          {showEventEditor && linkedNote ? (
                             <FeedNoteBody
                               key={linkedNote.id}
                               note={linkedNote}
                               autoFocus={autoFocusNoteId === linkedNote.id}
                               onPatchNote={onPatchNote}
                               onEditorFocus={handleEditorFocus}
+                              onEditorBlur={handleEventEditorBlur}
                               onSelectionStateChange={syncSelectionState}
                             />
                           ) : (
                             <button
                               type="button"
                               className="giornata-event-prompt"
-                              onClick={() => handleCreateAndFocus(dayIso, ev)}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                if (linkedNote) {
+                                  onSelectDate(dayIso);
+                                  onSelectNote(linkedNote.id);
+                                  setFocusedNoteId(linkedNote.id);
+                                  setEditingEventNoteId(linkedNote.id);
+                                  setAutoFocusNoteId(linkedNote.id);
+                                } else {
+                                  handleCreateAndFocus(dayIso, ev);
+                                }
+                              }}
                             >
-                              <Plus size={12} /> Aggiungi commenti o appunti per questo appuntamento...
+                              <Plus size={12} /> Aggiungi commenti
                             </button>
                           )}
                         </div>
