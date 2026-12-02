@@ -1893,12 +1893,6 @@ body.is-resizing-pane * {
   border-bottom-color: transparent;
 }
 
-.giornata-day-block.is-active-day {
-  background: var(--accent-subtle);
-  border-color: var(--accent);
-  box-shadow: 0 2px 12px rgba(0, 0, 0, 0.04);
-}
-
 .giornata-day-header {
   display: flex;
   align-items: center;

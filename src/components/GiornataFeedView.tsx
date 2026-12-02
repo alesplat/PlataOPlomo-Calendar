@@ -1082,7 +1082,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
           {visibleDays.map((dayIso) => {
             const isToday = dayIso === todayIso;
-            const isActiveDay = dayIso === activeContextDateIso;
+            const isEditingDay = Boolean(focusedNoteObj && focusedNoteObj.dateIso === dayIso);
             const dayEvents = eventsByDate.get(dayIso) || [];
             const dayNotes = notesByDate.get(dayIso) || [];
 
@@ -1108,7 +1108,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   else dayRefs.current.delete(dayIso);
                 }}
                 className={`giornata-day-block ${isToday ? 'is-today' : ''} ${
-                  isActiveDay ? 'is-active-day' : ''
+                  isEditingDay ? 'is-active-day' : ''
                 }`}
               >
                 {/* Clickable Date Header -> opens quick calendar popover */}
@@ -1120,7 +1120,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     title="Clicca per aprire il calendario e passare velocemente a un'altra data"
                   >
                     {isToday && <span className="giornata-today-chip">Oggi</span>}
-                    {isActiveDay && !isToday && (
+                    {isEditingDay && !isToday && (
                       <span className="giornata-active-day-chip">
                         <span className="giornata-cursor-pulse" /> In modifica
                       </span>
