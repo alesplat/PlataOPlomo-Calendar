@@ -9,7 +9,19 @@ import {
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
-import { format, isValid, parseISO } from 'date-fns';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  isValid,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
   CalendarDays,
@@ -107,16 +119,27 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       ? node.attrs.endTime
       : null;
 
-  const isToday = dateIso === todayIsoString();
+  const todayIso = todayIsoString();
+  const isToday = dateIso === todayIso;
   const dateHeading = formatDateHeadingIt(dateIso);
-  const dateInputRef = useRef<HTMLInputElement | null>(null);
+  const datePopoverRef = useRef<HTMLDivElement | null>(null);
   const actionsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | 'sync' | null>(null);
+  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | 'sync' | 'date' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
+  const [datePickerMonthDate, setDatePickerMonthDate] = useState<Date>(() => {
+    const parsed = parseISO(dateIso);
+    return isValid(parsed) ? parsed : new Date();
+  });
+
+  const datePickerMonthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(datePickerMonthDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(datePickerMonthDate), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [datePickerMonthDate]);
 
   const currentSection = sections.find((s) => s.id === activeSectionId);
   const isGiornataSection = Boolean(
@@ -160,7 +183,10 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       return;
     }
     const handleOutside = (e: MouseEvent) => {
-      if (actionsWrapRef.current && !actionsWrapRef.current.contains(e.target as globalThis.Node)) {
+      const target = e.target as globalThis.Node;
+      const inActions = Boolean(actionsWrapRef.current?.contains(target));
+      const inDatePop = Boolean(datePopoverRef.current?.contains(target));
+      if (!inActions && !inDatePop) {
         setMenu(null);
       }
     };
@@ -187,21 +213,16 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     }
   };
 
-  const openDatePicker = (e: React.MouseEvent) => {
+  const toggleDatePicker = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    const input = dateInputRef.current;
-    if (!input) return;
-    if (typeof input.showPicker === 'function') {
-      try {
-        input.showPicker();
-        return;
-      } catch {
-        // fallback below
-      }
+    if (menu === 'date') {
+      setMenu(null);
+    } else {
+      const parsed = parseISO(dateIso);
+      setDatePickerMonthDate(isValid(parsed) ? parsed : new Date());
+      setMenu('date');
     }
-    input.focus();
-    input.click();
   };
 
   const handleRequestDelete = (e: React.MouseEvent) => {
@@ -462,28 +483,98 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               </span>
             )}
 
-            <button
-              type="button"
-              className="note-date-block-trigger"
-              onClick={openDatePicker}
-              title="Clicca per cambiare la data di questo blocco"
-            >
-              {isToday && <span className="note-date-today-chip">Oggi</span>}
-              <CalendarDays size={13} className="note-date-block-icon" />
-              <span className="note-date-block-heading">{dateHeading}</span>
-            </button>
-            <input
-              ref={dateInputRef}
-              type="date"
-              className="note-date-hidden-input"
-              value={dateIso}
-              aria-label="Modifica data del blocco"
-              onChange={(e) => {
-                if (e.target.value) {
-                  updateAttributes({ dateIso: e.target.value });
-                }
-              }}
-            />
+            <div className="m3-dropdown-anchor" ref={datePopoverRef}>
+              <button
+                type="button"
+                className={`note-date-block-trigger ${menu === 'date' ? 'open' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={toggleDatePicker}
+                title="Clicca per cambiare la data di questo blocco"
+                aria-haspopup="dialog"
+                aria-expanded={menu === 'date'}
+              >
+                {isToday && <span className="note-date-today-chip">Oggi</span>}
+                <CalendarDays size={13} className="note-date-block-icon" />
+                <span className="note-date-block-heading">{dateHeading}</span>
+              </button>
+
+              {menu === 'date' && (
+                <div
+                  className="m3-dropdown-menu date-block-cal-popover"
+                  role="dialog"
+                  aria-label="Modifica data del blocco"
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="mini-cal-header">
+                    <div className="cal-nav-group">
+                      <button
+                        type="button"
+                        className="icon-btn-sm"
+                        title="Mese precedente"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setDatePickerMonthDate((d) => subMonths(d, 1))}
+                      >
+                        <ChevronLeft size={15} />
+                      </button>
+                      <span className="cal-month-title">
+                        {format(datePickerMonthDate, 'MMMM yyyy', { locale: it })}
+                      </span>
+                      <button
+                        type="button"
+                        className="icon-btn-sm"
+                        title="Mese successivo"
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => setDatePickerMonthDate((d) => addMonths(d, 1))}
+                      >
+                        <ChevronRight size={15} />
+                      </button>
+                    </div>
+                    <button
+                      type="button"
+                      className="oggi-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        updateAttributes({ dateIso: todayIso });
+                        setMenu(null);
+                      }}
+                    >
+                      Oggi
+                    </button>
+                  </div>
+
+                  <div className="cal-weekdays">
+                    {['L', 'M', 'M', 'G', 'V', 'S', 'D'].map((d, idx) => (
+                      <span key={idx}>{d}</span>
+                    ))}
+                  </div>
+
+                  <div className="cal-grid">
+                    {datePickerMonthDays.map((day) => {
+                      const iso = format(day, 'yyyy-MM-dd');
+                      const isSelected = iso === dateIso;
+                      const isTodayDay = iso === todayIso;
+                      const inMonth = isSameMonth(day, datePickerMonthDate);
+                      return (
+                        <button
+                          key={iso}
+                          type="button"
+                          className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                            isTodayDay ? 'is-today' : ''
+                          } ${isSelected ? 'selected' : ''}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            updateAttributes({ dateIso: iso });
+                            setMenu(null);
+                          }}
+                        >
+                          <span>{format(day, 'd')}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
 
             {startTime && (
               <EditableTimeChip

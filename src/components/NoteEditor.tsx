@@ -276,7 +276,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <button
                 type="button"
                 className={`pill-btn ${headerMenu === 'move' ? 'tonal' : ''}`}
-                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
                 title="Sposta questa nota in un'altra sezione"
                 onClick={() => setHeaderMenu((m) => (m === 'move' ? null : 'move'))}
               >
@@ -339,7 +339,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <button
                 type="button"
                 className={`pill-btn ${headerMenu === 'copy' ? 'tonal' : ''}`}
-                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
                 title="Copia questa nota in un'altra sezione"
                 onClick={() => setHeaderMenu((m) => (m === 'copy' ? null : 'copy'))}
               >
@@ -398,7 +398,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <button
                 type="button"
                 className={`pill-btn ${headerMenu === 'export' ? 'tonal' : ''}`}
-                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
                 title="Esporta questa nota (.txt, .md, Word)"
                 onClick={() => setHeaderMenu((m) => (m === 'export' ? null : 'export'))}
               >
@@ -912,7 +912,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               </button>
             </div>
             {availableEvents.length === 0 ? (
-              <div style={{ fontSize: 11, color: 'var(--text-muted)', padding: '6px 8px' }}>
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 8px' }}>
                 Nessun appuntamento sincronizzato per questa data. Collega Google Calendar o
                 Microsoft Teams dalle Impostazioni.
               </div>
@@ -932,8 +932,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                   }}
                 >
                   <div>
-                    <div style={{ fontSize: 11.5, fontWeight: 600 }}>{ev.title}</div>
-                    <div style={{ fontSize: 10, color: 'var(--text-muted)' }}>
+                    <div style={{ fontSize: 12.5, fontWeight: 600 }}>{ev.title}</div>
+                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
                       {ev.startTime} – {ev.endTime}
                     </div>
                   </div>
@@ -998,7 +998,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             <div
               style={{
                 fontFamily: 'var(--font-display)',
-                fontSize: 15,
+                fontSize: 16,
                 fontWeight: 700,
                 color: 'var(--text-primary)',
                 marginBottom: 4,
@@ -1006,7 +1006,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
             >
               Nessuna nota selezionata
             </div>
-            <div style={{ fontSize: 12 }}>
+            <div style={{ fontSize: 13 }}>
               Seleziona un appuntamento o crea una nuova nota per{' '}
               <strong style={{ textTransform: 'capitalize' }}>{formattedDate}</strong> in{' '}
               <strong>{section.name}</strong>.

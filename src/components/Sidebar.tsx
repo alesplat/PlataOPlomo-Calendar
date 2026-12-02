@@ -428,19 +428,19 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 <button
                   type="button"
                   className="cmd-item"
-                  style={{ padding: '7px 9px', fontSize: 11, fontWeight: 600 }}
+                  style={{ padding: '7px 9px', fontSize: 12, fontWeight: 600 }}
                   onClick={() => {
                     exportSectionMarkdown(activeSection, activeSectionNotes);
                     setShowExportMenu(false);
                   }}
                 >
                   <span>Markdown (.md)</span>
-                  <span style={{ fontSize: 9, color: 'var(--accent)' }}>Consigliato</span>
+                  <span style={{ fontSize: 10, color: 'var(--accent)' }}>Consigliato</span>
                 </button>
                 <button
                   type="button"
                   className="cmd-item"
-                  style={{ padding: '7px 9px', fontSize: 11, fontWeight: 600 }}
+                  style={{ padding: '7px 9px', fontSize: 12, fontWeight: 600 }}
                   onClick={() => {
                     exportSectionTxt(activeSection, activeSectionNotes);
                     setShowExportMenu(false);
@@ -479,7 +479,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className={`status-dot ${auth.google.connected ? 'online' : ''}`} />
             Google Calendar
           </span>
-          <span style={{ fontSize: 9.5, opacity: 0.75 }}>
+          <span style={{ fontSize: 10.5, opacity: 0.75 }}>
             {auth.google.connected ? 'Attivo' : 'Collega'}
           </span>
         </button>
@@ -488,7 +488,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
             <span className={`status-dot ${auth.microsoft.connected ? 'online' : ''}`} />
             Microsoft Teams
           </span>
-          <span style={{ fontSize: 9.5, opacity: 0.75 }}>
+          <span style={{ fontSize: 10.5, opacity: 0.75 }}>
             {auth.microsoft.connected ? 'Attivo' : 'Collega'}
           </span>
         </button>

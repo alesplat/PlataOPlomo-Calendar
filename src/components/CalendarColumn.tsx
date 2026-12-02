@@ -159,7 +159,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
             <div
               style={{
                 padding: '18px 12px',
-                fontSize: 11,
+                fontSize: 12,
                 color: 'var(--text-muted)',
                 textAlign: 'center',
               }}

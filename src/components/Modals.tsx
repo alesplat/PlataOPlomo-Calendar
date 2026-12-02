@@ -54,7 +54,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <input
             autoFocus
             className="text-input"
-            style={{ flex: 1, border: 'none', background: 'transparent', padding: 0, fontSize: 13 }}
+            style={{ flex: 1, border: 'none', background: 'transparent', padding: 0, fontSize: 14 }}
             placeholder="Cerca per titolo, testo, sezione o data (es. 2026-12)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
@@ -87,7 +87,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     <div
                       style={{
                         fontWeight: 600,
-                        fontSize: 12,
+                        fontSize: 13,
                         whiteSpace: 'nowrap',
                         overflow: 'hidden',
                         textOverflow: 'ellipsis',
@@ -97,7 +97,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     </div>
                     <div
                       style={{
-                        fontSize: 10.5,
+                        fontSize: 11.5,
                         color: 'var(--text-muted)',
                         display: 'flex',
                         alignItems: 'center',
@@ -154,7 +154,7 @@ export const NewSectionModal: React.FC<NewSectionModalProps> = ({ onClose, onCre
           </button>
         </div>
 
-        <p style={{ margin: 0, fontSize: 11.5, color: 'var(--text-secondary)' }}>
+        <p style={{ margin: 0, fontSize: 12.5, color: 'var(--text-secondary)' }}>
           Ogni sezione personalizzata avrà il proprio calendario interno (Mese / Sett. / Giorno) per
           organizzare gli appunti per data.
         </p>
@@ -260,10 +260,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Google Account (Drive + Calendar) */}
         <div className="account-row">
           <div>
-            <div style={{ fontWeight: 700, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 7 }}>
+            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
               <Calendar size={14} /> Google (Drive + Calendar)
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
               {auth.google.connected
                 ? `${auth.google.name || 'Connesso'} (${auth.google.email || 'Account Google'})`
                 : 'Sincronizza le note su Google Drive e importa Google Calendar'}
@@ -307,7 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         </div>
 
         {auth.google.connected && lastSyncedLabel && (
-          <div style={{ fontSize: 10.5, color: 'var(--text-muted)', marginTop: -8, paddingLeft: 4 }}>
+          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: -8, paddingLeft: 4 }}>
             Ultimo backup su Google Drive: {lastSyncedLabel}
           </div>
         )}
@@ -315,10 +315,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         {/* Microsoft Teams Account */}
         <div className="account-row">
           <div>
-            <div style={{ fontWeight: 700, fontSize: 12.5, display: 'flex', alignItems: 'center', gap: 7 }}>
+            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
               <Video size={14} /> Microsoft Teams (Graph API OAuth)
             </div>
-            <div style={{ fontSize: 11, color: 'var(--text-secondary)', marginTop: 2 }}>
+            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
               {auth.microsoft.connected
                 ? `${auth.microsoft.name || 'Connesso'} (${auth.microsoft.email || 'Account Microsoft'})`
                 : 'Importa direttamente le riunioni Teams dal tuo calendario Microsoft 365'}
@@ -354,7 +354,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         <details style={{ marginTop: 2 }}>
           <summary
             style={{
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: 600,
               color: 'var(--text-muted)',
               cursor: 'pointer',
@@ -383,7 +383,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               />
             </div>
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 10, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+              <span style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
                 Redirect URI:{' '}
                 <code>
                   {typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
@@ -429,7 +429,7 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             <X size={16} />
           </button>
         </div>
-        <p style={{ margin: 0, fontSize: 12, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
+        <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
           {message}
         </p>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>

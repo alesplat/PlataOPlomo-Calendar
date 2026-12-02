@@ -25,7 +25,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             <div className="brand-mark brand-mark-img" style={{ width: 34, height: 34 }}>
               <img src="./icon-192.png" alt="Giorno" />
             </div>
-            <span className="brand-name" style={{ fontSize: 18 }}>
+            <span className="brand-name" style={{ fontSize: 19 }}>
               Giorno
             </span>
           </div>
@@ -69,7 +69,7 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({
             alignItems: 'center',
             justifyContent: 'center',
             gap: 6,
-            fontSize: 11,
+            fontSize: 12,
             color: 'var(--text-secondary)',
             padding: '4px 0',
           }}

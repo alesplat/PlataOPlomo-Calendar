@@ -1882,7 +1882,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <button
                     type="button"
                     className="pill-btn tonal"
-                    style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                    style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
                     onClick={closeFullscreen}
                     title="Esci da tutto schermo (Esc)"
                   >
@@ -1909,7 +1909,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     <input
                       type="text"
                       className="editor-title-input"
-                      style={{ flex: 1, minWidth: 180, fontSize: 20 }}
+                      style={{ flex: 1, minWidth: 180, fontSize: 21 }}
                       value={fsEventTitle}
                       placeholder={originalFsEvent.title}
                       title="Modifica il titolo solo in Giorno (non modifica Google Calendar / Teams)"
@@ -1941,7 +1941,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <Minus size={12} />
                   </button>
-                  <span style={{ fontSize: 11, fontWeight: 700, padding: '0 6px' }}>
+                  <span style={{ fontSize: 12, fontWeight: 700, padding: '0 6px' }}>
                     {selectionFontSize}
                   </span>
                   <button
