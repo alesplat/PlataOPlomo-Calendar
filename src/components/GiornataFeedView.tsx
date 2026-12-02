@@ -1217,7 +1217,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }
                               : undefined
                           }
-                          className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
+                          className={`giornata-event-card provider-${ev.provider} ${isFocused ? 'focused' : ''}`}
                           onBlur={(e) => {
                             if (!linkedNote) return;
                             if (fullscreenNoteId === linkedNote.id) return;

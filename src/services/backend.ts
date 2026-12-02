@@ -57,7 +57,7 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
     {
       id: 'giornata',
       name: 'Giornata',
-      color: 'slate',
+      color: 'indigo',
       isDefault: true,
       sortOrder: 0,
       createdAt: now,
@@ -147,7 +147,8 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
       s.isDefault || s.id === 'giornata'
         ? {
             ...s,
-            color: s.color === 'sage' || s.color === 'sky' ? 'slate' : s.color,
+            color:
+              s.color === 'sage' || s.color === 'slate' || s.color === 'sky' ? 'indigo' : s.color,
             isDefault: true,
             deleted: false,
             deletedAt: null,
@@ -160,7 +161,7 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
     {
       id: 'giornata',
       name: 'Giornata',
-      color: 'slate',
+      color: 'indigo',
       isDefault: true,
       sortOrder: 0,
       createdAt: now,

@@ -175,18 +175,18 @@ export const SECTION_PALETTES: Record<SectionColorKey, SectionPalette> = {
   indigo: {
     key: 'indigo',
     label: 'Indaco',
-    dot: '#5865B5',
+    dot: '#4F46E5',
     light: {
-      primary: '#404D99',
-      container: '#DCE0F8',
-      onContainer: '#171E47',
-      subtle: '#EEF0FC',
+      primary: '#4F46E5',
+      container: '#E0E7FF',
+      onContainer: '#312E81',
+      subtle: '#EEF2FF',
     },
     dark: {
-      primary: '#A6B0EC',
-      container: '#293059',
-      onContainer: '#E2E6FC',
-      subtle: '#20243C',
+      primary: '#818CF8',
+      container: '#312E81',
+      onContainer: '#E0E7FF',
+      subtle: '#1E1B4B',
     },
   },
   emerald: {
