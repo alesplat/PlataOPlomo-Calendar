@@ -1,0 +1,36 @@
+import { useEffect, useState } from 'react';
+import type { Note, Section } from '../types';
+
+export interface DateBlockAppSnapshot {
+  sections: Section[];
+  notes: Note[];
+  activeSectionId: string;
+  activeNoteId: string | null;
+}
+
+let currentSnapshot: DateBlockAppSnapshot = {
+  sections: [],
+  notes: [],
+  activeSectionId: 'giornata',
+  activeNoteId: null,
+};
+
+const listeners = new Set<() => void>();
+
+export function publishDateBlockContext(next: DateBlockAppSnapshot): void {
+  currentSnapshot = next;
+  listeners.forEach((fn) => fn());
+}
+
+export function useDateBlockContext(): DateBlockAppSnapshot {
+  const [snap, setSnap] = useState<DateBlockAppSnapshot>(currentSnapshot);
+  useEffect(() => {
+    const onChange = () => setSnap(currentSnapshot);
+    listeners.add(onChange);
+    setSnap(currentSnapshot);
+    return () => {
+      listeners.delete(onChange);
+    };
+  }, []);
+  return snap;
+}

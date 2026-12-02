@@ -3105,6 +3105,72 @@ body.is-resizing-pane * {
   color: var(--text-primary);
 }
 
+/* Comfortable editable paragraph space between or after date blocks */
+.note-date-block + p {
+  min-height: 22px;
+  margin: 4px 0;
+}
+
+.note-date-block-inner {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  height: 100%;
+}
+
+/* Fullscreen mode for an inline DateSectionBlock */
+.note-date-fs-backdrop {
+  position: fixed;
+  inset: 0;
+  background: rgba(15, 18, 22, 0.45);
+  backdrop-filter: blur(4px);
+  z-index: 190;
+}
+
+.note-date-block.is-fullscreen {
+  position: static;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: transparent;
+  box-shadow: none;
+}
+
+.note-date-block.is-fullscreen > .note-date-block-inner {
+  position: fixed;
+  top: 24px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: min(920px, calc(100vw - 32px));
+  height: calc(100dvh - 48px);
+  z-index: 200;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  border-radius: 22px;
+  box-shadow: var(--shadow-modal);
+  padding: 18px 24px 24px;
+  overflow: hidden;
+}
+
+.note-date-block.is-fullscreen .note-date-block-content {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding-top: 4px;
+}
+
+@media (max-width: 768px) {
+  .note-date-block.is-fullscreen > .note-date-block-inner {
+    top: 0;
+    left: 0;
+    transform: none;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    padding: calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
+  }
+}
+
 /* Tablet & Smartphone (<= 1024px): Sidebar becomes slide-over drawer */
 @media (max-width: 1024px) {
   .mobile-menu-btn,
