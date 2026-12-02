@@ -17,16 +17,16 @@
   --text-muted: #7A838C;
 
   /* Dynamic active section accent (overridden inline by active section) */
-  --accent: #2868C7;
-  --accent-container: #DBEAFE;
-  --accent-on-container: #15346B;
-  --accent-subtle: #EFF6FF;
+  --accent: #4B5A66;
+  --accent-container: #DCE3E8;
+  --accent-on-container: #1C252C;
+  --accent-subtle: #EEF2F5;
 
   /* Provider badges */
-  --gcal-bg: #FFEAD9;
-  --gcal-fg: #9A4816;
-  --teams-bg: #EAE4FF;
-  --teams-fg: #463599;
+  --gcal-bg: #FCE9DB;
+  --gcal-fg: #6E3A18;
+  --teams-bg: #E5E1F8;
+  --teams-fg: #342B66;
 
   --danger: #B84A42;
   --danger-bg: #F9E3E1;
@@ -1896,8 +1896,8 @@ body.is-resizing-pane * {
 }
 
 .giornata-day-block.is-today {
-  background: color-mix(in srgb, var(--accent-subtle) 65%, var(--surface-sheet));
-  border-color: color-mix(in srgb, var(--accent-container) 85%, var(--outline));
+  background: color-mix(in srgb, var(--accent-subtle) 55%, var(--surface-sheet));
+  border-color: var(--outline);
 }
 
 .giornata-day-header {

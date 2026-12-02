@@ -401,7 +401,7 @@ export const App: React.FC = () => {
       sections[0] || {
         id: 'giornata',
         name: 'Giornata',
-        color: 'sky' as SectionColorKey,
+        color: 'slate' as SectionColorKey,
         isDefault: true,
         sortOrder: 0,
         createdAt: '',
@@ -412,7 +412,7 @@ export const App: React.FC = () => {
 
   // Dynamic M3 Expressive section tonal CSS variables
   const accentVars = useMemo(() => {
-    const pal = SECTION_PALETTES[activeSection.color] || SECTION_PALETTES.sky;
+    const pal = SECTION_PALETTES[activeSection.color] || SECTION_PALETTES.slate;
     const mode = theme === 'dark' ? pal.dark : pal.light;
     return {
       '--accent': mode.primary,
