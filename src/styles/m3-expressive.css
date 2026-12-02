@@ -597,6 +597,16 @@ body.is-resizing-pane * {
   opacity: 0.8;
 }
 
+.section-item.trash-item.active {
+  background: color-mix(in srgb, var(--danger, #c0392b) 14%, var(--surface));
+  color: color-mix(in srgb, var(--danger, #c0392b) 85%, var(--text-primary));
+}
+
+.section-item.trash-item.active .section-count {
+  color: inherit;
+  opacity: 0.8;
+}
+
 .section-delete-btn {
   opacity: 0;
   width: 20px;

@@ -1,10 +1,8 @@
 import React from 'react';
-import { Search, Cloud, RefreshCw, Sun, Moon, Settings, Menu, X } from 'lucide-react';
-import type { AuthStatus, ThemeMode } from '../types';
+import { Search, Cloud, RefreshCw, Settings, Menu, X } from 'lucide-react';
+import type { AuthStatus } from '../types';
 
 interface TopBarProps {
-  theme: ThemeMode;
-  onToggleTheme: (next: ThemeMode) => void;
   auth: AuthStatus;
   syncState: 'idle' | 'syncing' | 'synced' | 'error';
   lastSyncedLabel: string | null;
@@ -16,8 +14,6 @@ interface TopBarProps {
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
-  theme,
-  onToggleTheme,
   auth,
   syncState,
   lastSyncedLabel,
@@ -112,25 +108,6 @@ export const TopBar: React.FC<TopBarProps> = ({
             <span className="sync-label">Accedi Google Drive</span>
           </button>
         )}
-
-        <div className="theme-toggle" role="group" aria-label="Tema chiaro o scuro">
-          <button
-            type="button"
-            className={`theme-opt ${theme === 'light' ? 'active' : ''}`}
-            onClick={() => onToggleTheme('light')}
-            title="Tema chiaro"
-          >
-            <Sun size={14} />
-          </button>
-          <button
-            type="button"
-            className={`theme-opt ${theme === 'dark' ? 'active' : ''}`}
-            onClick={() => onToggleTheme('dark')}
-            title="Tema scuro"
-          >
-            <Moon size={14} />
-          </button>
-        </div>
 
         <button
           className="settings-icon-btn"

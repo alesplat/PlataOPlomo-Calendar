@@ -2055,8 +2055,6 @@ export const App: React.FC = () => {
   return (
     <div className="app-shell" style={accentVars}>
       <TopBar
-        theme={theme}
-        onToggleTheme={handleToggleTheme}
         auth={auth}
         syncState={syncState}
         lastSyncedLabel={lastSyncedLabel}

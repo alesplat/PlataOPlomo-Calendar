@@ -75,10 +75,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
 
   const sortMenuRef = useRef<HTMLDivElement | null>(null);
   const colorMenuRef = useRef<HTMLDivElement | null>(null);
+  const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showSortMenu && !colorMenuSectionId) return;
-    const handleClickOutside = (e: MouseEvent) => {
+    if (!showSortMenu && !colorMenuSectionId && !showExportMenu) return;
+    const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
       if (showSortMenu && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
         setShowSortMenu(false);
@@ -86,20 +87,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (colorMenuSectionId && colorMenuRef.current && !colorMenuRef.current.contains(target)) {
         setColorMenuSectionId(null);
       }
+      if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
+        setShowExportMenu(false);
+      }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setShowSortMenu(false);
         setColorMenuSectionId(null);
+        setShowExportMenu(false);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
+    document.addEventListener('touchstart', handleClickOutside);
     document.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [showSortMenu, colorMenuSectionId]);
+  }, [showSortMenu, colorMenuSectionId, showExportMenu]);
 
   const countFor = (sectionId: string) =>
     notes.filter((n) => n.sectionId === sectionId && !n.deleted).length;
@@ -395,7 +402,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
         </button>
 
         {!isTrashView && activeSection && (
-          <div style={{ position: 'relative', marginTop: 4 }}>
+          <div ref={exportMenuRef} style={{ position: 'relative', marginTop: 4 }}>
             <button
               type="button"
               className="new-section-btn"
@@ -457,7 +464,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
       <div className="sidebar-footer">
         {/* Cestino at bottom of sidebar */}
         <div
-          className={`section-item ${isTrashView ? 'active' : ''}`}
+          className={`section-item trash-item ${isTrashView ? 'active' : ''}`}
           onClick={() => {
             onSelectTrash();
             setShowExportMenu(false);
