@@ -40,7 +40,7 @@ export interface DeleteDateBlockEventDetail {
 }
 
 export interface DateBlockActionEventDetail {
-  action: 'move-to-section' | 'copy-to-section' | 'copy-into-note';
+  action: 'move-to-section' | 'move-into-note' | 'copy-to-section' | 'copy-into-note';
   targetSectionId?: string;
   targetNoteId?: string;
   dateIso: string;
@@ -91,6 +91,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -104,6 +105,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
 
   useEffect(() => {
     if (!menu) {
+      setMoveSectionId(null);
       setCopySectionId(null);
       return;
     }
@@ -188,8 +190,9 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     targets: { targetSectionId?: string; targetNoteId?: string }
   ) => {
     setMenu(null);
+    setMoveSectionId(null);
     setCopySectionId(null);
-    if (action === 'move-to-section') setIsFullscreen(false);
+    if (action === 'move-to-section' || action === 'move-into-note') setIsFullscreen(false);
     const detail: DateBlockActionEventDetail = {
       action,
       ...targets,
@@ -245,6 +248,14 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     );
   };
 
+  const selectedMoveSection = moveSectionId
+    ? sections.find((s) => s.id === moveSectionId) || null
+    : null;
+  const notesInSelectedMoveSection = selectedMoveSection
+    ? allNotes.filter(
+        (n) => !n.deleted && n.sectionId === selectedMoveSection.id && n.id !== activeNoteId
+      )
+    : [];
   const selectedCopySection = copySectionId
     ? sections.find((s) => s.id === copySectionId) || null
     : null;
@@ -355,15 +366,16 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
             </button>
 
-            {/* Move to another section */}
+            {/* Move to another section or into another note */}
             <div className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
-                title="Sposta in un'altra sezione"
+                title="Sposta in un'altra sezione o dentro una nota"
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
                   e.stopPropagation();
+                  setMoveSectionId(null);
                   setMenu((m) => (m === 'move' ? null : 'move'));
                 }}
               >
@@ -371,36 +383,112 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               </button>
               {menu === 'move' && (
                 <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-                  <div className="m3-dropdown-header">Sposta blocco in...</div>
-                  <div className="m3-dropdown-scroll">
-                    {sections.map((sec) => {
-                      const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
-                      const isPinned = sec.isDefault || sec.id === 'giornata';
-                      return (
-                        <button
-                          key={sec.id}
-                          type="button"
-                          role="menuitem"
-                          className="m3-dropdown-item"
-                          onClick={() =>
-                            dispatchAction('move-to-section', { targetSectionId: sec.id })
-                          }
-                        >
-                          <span className="m3-dropdown-item-main">
-                            {isPinned ? (
-                              <CalendarDays size={12} style={{ flexShrink: 0 }} />
-                            ) : (
-                              <span
-                                className="section-dot"
-                                style={{ background: secPal.dot, width: 8, height: 8 }}
-                              />
-                            )}
-                            <span>{sec.name}</span>
+                  {selectedMoveSection ? (
+                    <>
+                      <button
+                        type="button"
+                        className="m3-dropdown-item copy-back-item"
+                        onClick={() => setMoveSectionId(null)}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <ChevronLeft size={12} />
+                          <span>{selectedMoveSection.name}</span>
+                        </span>
+                      </button>
+                      <div className="sync-copies-divider" />
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() =>
+                          dispatchAction('move-to-section', {
+                            targetSectionId: selectedMoveSection.id,
+                          })
+                        }
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 600 }}>
+                            Sposta come nota in «{selectedMoveSection.name}»
                           </span>
-                        </button>
-                      );
-                    })}
-                  </div>
+                        </span>
+                      </button>
+                      {notesInSelectedMoveSection.length > 0 && (
+                        <>
+                          <div className="sync-copies-divider" />
+                          <div className="m3-dropdown-header">Sposta come box data in:</div>
+                          <div className="m3-dropdown-scroll">
+                            {notesInSelectedMoveSection.map((target) => (
+                              <button
+                                key={target.id}
+                                type="button"
+                                role="menuitem"
+                                className="m3-dropdown-item"
+                                onClick={() =>
+                                  dispatchAction('move-into-note', { targetNoteId: target.id })
+                                }
+                              >
+                                <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                                  <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                                  <span
+                                    style={{
+                                      whiteSpace: 'nowrap',
+                                      overflow: 'hidden',
+                                      textOverflow: 'ellipsis',
+                                    }}
+                                  >
+                                    {target.title.trim() || 'Nota senza titolo'}
+                                  </span>
+                                </span>
+                              </button>
+                            ))}
+                          </div>
+                        </>
+                      )}
+                    </>
+                  ) : (
+                    <>
+                      <div className="m3-dropdown-header">Sposta blocco in...</div>
+                      <div className="m3-dropdown-scroll">
+                        {sections.map((sec) => {
+                          const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
+                          const isPinned = sec.isDefault || sec.id === 'giornata';
+                          const secNotesCount = allNotes.filter(
+                            (n) => !n.deleted && n.sectionId === sec.id && n.id !== activeNoteId
+                          ).length;
+                          const canDrillIn = !isPinned && secNotesCount > 0;
+                          return (
+                            <button
+                              key={sec.id}
+                              type="button"
+                              role="menuitem"
+                              className="m3-dropdown-item"
+                              onClick={() => {
+                                if (canDrillIn) {
+                                  setMoveSectionId(sec.id);
+                                } else {
+                                  dispatchAction('move-to-section', { targetSectionId: sec.id });
+                                }
+                              }}
+                            >
+                              <span className="m3-dropdown-item-main">
+                                {isPinned ? (
+                                  <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                                ) : (
+                                  <span
+                                    className="section-dot"
+                                    style={{ background: secPal.dot, width: 8, height: 8 }}
+                                  />
+                                )}
+                                <span>{sec.name}</span>
+                              </span>
+                              {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
             </div>

@@ -155,6 +155,7 @@ interface NoteQuickActionsProps {
   allNotes: Note[];
   onOpenFullscreen?: (note: Note) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onMoveNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -167,16 +168,19 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   allNotes,
   onOpenFullscreen,
   onMoveNoteToSection,
+  onMoveNoteIntoNote,
   onCopyNoteToSection,
   onCopyNoteIntoNote,
   onRequestDeleteNote,
 }) => {
   const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menu) {
+      setMoveSectionId(null);
       setCopySectionId(null);
       return;
     }
@@ -198,6 +202,14 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
 
   const otherSections = sections.filter((s) => s.id !== section.id);
   const copyTargets = [...otherSections, section];
+  const selectedMoveSection = moveSectionId
+    ? sections.find((s) => s.id === moveSectionId) || null
+    : null;
+  const notesInSelectedMoveSection = selectedMoveSection
+    ? allNotes.filter(
+        (n) => !n.deleted && n.sectionId === selectedMoveSection.id && n.id !== note.id
+      )
+    : [];
   const selectedCopySection = copySectionId
     ? sections.find((s) => s.id === copySectionId) || null
     : null;
@@ -227,42 +239,128 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         <button
           type="button"
           className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
-          title="Sposta in un'altra sezione"
-          onClick={() => setMenu((m) => (m === 'move' ? null : 'move'))}
+          title="Sposta in un'altra sezione o dentro una nota esistente"
+          onClick={() => {
+            setMoveSectionId(null);
+            setMenu((m) => (m === 'move' ? null : 'move'));
+          }}
         >
           <FolderInput size={12} />
         </button>
         {menu === 'move' && (
           <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-            <div className="m3-dropdown-header">Sposta nota in...</div>
-            {otherSections.length === 0 ? (
-              <div className="m3-dropdown-empty">Crea una sezione a sinistra per spostare la nota.</div>
+            {selectedMoveSection ? (
+              <>
+                <button
+                  type="button"
+                  className="m3-dropdown-item copy-back-item"
+                  onClick={() => setMoveSectionId(null)}
+                >
+                  <span className="m3-dropdown-item-main">
+                    <ChevronLeft size={12} />
+                    <span>{selectedMoveSection.name}</span>
+                  </span>
+                </button>
+                <div className="sync-copies-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="m3-dropdown-item"
+                  onClick={() => {
+                    setMenu(null);
+                    setMoveSectionId(null);
+                    onMoveNoteToSection(note.id, selectedMoveSection.id);
+                  }}
+                >
+                  <span className="m3-dropdown-item-main">
+                    <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <span style={{ fontWeight: 600 }}>
+                      Sposta come nota in «{selectedMoveSection.name}»
+                    </span>
+                  </span>
+                </button>
+
+                {onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0 && (
+                  <>
+                    <div className="sync-copies-divider" />
+                    <div className="m3-dropdown-header">Sposta come box data in:</div>
+                    <div className="m3-dropdown-scroll">
+                      {notesInSelectedMoveSection.map((target) => (
+                        <button
+                          key={target.id}
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            setMenu(null);
+                            setMoveSectionId(null);
+                            onMoveNoteIntoNote(note.id, target.id);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                            <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                            <span
+                              style={{
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {target.title.trim() || 'Nota senza titolo'}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
             ) : (
-              <div className="m3-dropdown-scroll">
-                {otherSections.map((sec) => {
-                  const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
-                  return (
-                    <button
-                      key={sec.id}
-                      type="button"
-                      role="menuitem"
-                      className="m3-dropdown-item"
-                      onClick={() => {
-                        setMenu(null);
-                        onMoveNoteToSection(note.id, sec.id);
-                      }}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <span
-                          className="section-dot"
-                          style={{ background: secPal.dot, width: 8, height: 8 }}
-                        />
-                        <span>{sec.name}</span>
-                      </span>
-                    </button>
-                  );
-                })}
-              </div>
+              <>
+                <div className="m3-dropdown-header">Sposta nota in...</div>
+                {otherSections.length === 0 ? (
+                  <div className="m3-dropdown-empty">
+                    Crea una sezione a sinistra per spostare la nota.
+                  </div>
+                ) : (
+                  <div className="m3-dropdown-scroll">
+                    {otherSections.map((sec) => {
+                      const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                      const isPinned = sec.isDefault || sec.id === 'giornata';
+                      const secNotesCount = allNotes.filter(
+                        (n) => !n.deleted && n.sectionId === sec.id && n.id !== note.id
+                      ).length;
+                      const canDrillIn =
+                        !isPinned && Boolean(onMoveNoteIntoNote) && secNotesCount > 0;
+                      return (
+                        <button
+                          key={sec.id}
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            if (canDrillIn) {
+                              setMoveSectionId(sec.id);
+                            } else {
+                              setMenu(null);
+                              onMoveNoteToSection(note.id, sec.id);
+                            }
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            <span
+                              className="section-dot"
+                              style={{ background: secPal.dot, width: 8, height: 8 }}
+                            />
+                            <span>{sec.name}</span>
+                          </span>
+                          {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                )}
+              </>
             )}
           </div>
         )}
@@ -430,6 +528,7 @@ interface GiornataFeedViewProps {
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onMoveNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
   onJumpToNote: (targetNote: Note) => void;
@@ -453,6 +552,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onPatchNote,
   onCreateNoteForDate,
   onMoveNoteToSection,
+  onMoveNoteIntoNote,
   onCopyNoteToSection,
   onCopyNoteIntoNote,
   onJumpToNote,
@@ -1405,6 +1505,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   onSelectNote(n.id);
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
+                                onMoveNoteIntoNote={onMoveNoteIntoNote}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
@@ -1556,6 +1657,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   onSelectNote(n.id);
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
+                                onMoveNoteIntoNote={onMoveNoteIntoNote}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
@@ -1655,6 +1757,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     onMoveNoteToSection={(id, targetSec) => {
                       closeFullscreen();
                       onMoveNoteToSection(id, targetSec);
+                    }}
+                    onMoveNoteIntoNote={(srcId, targetId) => {
+                      closeFullscreen();
+                      onMoveNoteIntoNote(srcId, targetId);
                     }}
                     onCopyNoteToSection={onCopyNoteToSection}
                     onCopyNoteIntoNote={(srcId, targetId) => {

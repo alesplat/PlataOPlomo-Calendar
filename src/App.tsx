@@ -751,6 +751,54 @@ export const App: React.FC = () => {
     [scheduleDriveSync, showToast]
   );
 
+  // Move a note directly into another existing note as a DateSectionBlock
+  const handleMoveNoteIntoNote = useCallback(
+    async (sourceNoteId: string, targetNoteId: string) => {
+      const sourceNote = allNotesRef.current.find((n) => n.id === sourceNoteId && !n.deleted);
+      const targetNote = allNotesRef.current.find((n) => n.id === targetNoteId && !n.deleted);
+      if (!sourceNote || !targetNote || sourceNote.id === targetNote.id) return;
+
+      const targetSec = allSectionsRef.current.find((s) => s.id === targetNote.sectionId);
+      const now = nextUpdatedAt(sourceNote.updatedAt, targetNote.updatedAt);
+      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+
+      const nextTargetHtml = appendDateBlockToHtml(targetNote.contentHtml, {
+        dateIso: sourceNote.dateIso,
+        title: blockTitle,
+        innerHtml: sourceNote.contentHtml,
+        syncGroupId: sourceNote.syncGroupId || null,
+      });
+
+      setAllNotes((prev) =>
+        prev
+          .filter((n) => n.id !== sourceNote.id)
+          .map((n) =>
+            n.id === targetNote.id
+              ? {
+                  ...n,
+                  contentHtml: nextTargetHtml,
+                  updatedAt: nextUpdatedAt(n.updatedAt, now),
+                }
+              : n
+          )
+      );
+
+      setIsTrashView(false);
+      setActiveSectionId(targetNote.sectionId);
+      setSelectedDateIso(targetNote.dateIso);
+      setActiveNoteId(targetNote.id);
+      setMobileNavOpen(false);
+      setMobileEditorOpen(true);
+
+      await backend.patchNote(targetNote.id, { contentHtml: nextTargetHtml, updatedAt: now });
+      await backend.permanentlyDeleteNote(sourceNote.id);
+      const label = targetNote.title.trim() || targetSec?.name || 'Nota';
+      showToast(`Nota spostata come box data in «${label}»`);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
+  );
+
   // Copy/Duplicate Note as a live-synced copy (editing any copy keeps all copies aligned)
   const handleCopyNoteToSection = useCallback(
     async (noteId: string, targetSectionId: string) => {
@@ -994,6 +1042,39 @@ export const App: React.FC = () => {
           handleJumpToNote(movedNote);
           setToast(null);
         });
+        return;
+      }
+
+      if (detail.action === 'move-into-note' && detail.targetNoteId) {
+        const targetNote = allNotesRef.current.find(
+          (n) => n.id === detail.targetNoteId && !n.deleted
+        );
+        if (!targetNote) return;
+        const now = nextUpdatedAt(targetNote.updatedAt);
+        const nextHtml = appendDateBlockToHtml(targetNote.contentHtml, {
+          dateIso: detail.dateIso,
+          title: detail.title,
+          innerHtml: detail.contentHtml || '',
+          syncGroupId: detail.syncGroupId || null,
+        });
+        detail.onRemoveBlock();
+        setAllNotes((prev) =>
+          prev.map((n) =>
+            n.id === targetNote.id
+              ? { ...n, contentHtml: nextHtml, updatedAt: nextUpdatedAt(n.updatedAt, now) }
+              : n
+          )
+        );
+        await backend.patchNote(targetNote.id, { contentHtml: nextHtml, updatedAt: now });
+        scheduleDriveSync();
+        showToast(
+          `Blocco spostato in «${targetNote.title.trim() || 'Nota senza titolo'}»`,
+          'Apri',
+          () => {
+            handleJumpToNote(targetNote);
+            setToast(null);
+          }
+        );
         return;
       }
 
@@ -1641,6 +1722,7 @@ export const App: React.FC = () => {
             onPatchNote={handlePatchNote}
             onCreateNoteForDate={(dateIso, linkedEvent) => handleCreateNote(linkedEvent, dateIso)}
             onMoveNoteToSection={handleMoveNoteToSection}
+            onMoveNoteIntoNote={handleMoveNoteIntoNote}
             onCopyNoteToSection={handleCopyNoteToSection}
             onCopyNoteIntoNote={handleCopyNoteIntoNote}
             onJumpToNote={handleJumpToNote}
