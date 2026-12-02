@@ -5,6 +5,7 @@ import TaskItem from '@tiptap/extension-task-item';
 import { FontSize } from './FontSize';
 import { LineHeight } from './LineHeight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
+import { DateSectionBlock } from './DateSectionBlock';
 
 export { insertImageFileIntoEditor };
 
@@ -35,4 +36,5 @@ export const EDITOR_EXTENSIONS = [
     nested: true,
   }),
   ResizableImage,
+  DateSectionBlock,
 ];

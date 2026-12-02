@@ -7,9 +7,9 @@ import {
   ArrowUpZA,
   Check,
   Clock,
-  FileText,
   GripVertical,
   Plus,
+  Trash2,
 } from 'lucide-react';
 import type { Note, NoteSortMode, Section } from '../types';
 
@@ -24,6 +24,7 @@ interface CalendarColumnProps {
   onReorderNotes: (draggedId: string, targetId: string, position: 'before' | 'after') => void;
   onSelectNote: (noteId: string) => void;
   onCreateFreeNote: () => void;
+  onRequestDeleteNote: (note: Note) => void;
 }
 
 export const CalendarColumn: React.FC<CalendarColumnProps> = ({
@@ -35,6 +36,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   onReorderNotes,
   onSelectNote,
   onCreateFreeNote,
+  onRequestDeleteNote,
 }) => {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -228,7 +230,18 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                         {note.title.trim() || 'Nota senza titolo'}
                       </span>
                     </div>
-                    <FileText size={11} style={{ opacity: 0.55, flexShrink: 0 }} />
+                    <button
+                      type="button"
+                      className="note-card-delete-btn"
+                      title="Sposta nota nel Cestino"
+                      aria-label={`Sposta «${note.title.trim() || 'Nota senza titolo'}» nel Cestino`}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onRequestDeleteNote(note);
+                      }}
+                    >
+                      <Trash2 size={12} />
+                    </button>
                   </div>
                   <div className="day-card-meta" style={{ paddingLeft: 18 }}>
                     <span className="day-card-time" style={{ textTransform: 'capitalize' }}>

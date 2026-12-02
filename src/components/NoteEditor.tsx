@@ -23,6 +23,7 @@ import {
   FolderInput,
   Copy,
   CalendarDays,
+  CalendarPlus,
   ImagePlus,
   ChevronLeft,
 } from 'lucide-react';
@@ -100,7 +101,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const isApplyingRemoteRef = useRef<boolean>(false);
 
   const [showEventPicker, setShowEventPicker] = useState(false);
-  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | 'dateBlock' | null>(null);
+  const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() =>
+    format(new Date(), 'yyyy-MM-dd')
+  );
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
@@ -659,6 +663,68 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               }
             }}
           />
+
+          <span className="tb-divider" />
+
+          <div className="m3-dropdown-anchor">
+            <button
+              type="button"
+              className={`tb-link-btn ${openMenu === 'dateBlock' ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                setShowEventPicker(false);
+                if (openMenu === 'dateBlock') {
+                  setOpenMenu(null);
+                } else {
+                  setDateBlockDraftIso(format(new Date(), 'yyyy-MM-dd'));
+                  setOpenMenu('dateBlock');
+                }
+              }}
+              title="Inserisci un blocco associato a una data all'interno della nota"
+            >
+              <CalendarPlus size={13} />
+              <span>Data</span>
+            </button>
+
+            {openMenu === 'dateBlock' && (
+              <div
+                className="m3-dropdown-menu date-block-popover"
+                role="dialog"
+                aria-label="Inserisci blocco data"
+              >
+                <div className="m3-dropdown-header">Aggiungi blocco data</div>
+                <div className="date-block-popover-body">
+                  <div className="date-block-input-row">
+                    <input
+                      type="date"
+                      className="date-block-picker-input"
+                      value={dateBlockDraftIso}
+                      onChange={(e) => {
+                        if (e.target.value) setDateBlockDraftIso(e.target.value);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      className="oggi-btn"
+                      onClick={() => setDateBlockDraftIso(format(new Date(), 'yyyy-MM-dd'))}
+                    >
+                      Oggi
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    className="pill-btn primary date-block-insert-btn"
+                    onClick={() => {
+                      editor?.commands.insertDateSection(dateBlockDraftIso);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <Plus size={13} /> Inserisci box data
+                  </button>
+                </div>
+              </div>
+            )}
+          </div>
 
           <span className="tb-divider" />
 

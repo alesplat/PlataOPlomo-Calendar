@@ -2818,6 +2818,208 @@ body.is-resizing-pane * {
   box-shadow: 0 0 0 2px var(--text-primary);
 }
 
+.note-card-delete-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  opacity: 0.65;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.day-card:hover .note-card-delete-btn,
+.day-card.selected .note-card-delete-btn {
+  opacity: 0.9;
+}
+
+.note-card-delete-btn:hover {
+  opacity: 1;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* ==================== INLINE DATE SECTION BLOCKS IN CUSTOM NOTES ==================== */
+.date-block-popover {
+  min-width: 236px;
+  padding: 6px;
+}
+
+.date-block-popover-body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 6px 4px;
+}
+
+.date-block-input-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.date-block-picker-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border-radius: 10px;
+  border: 1px solid var(--outline);
+  background: var(--surface-container-low);
+  color: var(--text-primary);
+  font-size: 12px;
+  font-family: var(--font-sans);
+  outline: none;
+}
+
+.date-block-picker-input:focus {
+  border-color: var(--accent);
+  background: var(--surface-sheet);
+}
+
+.date-block-insert-btn {
+  width: 100%;
+  justify-content: center;
+  height: 30px;
+  font-size: 11.5px;
+}
+
+.tb-link-btn.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.note-date-block {
+  margin: 12px 0;
+  border-radius: 16px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline-subtle);
+  border-left: 3px solid var(--accent);
+  padding: 10px 14px 12px;
+  box-shadow: 0 1px 3px rgba(15, 18, 22, 0.03);
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.note-date-block.is-today {
+  background: color-mix(in srgb, var(--accent-subtle) 50%, var(--surface-sheet));
+  border-color: var(--outline);
+  border-left-color: var(--accent);
+}
+
+.note-date-block:focus-within {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-container);
+}
+
+.note-date-block-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 7px;
+  margin-bottom: 7px;
+  border-bottom: 1px solid var(--outline-subtle);
+  user-select: none;
+}
+
+.note-date-block-left {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.note-date-block-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 4px;
+  border-radius: 999px;
+  color: var(--text-primary);
+  transition: background 0.14s ease;
+}
+
+.note-date-block-trigger:hover {
+  background: var(--surface-container);
+}
+
+.note-date-today-chip {
+  font-size: 9px;
+  font-weight: 800;
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.note-date-block-icon {
+  color: var(--accent);
+  flex-shrink: 0;
+}
+
+.note-date-block-heading {
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: capitalize;
+  color: var(--text-primary);
+}
+
+.note-date-block.is-today .note-date-block-heading {
+  color: var(--accent);
+}
+
+.note-date-hidden-input {
+  position: absolute;
+  opacity: 0;
+  pointer-events: none;
+  width: 1px;
+  height: 1px;
+  left: 0;
+  top: 0;
+}
+
+.note-date-block-delete {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  opacity: 0.55;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.note-date-block:hover .note-date-block-delete,
+.note-date-block:focus-within .note-date-block-delete {
+  opacity: 0.9;
+}
+
+.note-date-block-delete:hover {
+  opacity: 1;
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.note-date-block-content {
+  min-height: 24px;
+}
+
+.note-date-block-content > :first-child {
+  margin-top: 0;
+}
+
+.note-date-block-content > :last-child {
+  margin-bottom: 0;
+}
+
 /* Tablet & Smartphone (<= 1024px): Sidebar becomes slide-over drawer */
 @media (max-width: 1024px) {
   .mobile-menu-btn,

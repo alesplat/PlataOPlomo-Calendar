@@ -1271,6 +1271,7 @@ export const App: React.FC = () => {
                 setMobileEditorOpen(true);
               }}
               onCreateFreeNote={() => handleCreateNote()}
+              onRequestDeleteNote={handleRequestDeleteNote}
             />
 
             <div
