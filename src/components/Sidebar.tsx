@@ -292,7 +292,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <Trash2 size={12} />
                 </button>
               )}
-              <span className="section-count">{count}</span>
+              {!isPinned && <span className="section-count">{count}</span>}
             </div>
           );
         })}
