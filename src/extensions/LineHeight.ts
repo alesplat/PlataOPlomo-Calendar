@@ -30,7 +30,7 @@ export const LineHeight = Extension.create({
             default: null,
             parseHTML: (element) => element.style.lineHeight || null,
             renderHTML: (attributes) => {
-              if (!attributes.lineHeight || attributes.lineHeight === DEFAULT_LINE_HEIGHT) {
+              if (!attributes.lineHeight) {
                 return {};
               }
               const gap = PARAGRAPH_GAP_BY_LINE_HEIGHT[attributes.lineHeight];
@@ -50,9 +50,6 @@ export const LineHeight = Extension.create({
       setLineHeight:
         (lineHeight: string) =>
         ({ commands }) => {
-          if (lineHeight === DEFAULT_LINE_HEIGHT) {
-            return commands.resetAttributes('paragraph', 'lineHeight');
-          }
           return commands.updateAttributes('paragraph', { lineHeight });
         },
       unsetLineHeight:

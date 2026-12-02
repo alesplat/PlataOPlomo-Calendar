@@ -10,7 +10,7 @@ interface TopBarProps {
   lastSyncedLabel: string | null;
   onSyncNow: () => void;
   onOpenSearch: () => void;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: 'preferences' | 'account') => void;
   mobileMenuOpen?: boolean;
   onToggleMobileMenu?: () => void;
 }
@@ -103,7 +103,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             )}
           </button>
         ) : (
-          <button className="pill-btn tonal top-sync-btn" onClick={onOpenSettings} type="button">
+          <button
+            className="pill-btn tonal top-sync-btn"
+            onClick={() => onOpenSettings('account')}
+            type="button"
+          >
             <Cloud size={13} />
             <span className="sync-label">Accedi Google Drive</span>
           </button>
@@ -129,8 +133,18 @@ export const TopBar: React.FC<TopBarProps> = ({
         </div>
 
         <button
+          className="settings-icon-btn"
+          onClick={() => onOpenSettings('preferences')}
+          title="Impostazioni (tema, font interfaccia, font note)"
+          aria-label="Impostazioni"
+          type="button"
+        >
+          <Settings size={15} />
+        </button>
+
+        <button
           className="avatar-btn"
-          onClick={onOpenSettings}
+          onClick={() => onOpenSettings('account')}
           title="Account, Google Drive e Calendari OAuth"
           type="button"
         >
@@ -139,7 +153,7 @@ export const TopBar: React.FC<TopBarProps> = ({
           ) : auth.google.connected ? (
             initials
           ) : (
-            <Settings size={14} />
+            <Cloud size={14} />
           )}
         </button>
       </div>

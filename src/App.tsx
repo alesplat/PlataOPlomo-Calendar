@@ -36,6 +36,7 @@ import {
   ConfirmModal,
   NewSectionModal,
   SettingsModal,
+  type SettingsModalTab,
 } from './components/Modals';
 import type {
   AuthStatus,
@@ -48,6 +49,7 @@ import type {
   SectionColorKey,
   SectionSortMode,
   ThemeMode,
+  UiFontScale,
   UiSettings,
 } from './types';
 
@@ -88,6 +90,13 @@ export const App: React.FC = () => {
   const initialUi = useMemo(() => backend.getUiSettings(), []);
 
   const [theme, setTheme] = useState<ThemeMode>(initialUi.theme);
+  const [uiFontScale, setUiFontScale] = useState<UiFontScale>(initialUi.uiFontScale);
+  const [defaultNoteFontSize, setDefaultNoteFontSize] = useState<number>(
+    initialUi.defaultNoteFontSize
+  );
+  const [defaultNoteLineHeight, setDefaultNoteLineHeight] = useState<string>(
+    initialUi.defaultNoteLineHeight
+  );
   const [cloudBootStage, setCloudBootStage] = useState<CloudBootStage>('booting');
   const [cloudBootError, setCloudBootError] = useState<string | null>(null);
   const [googleSessionExpired, setGoogleSessionExpired] = useState<boolean>(false);
@@ -119,6 +128,7 @@ export const App: React.FC = () => {
   const [showSearch, setShowSearch] = useState(false);
   const [showNewSection, setShowNewSection] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
+  const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsModalTab>('preferences');
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<ToastBannerState | null>(null);
 
@@ -166,6 +176,9 @@ export const App: React.FC = () => {
 
   const applyUiSettingsToState = useCallback((ui: UiSettings) => {
     setTheme(ui.theme);
+    setUiFontScale(ui.uiFontScale);
+    setDefaultNoteFontSize(ui.defaultNoteFontSize);
+    setDefaultNoteLineHeight(ui.defaultNoteLineHeight);
     setSectionSortMode(ui.sectionSortMode);
     setNoteSortModesBySection(ui.noteSortModesBySection);
     setSidebarWidth(ui.sidebarWidth);
@@ -206,6 +219,25 @@ export const App: React.FC = () => {
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
+
+  // Apply UI font scale & default note typography CSS variables
+  useEffect(() => {
+    const root = document.documentElement;
+    if (uiFontScale === 'default') {
+      root.removeAttribute('data-ui-scale');
+    } else {
+      root.setAttribute('data-ui-scale', uiFontScale);
+    }
+    const gapByLh: Record<string, string> = {
+      '1.2': '4px',
+      '1.5': '8px',
+      '1.85': '12px',
+      '2.15': '16px',
+    };
+    root.style.setProperty('--note-default-font-size', `${defaultNoteFontSize}px`);
+    root.style.setProperty('--note-default-line-height', defaultNoteLineHeight);
+    root.style.setProperty('--note-default-p-gap', gapByLh[defaultNoteLineHeight] || '4px');
+  }, [uiFontScale, defaultNoteFontSize, defaultNoteLineHeight]);
 
   // Preload Google Identity Services script eagerly so user-gesture token renewal is synchronous
   useEffect(() => {
@@ -297,6 +329,33 @@ export const App: React.FC = () => {
     (nextTheme: ThemeMode) => {
       setTheme(nextTheme);
       backend.patchUiSettings({ theme: nextTheme });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeUiFontScale = useCallback(
+    (nextScale: UiFontScale) => {
+      setUiFontScale(nextScale);
+      backend.patchUiSettings({ uiFontScale: nextScale });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeDefaultNoteFontSize = useCallback(
+    (nextSize: number) => {
+      setDefaultNoteFontSize(nextSize);
+      backend.patchUiSettings({ defaultNoteFontSize: nextSize });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeDefaultNoteLineHeight = useCallback(
+    (nextLineHeight: string) => {
+      setDefaultNoteLineHeight(nextLineHeight);
+      backend.patchUiSettings({ defaultNoteLineHeight: nextLineHeight });
       scheduleDriveSync();
     },
     [scheduleDriveSync]
@@ -2014,9 +2073,10 @@ export const App: React.FC = () => {
           }
         }}
         onOpenSearch={() => setShowSearch(true)}
-        onOpenSettings={() => {
+        onOpenSettings={(tab = 'preferences') => {
           setAuthError(null);
           setMobileNavOpen(false);
+          setSettingsInitialTab(tab);
           setShowSettings(true);
         }}
         mobileMenuOpen={mobileNavOpen}
@@ -2093,6 +2153,7 @@ export const App: React.FC = () => {
           onOpenSettings={() => {
             setAuthError(null);
             setMobileNavOpen(false);
+            setSettingsInitialTab('account');
             setShowSettings(true);
           }}
           mobileOpen={mobileNavOpen}
@@ -2151,6 +2212,8 @@ export const App: React.FC = () => {
             onUpdateEventTimeOverrides={handleUpdateEventTimeOverrides}
             focusTitleNoteId={focusTitleNoteId}
             onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
+            defaultNoteFontSize={defaultNoteFontSize}
+            defaultNoteLineHeight={defaultNoteLineHeight}
           />
         ) : (
           <>
@@ -2190,6 +2253,8 @@ export const App: React.FC = () => {
               allNotes={notes}
               selectedDateIso={selectedDateIso}
               availableEvents={eventsForSelectedDate}
+              defaultNoteFontSize={defaultNoteFontSize}
+              defaultNoteLineHeight={defaultNoteLineHeight}
               autoFocusTitle={Boolean(activeNote && focusTitleNoteId === activeNote.id)}
               onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
               onMobileBack={() => setMobileEditorOpen(false)}
@@ -2239,6 +2304,15 @@ export const App: React.FC = () => {
 
       {showSettings && (
         <SettingsModal
+          initialTab={settingsInitialTab}
+          theme={theme}
+          uiFontScale={uiFontScale}
+          defaultNoteFontSize={defaultNoteFontSize}
+          defaultNoteLineHeight={defaultNoteLineHeight}
+          onChangeTheme={handleToggleTheme}
+          onChangeUiFontScale={handleChangeUiFontScale}
+          onChangeDefaultNoteFontSize={handleChangeDefaultNoteFontSize}
+          onChangeDefaultNoteLineHeight={handleChangeDefaultNoteLineHeight}
           auth={auth}
           oauthConfig={oauthConfig}
           syncState={syncState}

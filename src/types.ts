@@ -88,9 +88,14 @@ export interface EventTimeOverride {
   endTime: string;
 }
 
+export type UiFontScale = 'small' | 'default' | 'large';
+
 export interface UiSettings {
   updatedAt: string;
   theme: ThemeMode;
+  uiFontScale: UiFontScale;
+  defaultNoteFontSize: number;
+  defaultNoteLineHeight: string;
   sectionSortMode: SectionSortMode;
   noteSortModesBySection: Record<string, NoteSortMode>;
   sidebarWidth: number;

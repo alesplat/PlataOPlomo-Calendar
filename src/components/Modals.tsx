@@ -1,9 +1,37 @@
 import React, { useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
-import { X, Search, Cloud, RefreshCw, LogOut, Video, Calendar } from 'lucide-react';
+import {
+  X,
+  Search,
+  Cloud,
+  RefreshCw,
+  LogOut,
+  Video,
+  Calendar,
+  Sun,
+  Moon,
+  SlidersHorizontal,
+  Type,
+  AlignJustify,
+  RotateCcw,
+} from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
-import type { AuthStatus, Note, OAuthConfig, Section, SectionColorKey } from '../types';
+import {
+  DEFAULT_FONT_SIZE,
+  FONT_SIZES,
+  LINE_HEIGHT_OPTIONS,
+} from '../extensions/editorExtensions';
+import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
+import type {
+  AuthStatus,
+  Note,
+  OAuthConfig,
+  Section,
+  SectionColorKey,
+  ThemeMode,
+  UiFontScale,
+} from '../types';
 
 /* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
 interface CommandPaletteModalProps {
@@ -201,7 +229,18 @@ export const NewSectionModal: React.FC<NewSectionModalProps> = ({ onClose, onCre
 };
 
 /* ==================== SETTINGS & OAUTH MODAL ==================== */
+export type SettingsModalTab = 'preferences' | 'account';
+
 interface SettingsModalProps {
+  initialTab?: SettingsModalTab;
+  theme: ThemeMode;
+  uiFontScale: UiFontScale;
+  defaultNoteFontSize: number;
+  defaultNoteLineHeight: string;
+  onChangeTheme: (theme: ThemeMode) => void;
+  onChangeUiFontScale: (scale: UiFontScale) => void;
+  onChangeDefaultNoteFontSize: (size: number) => void;
+  onChangeDefaultNoteLineHeight: (lineHeight: string) => void;
   auth: AuthStatus;
   oauthConfig: OAuthConfig;
   syncState: 'idle' | 'syncing' | 'synced' | 'error';
@@ -223,7 +262,23 @@ interface SettingsModalProps {
   onForcePullFromDrive?: () => Promise<void>;
 }
 
+const NOTE_GAP_PREVIEW: Record<string, string> = {
+  '1.2': '4px',
+  '1.5': '8px',
+  '1.85': '12px',
+  '2.15': '16px',
+};
+
 export const SettingsModal: React.FC<SettingsModalProps> = ({
+  initialTab = 'preferences',
+  theme,
+  uiFontScale,
+  defaultNoteFontSize,
+  defaultNoteLineHeight,
+  onChangeTheme,
+  onChangeUiFontScale,
+  onChangeDefaultNoteFontSize,
+  onChangeDefaultNoteLineHeight,
   auth,
   oauthConfig,
   syncState,
@@ -240,6 +295,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onForcePushToDrive,
   onForcePullFromDrive,
 }) => {
+  const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
   const [microsoftClientId, setMicrosoftClientId] = useState(oauthConfig.microsoftClientId);
@@ -255,19 +311,223 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     setTimeout(() => setSaved(false), 1800);
   };
 
+  const hasNonDefaultPrefs =
+    theme !== 'light' ||
+    uiFontScale !== 'default' ||
+    defaultNoteFontSize !== DEFAULT_FONT_SIZE ||
+    defaultNoteLineHeight !== DEFAULT_LINE_HEIGHT;
+
+  const resetPreferences = () => {
+    onChangeTheme('light');
+    onChangeUiFontScale('default');
+    onChangeDefaultNoteFontSize(DEFAULT_FONT_SIZE);
+    onChangeDefaultNoteLineHeight(DEFAULT_LINE_HEIGHT);
+  };
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 560 }}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 580 }}>
         <div className="modal-header">
-          <h2 className="modal-title">Account, Google Drive &amp; Calendari OAuth</h2>
+          <h2 className="modal-title">
+            {activeTab === 'preferences'
+              ? 'Impostazioni'
+              : 'Account, Google Drive & Calendari OAuth'}
+          </h2>
           <button type="button" className="icon-btn-sm" onClick={onClose}>
             <X size={16} />
           </button>
         </div>
 
-        {error && <div className="error-banner">{error}</div>}
+        <div className="settings-tabs" role="tablist" aria-label="Sezioni impostazioni">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'preferences'}
+            className={`settings-tab ${activeTab === 'preferences' ? 'active' : ''}`}
+            onClick={() => setActiveTab('preferences')}
+          >
+            <SlidersHorizontal size={14} />
+            Aspetto &amp; Note
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'account'}
+            className={`settings-tab ${activeTab === 'account' ? 'active' : ''}`}
+            onClick={() => setActiveTab('account')}
+          >
+            <Cloud size={14} />
+            Account &amp; Sync
+          </button>
+        </div>
 
-        {/* Google Account (Drive + Calendar) */}
+        {activeTab === 'preferences' ? (
+          <>
+            {/* Theme & UI Font Scale */}
+            <div className="settings-section-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
+                    Tema
+                  </div>
+                  <div className="settings-row-desc">
+                    Scegli tra aspetto chiaro (predefinito) o scuro
+                  </div>
+                </div>
+                <div className="settings-segmented" role="radiogroup" aria-label="Tema">
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === 'light'}
+                    className={`settings-seg-btn ${theme === 'light' ? 'active' : ''}`}
+                    onClick={() => onChangeTheme('light')}
+                  >
+                    <Sun size={13} />
+                    Chiaro
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={theme === 'dark'}
+                    className={`settings-seg-btn ${theme === 'dark' ? 'active' : ''}`}
+                    onClick={() => onChangeTheme('dark')}
+                  >
+                    <Moon size={13} />
+                    Scuro
+                  </button>
+                </div>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <Type size={14} />
+                    Dimensione font interfaccia
+                  </div>
+                  <div className="settings-row-desc">
+                    Adatta la grandezza dei testi di menu, barre e liste
+                  </div>
+                </div>
+                <div
+                  className="settings-segmented"
+                  role="radiogroup"
+                  aria-label="Dimensione font interfaccia"
+                >
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={uiFontScale === 'small'}
+                    className={`settings-seg-btn ${uiFontScale === 'small' ? 'active' : ''}`}
+                    onClick={() => onChangeUiFontScale('small')}
+                  >
+                    Piccolo
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={uiFontScale === 'default'}
+                    className={`settings-seg-btn ${uiFontScale === 'default' ? 'active' : ''}`}
+                    onClick={() => onChangeUiFontScale('default')}
+                  >
+                    Predefinito
+                  </button>
+                  <button
+                    type="button"
+                    role="radio"
+                    aria-checked={uiFontScale === 'large'}
+                    className={`settings-seg-btn ${uiFontScale === 'large' ? 'active' : ''}`}
+                    onClick={() => onChangeUiFontScale('large')}
+                  >
+                    Grande
+                  </button>
+                </div>
+              </div>
+            </div>
+
+            {/* Default Note Typography */}
+            <div className="settings-section-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <Type size={14} />
+                    Font predefinito delle note
+                  </div>
+                  <div className="settings-row-desc">
+                    Dimensione base applicata al testo di tutte le note
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="Dimensione font predefinito delle note"
+                  value={defaultNoteFontSize}
+                  onChange={(e) => onChangeDefaultNoteFontSize(Number(e.target.value))}
+                >
+                  {FONT_SIZES.map((sz) => (
+                    <option key={sz} value={sz}>
+                      {sz} px{sz === DEFAULT_FONT_SIZE ? ' (predefinito)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <AlignJustify size={14} />
+                    Interlinea predefinita delle note
+                  </div>
+                  <div className="settings-row-desc">
+                    Spaziatura tra righe e paragrafi di tutte le note
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="Interlinea predefinita delle note"
+                  value={defaultNoteLineHeight}
+                  onChange={(e) => onChangeDefaultNoteLineHeight(e.target.value)}
+                >
+                  {LINE_HEIGHT_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label} ({opt.value})
+                      {opt.value === DEFAULT_LINE_HEIGHT ? ' — predefinita' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div
+                className="settings-note-preview"
+                style={{
+                  fontSize: `${defaultNoteFontSize}px`,
+                  lineHeight: defaultNoteLineHeight,
+                }}
+              >
+                <p style={{ marginBottom: NOTE_GAP_PREVIEW[defaultNoteLineHeight] || '4px' }}>
+                  Anteprima del testo delle note con font {defaultNoteFontSize} px e interlinea{' '}
+                  {defaultNoteLineHeight}.
+                </p>
+                <p>
+                  Le preferenze vengono salvate e sincronizzate automaticamente su tutti i tuoi
+                  dispositivi.
+                </p>
+              </div>
+            </div>
+
+            {hasNonDefaultPrefs && (
+              <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+                <button type="button" className="pill-btn" onClick={resetPreferences}>
+                  <RotateCcw size={13} />
+                  Ripristina valori predefiniti
+                </button>
+              </div>
+            )}
+          </>
+        ) : (
+          <>
+            {error && <div className="error-banner">{error}</div>}
+
+            {/* Google Account (Drive + Calendar) */}
         <div className="account-row">
           <div>
             <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
@@ -458,6 +718,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         </details>
+          </>
+        )}
       </div>
     </div>
   );

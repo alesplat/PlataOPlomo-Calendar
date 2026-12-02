@@ -188,6 +188,9 @@ function buildDefaultUiSettings(): UiSettings {
   return {
     updatedAt: DEFAULT_SEED_EPOCH,
     theme,
+    uiFontScale: 'default',
+    defaultNoteFontSize: 13,
+    defaultNoteLineHeight: '1.2',
     sectionSortMode,
     noteSortModesBySection,
     sidebarWidth,
@@ -197,14 +200,28 @@ function buildDefaultUiSettings(): UiSettings {
   };
 }
 
+const VALID_LINE_HEIGHTS = new Set(['1.2', '1.5', '1.85', '2.15']);
+
 function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSettings {
   const base = buildDefaultUiSettings();
   if (!raw || typeof raw !== 'object') return base;
   const sw = Number(raw.sidebarWidth);
   const nw = Number(raw.notesColWidth);
+  const nfs = Number(raw.defaultNoteFontSize);
   return {
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : base.updatedAt,
     theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : base.theme,
+    uiFontScale:
+      raw.uiFontScale === 'small' || raw.uiFontScale === 'default' || raw.uiFontScale === 'large'
+        ? raw.uiFontScale
+        : base.uiFontScale,
+    defaultNoteFontSize:
+      Number.isFinite(nfs) && nfs >= 11 && nfs <= 32 ? Math.round(nfs) : base.defaultNoteFontSize,
+    defaultNoteLineHeight:
+      typeof raw.defaultNoteLineHeight === 'string' &&
+      VALID_LINE_HEIGHTS.has(raw.defaultNoteLineHeight)
+        ? raw.defaultNoteLineHeight
+        : base.defaultNoteLineHeight,
     sectionSortMode:
       raw.sectionSortMode === 'manual' ||
       raw.sectionSortMode === 'name-asc' ||

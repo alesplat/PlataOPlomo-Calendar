@@ -67,6 +67,8 @@ interface NoteEditorProps {
   allNotes: Note[];
   selectedDateIso: string;
   availableEvents: CalendarEvent[];
+  defaultNoteFontSize?: number;
+  defaultNoteLineHeight?: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
   onMobileBack?: () => void;
@@ -85,6 +87,8 @@ interface ActiveNoteEditorProps {
   sections: Section[];
   allNotes: Note[];
   availableEvents: CalendarEvent[];
+  defaultNoteFontSize: number;
+  defaultNoteLineHeight: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
   onMobileBack?: () => void;
@@ -102,6 +106,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   sections,
   allNotes,
   availableEvents,
+  defaultNoteFontSize,
+  defaultNoteLineHeight,
   autoFocusTitle = false,
   onConsumeFocusTitle,
   onMobileBack,
@@ -129,8 +135,12 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     return eachDayOfInterval({ start, end });
   }, [dateBlockMonthDate]);
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | 'export' | null>(null);
-  const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
-  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
+  const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
+  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
+  const defaultFontSizeRef = useRef(defaultNoteFontSize);
+  const defaultLineHeightRef = useRef(defaultNoteLineHeight);
+  defaultFontSizeRef.current = defaultNoteFontSize;
+  defaultLineHeightRef.current = defaultNoteLineHeight;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
@@ -174,12 +184,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     content: initialContentRef.current,
     onSelectionUpdate: ({ editor: ed }) => {
       const attrs = ed.getAttributes('fontSize');
-      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : DEFAULT_SIZE;
-      setSelectionFontSize(Number.isNaN(parsed) ? DEFAULT_SIZE : parsed);
+      const fallbackSize = defaultFontSizeRef.current;
+      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : fallbackSize;
+      setSelectionFontSize(Number.isNaN(parsed) ? fallbackSize : parsed);
 
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
-        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : DEFAULT_LINE_HEIGHT
+        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : defaultLineHeightRef.current
       );
     },
     onUpdate: ({ editor: ed }) => {
@@ -191,6 +202,18 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       }
     },
   });
+
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) {
+      setSelectionFontSize(defaultNoteFontSize);
+      setSelectionLineHeight(defaultNoteLineHeight);
+      return;
+    }
+    const attrs = editor.getAttributes('fontSize');
+    if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
+    const pAttrs = editor.getAttributes('paragraph');
+    if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
+  }, [defaultNoteFontSize, defaultNoteLineHeight, editor]);
 
   // Apply external content updates (e.g. from Google Drive sync or another tab) without losing cursor
   useEffect(() => {
@@ -217,7 +240,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     const clamped = Math.min(36, Math.max(10, nextPx));
     setSelectionFontSize(clamped);
     if (!editor) return;
-    if (clamped === DEFAULT_SIZE) {
+    if (clamped === defaultNoteFontSize) {
       editor.chain().focus().unsetFontSize().run();
     } else {
       editor.chain().focus().setFontSize(`${clamped}px`).run();
@@ -227,7 +250,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const applySelectionLineHeight = (nextLh: string) => {
     setSelectionLineHeight(nextLh);
     if (!editor) return;
-    if (nextLh === DEFAULT_LINE_HEIGHT) {
+    if (nextLh === defaultNoteLineHeight) {
       editor.chain().focus().unsetLineHeight().run();
     } else {
       editor.chain().focus().setLineHeight(nextLh).run();
@@ -589,7 +612,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                       >
                         <span className="m3-dropdown-item-main">
                           <span style={{ fontWeight: 700 }}>{sz}</span>
-                          {sz === DEFAULT_SIZE && (
+                          {sz === defaultNoteFontSize && (
                             <span className="m3-dropdown-badge">Default</span>
                           )}
                         </span>
@@ -619,7 +642,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <button
               type="button"
               className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
-                selectionLineHeight !== DEFAULT_LINE_HEIGHT ? 'tonal' : ''
+                selectionLineHeight !== defaultNoteLineHeight ? 'tonal' : ''
               }`}
               aria-label="Interlinea righe selezionate"
               aria-haspopup="listbox"
@@ -947,8 +970,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         )}
       </div>
 
-      {/* Rich Text Body — default 13px font & compact 1.2 line-height */}
-      <div className="editor-body-scroll" style={{ fontSize: `${DEFAULT_SIZE}px` }}>
+      {/* Rich Text Body — inherits user-configured default font-size & line-height */}
+      <div className="editor-body-scroll">
         <EditorContent editor={editor} />
       </div>
     </main>
@@ -962,6 +985,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   allNotes,
   selectedDateIso,
   availableEvents,
+  defaultNoteFontSize = DEFAULT_SIZE,
+  defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
   autoFocusTitle,
   onConsumeFocusTitle,
   onMobileBack,
@@ -1028,6 +1053,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       sections={sections}
       allNotes={allNotes}
       availableEvents={availableEvents}
+      defaultNoteFontSize={defaultNoteFontSize}
+      defaultNoteLineHeight={defaultNoteLineHeight}
       autoFocusTitle={autoFocusTitle}
       onConsumeFocusTitle={onConsumeFocusTitle}
       onMobileBack={onMobileBack}

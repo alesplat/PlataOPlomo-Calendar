@@ -146,7 +146,7 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   }, [note.contentHtml, editor]);
 
   return (
-    <div className="giornata-note-body" style={{ fontSize: `${DEFAULT_FONT_SIZE}px` }}>
+    <div className="giornata-note-body">
       <EditorContent editor={editor} />
     </div>
   );
@@ -596,6 +596,8 @@ interface GiornataFeedViewProps {
   ) => void;
   focusTitleNoteId?: string | null;
   onConsumeFocusTitle?: () => void;
+  defaultNoteFontSize?: number;
+  defaultNoteLineHeight?: string;
 }
 
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
@@ -624,6 +626,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onUpdateEventTimeOverrides,
   focusTitleNoteId,
   onConsumeFocusTitle,
+  defaultNoteFontSize = DEFAULT_FONT_SIZE,
+  defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
 
@@ -645,8 +649,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
-  const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_FONT_SIZE);
-  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
+  const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
+  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
 
@@ -908,17 +912,32 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setShowCalendarPopover(true);
   }, []);
 
-  const syncSelectionState = useCallback((ed: Editor) => {
-    const attrs = ed.getAttributes('fontSize');
-    const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : DEFAULT_FONT_SIZE;
-    setSelectionFontSize(Number.isNaN(parsed) ? DEFAULT_FONT_SIZE : parsed);
+  const syncSelectionState = useCallback(
+    (ed: Editor) => {
+      const attrs = ed.getAttributes('fontSize');
+      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : defaultNoteFontSize;
+      setSelectionFontSize(Number.isNaN(parsed) ? defaultNoteFontSize : parsed);
 
-    const pAttrs = ed.getAttributes('paragraph');
-    setSelectionLineHeight(
-      pAttrs?.lineHeight ? String(pAttrs.lineHeight) : DEFAULT_LINE_HEIGHT
-    );
-    setToolbarTick((t) => t + 1);
-  }, []);
+      const pAttrs = ed.getAttributes('paragraph');
+      setSelectionLineHeight(
+        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : defaultNoteLineHeight
+      );
+      setToolbarTick((t) => t + 1);
+    },
+    [defaultNoteFontSize, defaultNoteLineHeight]
+  );
+
+  useEffect(() => {
+    if (!activeEditor || activeEditor.isDestroyed) {
+      setSelectionFontSize(defaultNoteFontSize);
+      setSelectionLineHeight(defaultNoteLineHeight);
+      return;
+    }
+    const attrs = activeEditor.getAttributes('fontSize');
+    if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
+    const pAttrs = activeEditor.getAttributes('paragraph');
+    if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
+  }, [defaultNoteFontSize, defaultNoteLineHeight, activeEditor]);
 
   const handleEditorFocus = useCallback(
     (ed: Editor, note: Note) => {
@@ -939,7 +958,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const clamped = Math.min(36, Math.max(10, nextPx));
     setSelectionFontSize(clamped);
     if (!activeEditor || activeEditor.isDestroyed) return;
-    if (clamped === DEFAULT_FONT_SIZE) {
+    if (clamped === defaultNoteFontSize) {
       activeEditor.chain().focus().unsetFontSize().run();
     } else {
       activeEditor.chain().focus().setFontSize(`${clamped}px`).run();
@@ -950,7 +969,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const applySelectionLineHeight = (nextLh: string) => {
     setSelectionLineHeight(nextLh);
     if (!activeEditor || activeEditor.isDestroyed) return;
-    if (nextLh === DEFAULT_LINE_HEIGHT) {
+    if (nextLh === defaultNoteLineHeight) {
       activeEditor.chain().focus().unsetLineHeight().run();
     } else {
       activeEditor.chain().focus().setLineHeight(nextLh).run();
@@ -1186,7 +1205,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                         >
                           <span className="m3-dropdown-item-main">
                             <span style={{ fontWeight: 700 }}>{sz}</span>
-                            {sz === DEFAULT_FONT_SIZE && (
+                            {sz === defaultNoteFontSize && (
                               <span className="m3-dropdown-badge">Default</span>
                             )}
                           </span>
@@ -1215,7 +1234,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
-                  selectionLineHeight !== DEFAULT_LINE_HEIGHT ? 'tonal' : ''
+                  selectionLineHeight !== defaultNoteLineHeight ? 'tonal' : ''
                 }`}
                 aria-label="Interlinea righe selezionate"
                 onMouseDown={(e) => e.preventDefault()}

@@ -70,14 +70,28 @@
   box-sizing: border-box;
 }
 
-html,
+html {
+  height: 100%;
+  margin: 0;
+  padding: 0;
+  font-size: 16px;
+}
+
+html[data-ui-scale='small'] {
+  font-size: 14.75px;
+}
+
+html[data-ui-scale='large'] {
+  font-size: 17.25px;
+}
+
 body,
 #root {
   height: 100%;
   margin: 0;
   padding: 0;
   font-family: var(--font-sans);
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.45;
   color: var(--text-primary);
   background: var(--surface);
@@ -158,7 +172,7 @@ button {
   justify-content: center;
   font-family: var(--font-display);
   font-weight: 800;
-  font-size: 13px;
+  font-size: 0.8125rem;
   transition: background 0.2s ease;
 }
 
@@ -178,7 +192,7 @@ button {
 .brand-name {
   font-family: var(--font-display);
   font-weight: 700;
-  font-size: 15px;
+  font-size: 0.9375rem;
   letter-spacing: -0.02em;
 }
 
@@ -195,7 +209,7 @@ button {
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
   color: var(--text-secondary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   transition: background 0.15s ease, border-color 0.15s ease;
 }
 
@@ -215,7 +229,7 @@ button {
 
 .kbd-chip {
   flex: 0 0 auto;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
@@ -240,7 +254,7 @@ button {
   height: 30px;
   padding: 0 11px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   background: var(--surface-container);
   color: var(--text-primary);
@@ -328,7 +342,7 @@ button {
   background: var(--accent-container);
   color: var(--accent-on-container);
   font-weight: 700;
-  font-size: 12px;
+  font-size: 0.75rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -402,7 +416,7 @@ body.is-resizing-pane * {
 }
 
 .sidebar-label {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
@@ -431,7 +445,7 @@ body.is-resizing-pane * {
 }
 
 .sort-popover-header {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -447,7 +461,7 @@ body.is-resizing-pane * {
   gap: 8px;
   padding: 7px 9px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background 0.12s ease, color 0.12s ease;
@@ -473,7 +487,7 @@ body.is-resizing-pane * {
   margin-top: 4px;
   padding: 6px 8px 4px;
   border-top: 1px solid var(--outline-subtle);
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   line-height: 1.35;
   color: var(--text-muted);
 }
@@ -493,7 +507,7 @@ body.is-resizing-pane * {
   height: 35px;
   padding: 0 10px 0 12px;
   border-radius: 999px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
@@ -571,7 +585,7 @@ body.is-resizing-pane * {
 }
 
 .section-count {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   color: var(--text-muted);
   min-width: 18px;
@@ -612,7 +626,7 @@ body.is-resizing-pane * {
   padding: 0 12px;
   margin-top: 6px;
   border-radius: 999px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   color: var(--text-secondary);
   background: var(--surface-container);
@@ -640,7 +654,7 @@ body.is-resizing-pane * {
   padding: 6px 10px;
   border-radius: 12px;
   background: var(--surface-container-low);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   color: var(--text-secondary);
   transition: background 0.15s ease;
 }
@@ -680,7 +694,7 @@ body.is-resizing-pane * {
 .seg-btn {
   height: 28px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background 0.15s ease, color 0.15s ease;
@@ -735,7 +749,7 @@ body.is-resizing-pane * {
 
 .cal-month-title {
   font-family: var(--font-display);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 700;
   text-transform: capitalize;
   padding: 0 4px;
@@ -745,7 +759,7 @@ body.is-resizing-pane * {
   height: 22px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   background: var(--surface-container-high);
   color: var(--text-primary);
@@ -761,7 +775,7 @@ body.is-resizing-pane * {
   display: grid;
   grid-template-columns: repeat(7, 1fr);
   text-align: center;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   color: var(--text-muted);
   margin-bottom: 4px;
@@ -780,7 +794,7 @@ body.is-resizing-pane * {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 500;
   position: relative;
   color: var(--text-primary);
@@ -851,14 +865,14 @@ body.is-resizing-pane * {
 }
 
 .week-chip-dow {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 600;
   text-transform: capitalize;
   opacity: 0.75;
 }
 
 .week-chip-num {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 700;
 }
 
@@ -880,7 +894,7 @@ body.is-resizing-pane * {
 
 .day-stepper-label {
   font-family: var(--font-display);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 700;
   text-transform: capitalize;
 }
@@ -895,7 +909,7 @@ body.is-resizing-pane * {
 }
 
 .day-group-label {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -935,7 +949,7 @@ body.is-resizing-pane * {
 }
 
 .day-card-title {
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   white-space: nowrap;
   overflow: hidden;
@@ -943,7 +957,7 @@ body.is-resizing-pane * {
 }
 
 .day-card-time {
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 600;
   color: var(--text-muted);
   flex-shrink: 0;
@@ -965,7 +979,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
@@ -990,7 +1004,7 @@ body.is-resizing-pane * {
   border-radius: 999px;
   background: var(--accent-container);
   color: var(--accent-on-container);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   margin-top: 2px;
   flex-shrink: 0;
@@ -1033,7 +1047,7 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   gap: 6px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-secondary);
 }
@@ -1044,7 +1058,7 @@ body.is-resizing-pane * {
   outline: none;
   background: transparent;
   font-family: var(--font-display);
-  font-size: 24px;
+  font-size: 1.5rem;
   font-weight: 800;
   letter-spacing: -0.025em;
   color: var(--text-primary);
@@ -1069,7 +1083,7 @@ body.is-resizing-pane * {
   height: 24px;
   padding: 0 9px;
   border-radius: 999px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 600;
   background: var(--surface-container);
   color: var(--text-secondary);
@@ -1140,7 +1154,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-primary);
   background: var(--surface-sheet);
@@ -1212,7 +1226,7 @@ body.is-resizing-pane * {
 }
 
 .m3-dropdown-header {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
@@ -1236,7 +1250,7 @@ body.is-resizing-pane * {
   gap: 8px;
   padding: 7px 10px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
   transition: background 0.12s ease, color 0.12s ease;
@@ -1259,7 +1273,7 @@ body.is-resizing-pane * {
 }
 
 .m3-dropdown-badge {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   padding: 1px 6px;
   border-radius: 999px;
@@ -1279,7 +1293,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   background: var(--surface-container-high);
   color: var(--text-primary);
@@ -1308,29 +1322,30 @@ body.is-resizing-pane * {
 }
 
 .event-popover-title {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 700;
   color: var(--text-secondary);
   padding: 2px 6px 4px;
 }
 
-/* TipTap Editor Body — compact default line-height */
+/* TipTap Editor Body — configurable default font-size & line-height */
 .editor-body-scroll {
   flex: 1;
   overflow-y: auto;
   padding: 4px 28px 36px;
+  font-size: var(--note-default-font-size, 13px);
 }
 
 .tiptap {
   outline: none;
   min-height: 320px;
-  font-size: inherit;
-  line-height: 1.2;
+  font-size: var(--note-default-font-size, 13px);
+  line-height: var(--note-default-line-height, 1.2);
   color: var(--text-primary);
 }
 
 .tiptap p {
-  margin: 0 0 4px;
+  margin: 0 0 var(--note-default-p-gap, 4px);
 }
 
 .tiptap p.is-editor-empty:first-child::before {
@@ -1369,7 +1384,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  height: 1.2em;
+  height: calc(var(--note-default-line-height, 1.2) * 1em);
   margin: 0;
   padding: 0;
   user-select: none;
@@ -1471,14 +1486,14 @@ body.is-resizing-pane * {
 
 .login-title {
   font-family: var(--font-display);
-  font-size: 22px;
+  font-size: 1.375rem;
   font-weight: 800;
   letter-spacing: -0.025em;
   margin: 0;
 }
 
 .login-subtitle {
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   color: var(--text-secondary);
   margin: 0;
   line-height: 1.5;
@@ -1497,7 +1512,7 @@ body.is-resizing-pane * {
   background: var(--accent);
   color: #ffffff;
   font-weight: 700;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1521,7 +1536,7 @@ body.is-resizing-pane * {
   background: var(--surface-container);
   color: var(--text-primary);
   font-weight: 600;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1567,7 +1582,7 @@ body.is-resizing-pane * {
 
 .modal-title {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 800;
   margin: 0;
 }
@@ -1579,7 +1594,7 @@ body.is-resizing-pane * {
 }
 
 .field-label {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-secondary);
 }
@@ -1590,7 +1605,7 @@ body.is-resizing-pane * {
   border-radius: 12px;
   border: 1px solid var(--outline);
   background: var(--surface-container-low);
-  font-size: 13px;
+  font-size: 0.8125rem;
   outline: none;
   transition: border-color 0.15s ease, background 0.15s ease;
 }
@@ -1613,7 +1628,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 7px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   border: 1.5px solid transparent;
   background: var(--surface-container-low);
@@ -1628,7 +1643,7 @@ body.is-resizing-pane * {
   border-radius: 12px;
   background: var(--danger-bg);
   color: var(--danger);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
 }
 
@@ -1637,7 +1652,7 @@ body.is-resizing-pane * {
   border-radius: 14px;
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-secondary);
   line-height: 1.5;
 }
@@ -1704,7 +1719,7 @@ body.is-resizing-pane * {
 
 .m3-dropdown-empty {
   padding: 8px 10px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   line-height: 1.4;
   color: var(--text-muted);
 }
@@ -1722,7 +1737,7 @@ body.is-resizing-pane * {
   border-radius: 999px;
   background: var(--text-primary);
   color: var(--surface-sheet);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
   box-shadow: var(--shadow-modal);
   animation: m3ToastIn 0.18s cubic-bezier(0.2, 0, 0, 1);
@@ -1744,7 +1759,7 @@ body.is-resizing-pane * {
   border-radius: 999px;
   background: var(--accent-container);
   color: var(--accent-on-container);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 700;
   transition: filter 0.12s ease;
 }
@@ -1788,7 +1803,7 @@ body.is-resizing-pane * {
   align-items: center;
   gap: 6px;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 800;
   color: var(--text-primary);
   margin-right: 2px;
@@ -1797,7 +1812,7 @@ body.is-resizing-pane * {
 .giornata-date-pill {
   height: 28px;
   padding: 0 11px;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 
 .giornata-cal-popover {
@@ -1856,7 +1871,7 @@ body.is-resizing-pane * {
   background: var(--accent-subtle);
   border: 1px solid var(--accent-container);
   color: var(--accent);
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 700;
   cursor: pointer;
   transition: background 0.14s ease, border-color 0.14s ease, transform 0.1s ease;
@@ -1925,7 +1940,7 @@ body.is-resizing-pane * {
 }
 
 .giornata-today-chip {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -1939,7 +1954,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1953,7 +1968,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 800;
   letter-spacing: 0.04em;
   text-transform: uppercase;
@@ -1966,7 +1981,7 @@ body.is-resizing-pane * {
 
 .giornata-date-heading {
   font-family: var(--font-display);
-  font-size: 17px;
+  font-size: 1.0625rem;
   font-weight: 800;
   letter-spacing: -0.02em;
   text-transform: capitalize;
@@ -1992,7 +2007,7 @@ body.is-resizing-pane * {
 .giornata-add-btn {
   height: 26px;
   padding: 0 10px;
-  font-size: 11.5px;
+  font-size: 0.71875rem;
 }
 
 .giornata-events-list,
@@ -2040,7 +2055,7 @@ body.is-resizing-pane * {
 
 .giornata-event-title {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   color: var(--text-primary);
 }
@@ -2052,7 +2067,7 @@ body.is-resizing-pane * {
   outline: none;
   background: transparent;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   color: var(--text-primary);
   padding: 2px 6px;
@@ -2075,7 +2090,7 @@ body.is-resizing-pane * {
   gap: 6px;
   padding: 5px 8px;
   border-radius: 10px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-muted);
   text-align: left;
@@ -2123,7 +2138,7 @@ body.is-resizing-pane * {
   outline: none;
   background: transparent;
   font-family: var(--font-display);
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 700;
   letter-spacing: -0.015em;
   color: var(--text-primary);
@@ -2137,7 +2152,7 @@ body.is-resizing-pane * {
 }
 
 .giornata-saved-time {
-  font-size: 10.5px;
+  font-size: 0.65625rem;
   font-weight: 600;
   color: var(--text-muted);
   margin-right: 2px;
@@ -2174,7 +2189,7 @@ body.is-resizing-pane * {
   gap: 6px;
   padding: 7px 12px;
   border-radius: 12px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 500;
   color: var(--text-muted);
   background: transparent;
@@ -2244,7 +2259,7 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 3px;
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 700;
   padding: 2px 7px;
   border-radius: 999px;
@@ -2646,7 +2661,7 @@ body.is-resizing-pane * {
   height: 24px;
   padding: 0 10px;
   border-radius: 999px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   color: var(--text-primary);
   background: var(--surface-container);
@@ -2672,7 +2687,7 @@ body.is-resizing-pane * {
   border: 1px solid var(--danger);
   border-radius: 8px;
   padding: 4px 10px;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   white-space: nowrap;
 }
@@ -2718,7 +2733,7 @@ body.is-resizing-pane * {
   border-radius: 999px;
   background: var(--surface-container);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 700;
   margin-right: 4px;
   flex-shrink: 0;
@@ -2785,7 +2800,7 @@ body.is-resizing-pane * {
 }
 
 .section-color-popover-title {
-  font-size: 11.5px;
+  font-size: 0.71875rem;
   font-weight: 700;
   color: var(--text-secondary);
   margin-bottom: 8px;
@@ -2862,7 +2877,7 @@ body.is-resizing-pane * {
 }
 
 .date-block-cal-selected {
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
   color: var(--text-secondary);
   text-transform: capitalize;
@@ -2873,7 +2888,7 @@ body.is-resizing-pane * {
   width: 100%;
   justify-content: center;
   height: 30px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
 }
 
 /* ==================== EDITABLE EVENT TIME CHIP ==================== */
@@ -2905,7 +2920,7 @@ body.is-resizing-pane * {
   background: transparent;
   color: var(--text-primary);
   font-family: var(--font-sans);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
   padding: 0;
   width: 68px;
@@ -2913,7 +2928,7 @@ body.is-resizing-pane * {
 }
 
 .editable-time-sep {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-muted);
   user-select: none;
 }
@@ -3036,7 +3051,7 @@ body.is-resizing-pane * {
 }
 
 .note-date-today-chip {
-  font-size: 10px;
+  font-size: 0.625rem;
   font-weight: 800;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -3053,7 +3068,7 @@ body.is-resizing-pane * {
 
 .note-date-block-heading {
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   text-transform: capitalize;
   color: var(--text-primary);
@@ -3124,7 +3139,7 @@ body.is-resizing-pane * {
   outline: none;
   background: transparent;
   font-family: var(--font-display);
-  font-size: 14px;
+  font-size: 0.875rem;
   font-weight: 700;
   color: var(--text-primary);
   padding: 2px 6px;
@@ -3167,7 +3182,7 @@ body.is-resizing-pane * {
   border-radius: 999px;
   background: var(--accent-container);
   color: var(--accent-on-container);
-  font-size: 11px;
+  font-size: 0.6875rem;
   font-weight: 700;
   transition: filter 0.12s ease;
 }
@@ -3348,7 +3363,7 @@ body.is-resizing-pane * {
   .cmd-trigger {
     height: 34px;
     padding: 0 10px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 
   .top-actions {
@@ -3455,7 +3470,7 @@ body.is-resizing-pane * {
   }
 
   .giornata-date-heading {
-    font-size: 15.5px;
+    font-size: 0.96875rem;
   }
 
   .giornata-event-card,
@@ -3517,7 +3532,7 @@ body.is-resizing-pane * {
   }
 
   .editor-title-input {
-    font-size: 20px;
+    font-size: 1.25rem;
   }
 
   .toolbar-wrap {
@@ -3622,14 +3637,14 @@ body.is-resizing-pane * {
 .cloud-gate-title {
   margin: 2px 0 0;
   font-family: var(--font-display);
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   color: var(--text-primary);
 }
 
 .cloud-gate-desc {
   margin: 0;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   line-height: 1.5;
   color: var(--text-secondary);
 }
@@ -3640,7 +3655,7 @@ body.is-resizing-pane * {
   border-radius: 12px;
   background: var(--accent-subtle);
   color: var(--text-primary);
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
 }
 
@@ -3650,7 +3665,7 @@ body.is-resizing-pane * {
   border-radius: 12px;
   background: var(--danger-bg);
   color: var(--danger);
-  font-size: 12px;
+  font-size: 0.75rem;
   word-break: break-word;
 }
 
@@ -3666,7 +3681,7 @@ body.is-resizing-pane * {
   width: 100%;
   height: 38px;
   justify-content: center;
-  font-size: 13.5px;
+  font-size: 0.84375rem;
   font-weight: 700;
 }
 
@@ -3689,8 +3704,162 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   gap: 8px;
-  font-size: 12.5px;
+  font-size: 0.78125rem;
   font-weight: 600;
 }
 
+/* ==================== SETTINGS MENU & PREFERENCES ==================== */
+.settings-tabs {
+  display: flex;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-container);
+  border: 1px solid var(--outline);
+}
 
+.settings-tab {
+  flex: 1;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background 0.16s ease, color 0.16s ease, box-shadow 0.16s ease;
+}
+
+.settings-tab:hover {
+  color: var(--text-primary);
+  background: color-mix(in srgb, var(--surface-elevated) 60%, transparent);
+}
+
+.settings-tab.active {
+  background: var(--surface-elevated);
+  color: var(--primary);
+  box-shadow: var(--shadow-sm);
+}
+
+.settings-section-card {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px 16px;
+  border-radius: 16px;
+  background: var(--surface-container-low, var(--surface-container));
+  border: 1px solid var(--outline);
+}
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 14px;
+  flex-wrap: wrap;
+}
+
+.settings-row-info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 160px;
+  flex: 1;
+}
+
+.settings-row-title {
+  font-size: 0.84375rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.settings-row-desc {
+  font-size: 0.75rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.settings-segmented {
+  display: inline-flex;
+  padding: 3px;
+  border-radius: 12px;
+  background: var(--surface);
+  border: 1px solid var(--outline);
+  gap: 3px;
+}
+
+.settings-seg-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-radius: 9px;
+  font-size: 0.78125rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  transition: background 0.15s ease, color 0.15s ease;
+  white-space: nowrap;
+}
+
+.settings-seg-btn:hover {
+  color: var(--text-primary);
+}
+
+.settings-seg-btn.active {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+}
+
+.settings-select {
+  height: 34px;
+  padding: 0 12px;
+  border-radius: 10px;
+  border: 1px solid var(--outline);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  cursor: pointer;
+  outline: none;
+}
+
+.settings-select:focus {
+  border-color: var(--primary);
+}
+
+.settings-note-preview {
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--surface-elevated);
+  border: 1px dashed var(--outline);
+  color: var(--text-primary);
+}
+
+.settings-note-preview p {
+  margin: 0;
+}
+
+.settings-icon-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-secondary);
+  background: var(--surface-container);
+  border: 1px solid var(--outline);
+  transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+}
+
+.settings-icon-btn:hover {
+  background: var(--primary-container);
+  color: var(--on-primary-container);
+  border-color: color-mix(in srgb, var(--primary) 35%, transparent);
+}
