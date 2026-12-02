@@ -47,7 +47,11 @@ import {
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
 } from '../extensions/editorExtensions';
-import { exportSingleNoteTxt } from '../utils/exportNotes';
+import {
+  exportSingleNoteMarkdown,
+  exportSingleNoteTxt,
+  exportSingleNoteWord,
+} from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
 import type { CalendarEvent, Note, Section } from '../types';
@@ -124,7 +128,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     const end = endOfWeek(endOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
     return eachDayOfInterval({ start, end });
   }, [dateBlockMonthDate]);
-  const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | null>(null);
+  const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
 
@@ -389,15 +393,74 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               )}
             </div>
 
-            <button
-              type="button"
-              className="pill-btn"
-              style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
-              title="Esporta questa nota in formato .txt"
-              onClick={() => exportSingleNoteTxt(note, section)}
-            >
-              <Download size={12} /> Esporta .txt
-            </button>
+            {/* Export Note (.txt, .md, .doc Word) */}
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`pill-btn ${headerMenu === 'export' ? 'tonal' : ''}`}
+                style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
+                title="Esporta questa nota (.txt, .md, Word)"
+                onClick={() => setHeaderMenu((m) => (m === 'export' ? null : 'export'))}
+              >
+                <Download size={12} /> Esporta
+                <ChevronDown
+                  size={11}
+                  className={`m3-dropdown-chevron ${headerMenu === 'export' ? 'open' : ''}`}
+                />
+              </button>
+
+              {headerMenu === 'export' && (
+                <div
+                  className="m3-dropdown-menu section-action-menu right-aligned"
+                  role="menu"
+                  aria-label="Esporta nota"
+                >
+                  <div className="m3-dropdown-header">Esporta nota come...</div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setHeaderMenu(null);
+                      exportSingleNoteWord(note, section);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Word</span>
+                      <span className="m3-dropdown-badge">.doc</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setHeaderMenu(null);
+                      exportSingleNoteMarkdown(note, section);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Markdown</span>
+                      <span className="m3-dropdown-badge">.md</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setHeaderMenu(null);
+                      exportSingleNoteTxt(note, section);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Testo semplice</span>
+                      <span className="m3-dropdown-badge">.txt</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
             <button
               type="button"
               className="icon-btn-sm"

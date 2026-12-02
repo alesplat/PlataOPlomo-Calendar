@@ -1,5 +1,6 @@
-import { format, parseISO } from 'date-fns';
+import { format, isValid, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
+import { SECTION_PALETTES } from '../theme';
 import type { Note, Section } from '../types';
 
 function sanitizeFilename(name: string): string {
@@ -22,17 +23,82 @@ function triggerDownload(filename: string, content: string, mime = 'text/plain;c
   setTimeout(() => URL.revokeObjectURL(url), 1000);
 }
 
+function formatDateHeadingIt(iso: string): string {
+  try {
+    const parsed = parseISO(iso);
+    if (!isValid(parsed)) return iso;
+    const formatted = format(parsed, 'EEEE d MMMM yyyy', { locale: it });
+    return formatted.charAt(0).toUpperCase() + formatted.slice(1);
+  } catch {
+    return iso;
+  }
+}
+
+function escapeHtml(raw: string): string {
+  return raw
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
+function hasBlockChildren(el: HTMLElement): boolean {
+  return Array.from(el.children).some((child) => {
+    const t = child.tagName.toLowerCase();
+    return (
+      t === 'p' ||
+      t === 'div' ||
+      t === 'ul' ||
+      t === 'ol' ||
+      t === 'h1' ||
+      t === 'h2' ||
+      t === 'h3' ||
+      t === 'blockquote' ||
+      t === 'hr'
+    );
+  });
+}
+
+function buildDateBlockHeaderText(el: HTMLElement): string {
+  const dateIso = el.getAttribute('data-date') || '';
+  const title = (el.getAttribute('data-title') || '').trim();
+  const startTime = (el.getAttribute('data-start-time') || '').trim();
+  const endTime = (el.getAttribute('data-end-time') || '').trim();
+
+  const parts: string[] = [];
+  if (dateIso) parts.push(formatDateHeadingIt(dateIso));
+  if (startTime) parts.push(endTime ? `${startTime}–${endTime}` : startTime);
+  const meta = parts.join(' · ');
+  if (title && meta) return `${meta} — ${title}`;
+  return title || meta || 'Blocco data';
+}
+
 export function htmlToPlainText(html: string): string {
   const doc = new DOMParser().parseFromString(html || '', 'text/html');
   const lines: string[] = [];
 
   const walk = (node: Node) => {
     if (node.nodeType === Node.TEXT_NODE) {
-      return node.textContent || '';
+      const t = (node.textContent || '').trim();
+      if (t) lines.push(t);
+      return;
     }
-    if (node.nodeType !== Node.ELEMENT_NODE) return '';
+    if (node.nodeType !== Node.ELEMENT_NODE) return;
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
+
+    if (tag === 'div' && el.getAttribute('data-type') === 'date-section') {
+      const heading = buildDateBlockHeaderText(el);
+      if (lines.length > 0 && lines[lines.length - 1] !== '') {
+        lines.push('');
+      }
+      lines.push(`=== ${heading} ===`);
+      Array.from(el.childNodes).forEach((child) => walk(child));
+      if (lines[lines.length - 1] !== '') {
+        lines.push('');
+      }
+      return;
+    }
 
     if (tag === 'ul' && el.getAttribute('data-type') === 'taskList') {
       Array.from(el.children).forEach((li) => {
@@ -41,7 +107,7 @@ export function htmlToPlainText(html: string): string {
         if (text) lines.push(`${checked ? '[x]' : '[ ]'} ${text}`);
       });
       lines.push('');
-      return '';
+      return;
     }
 
     if (tag === 'ul') {
@@ -50,22 +116,41 @@ export function htmlToPlainText(html: string): string {
         if (text) lines.push(`- ${text}`);
       });
       lines.push('');
-      return '';
+      return;
+    }
+
+    if (tag === 'ol') {
+      Array.from(el.children).forEach((li, idx) => {
+        const text = (li.textContent || '').trim();
+        if (text) lines.push(`${idx + 1}. ${text}`);
+      });
+      lines.push('');
+      return;
+    }
+
+    if (tag === 'img') {
+      const alt = (el.getAttribute('alt') || '').trim();
+      lines.push(alt ? `[Immagine: ${alt}]` : '[Immagine]');
+      return;
+    }
+
+    if (tag === 'div' && hasBlockChildren(el)) {
+      Array.from(el.childNodes).forEach((child) => walk(child));
+      return;
     }
 
     if (tag === 'p' || tag === 'div' || tag === 'h1' || tag === 'h2' || tag === 'h3') {
       const text = (el.textContent || '').trim();
       lines.push(text);
-      return '';
+      return;
     }
 
     if (tag === 'br') {
       lines.push('');
-      return '';
+      return;
     }
 
     Array.from(el.childNodes).forEach((child) => walk(child));
-    return '';
   };
 
   Array.from(doc.body.childNodes).forEach((child) => walk(child));
@@ -84,6 +169,11 @@ export function htmlToMarkdown(html: string): string {
     if (node.nodeType !== Node.ELEMENT_NODE) return '';
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
+    if (tag === 'img') {
+      const src = el.getAttribute('src') || '';
+      const alt = el.getAttribute('alt') || 'immagine';
+      return src ? `![${alt}](${src})` : '';
+    }
     const inner = Array.from(el.childNodes).map(inlineMd).join('');
     if (tag === 'strong' || tag === 'b') return `**${inner}**`;
     if (tag === 'em' || tag === 'i') return `*${inner}*`;
@@ -93,7 +183,7 @@ export function htmlToMarkdown(html: string): string {
     return inner;
   };
 
-  Array.from(doc.body.childNodes).forEach((node) => {
+  const walkBlock = (node: Node) => {
     if (node.nodeType !== Node.ELEMENT_NODE) {
       const t = (node.textContent || '').trim();
       if (t) lines.push(t);
@@ -101,6 +191,20 @@ export function htmlToMarkdown(html: string): string {
     }
     const el = node as HTMLElement;
     const tag = el.tagName.toLowerCase();
+
+    if (tag === 'div' && el.getAttribute('data-type') === 'date-section') {
+      const heading = buildDateBlockHeaderText(el);
+      if (lines.length > 0 && lines[lines.length - 1] !== '') {
+        lines.push('');
+      }
+      lines.push(`### ${heading}`);
+      lines.push('');
+      Array.from(el.childNodes).forEach((child) => walkBlock(child));
+      if (lines[lines.length - 1] !== '') {
+        lines.push('');
+      }
+      return;
+    }
 
     if (tag === 'ul' && el.getAttribute('data-type') === 'taskList') {
       Array.from(el.children).forEach((li) => {
@@ -110,20 +214,50 @@ export function htmlToMarkdown(html: string): string {
         if (text) lines.push(`- [${checked ? 'x' : ' '}] ${text}`);
       });
       lines.push('');
-    } else if (tag === 'ul') {
+      return;
+    }
+
+    if (tag === 'ul') {
       Array.from(el.children).forEach((li) => {
         const text = Array.from(li.childNodes).map(inlineMd).join('').trim();
         if (text) lines.push(`- ${text}`);
       });
       lines.push('');
-    } else {
+      return;
+    }
+
+    if (tag === 'ol') {
+      Array.from(el.children).forEach((li, idx) => {
+        const text = Array.from(li.childNodes).map(inlineMd).join('').trim();
+        if (text) lines.push(`${idx + 1}. ${text}`);
+      });
+      lines.push('');
+      return;
+    }
+
+    if (tag === 'h1' || tag === 'h2' || tag === 'h3') {
+      const level = tag === 'h1' ? '#' : tag === 'h2' ? '##' : '###';
       const text = inlineMd(el).trim();
       if (text) {
-        lines.push(text);
+        lines.push(`${level} ${text}`);
         lines.push('');
       }
+      return;
     }
-  });
+
+    if (tag === 'div' && hasBlockChildren(el)) {
+      Array.from(el.childNodes).forEach((child) => walkBlock(child));
+      return;
+    }
+
+    const text = inlineMd(el).trim();
+    if (text) {
+      lines.push(text);
+      lines.push('');
+    }
+  };
+
+  Array.from(doc.body.childNodes).forEach((node) => walkBlock(node));
 
   return lines
     .join('\n')
@@ -131,8 +265,120 @@ export function htmlToMarkdown(html: string): string {
     .trim();
 }
 
+function renderContentHtmlForWord(html: string, accentColor: string, accentSubtle: string): string {
+  const doc = new DOMParser().parseFromString(html || '', 'text/html');
+
+  // Transform TipTap task lists into Word-friendly clean checklists
+  doc.querySelectorAll<HTMLElement>('ul[data-type="taskList"]').forEach((ul) => {
+    const table = doc.createElement('table');
+    table.setAttribute('cellpadding', '0');
+    table.setAttribute('cellspacing', '0');
+    table.setAttribute(
+      'style',
+      'border-collapse:collapse;margin:4px 0 8px 0;width:100%;'
+    );
+    Array.from(ul.children).forEach((li) => {
+      const checked = li.getAttribute('data-checked') === 'true';
+      const contentEl = li.querySelector('div') || li;
+      const tr = doc.createElement('tr');
+
+      const tdBox = doc.createElement('td');
+      tdBox.setAttribute(
+        'style',
+        `width:22px;vertical-align:top;padding:2px 6px 2px 0;font-size:13pt;line-height:1.3;color:${
+          checked ? accentColor : '#757b84'
+        };`
+      );
+      tdBox.textContent = checked ? '☑' : '☐';
+
+      const tdText = doc.createElement('td');
+      tdText.setAttribute(
+        'style',
+        `vertical-align:top;padding:2px 0;font-size:10.5pt;line-height:1.45;color:${
+          checked ? '#6b7280' : '#1b1d20'
+        };${checked ? 'text-decoration:line-through;' : ''}`
+      );
+      tdText.innerHTML = contentEl.innerHTML;
+      // Flatten inner <p> margin inside checklist cells
+      tdText.querySelectorAll('p').forEach((p) => {
+        p.setAttribute('style', 'margin:0;padding:0;');
+      });
+
+      tr.appendChild(tdBox);
+      tr.appendChild(tdText);
+      table.appendChild(tr);
+    });
+    ul.replaceWith(table);
+  });
+
+  // Transform embedded DateSectionBlocks into styled cards matching the Giorno UI
+  doc.querySelectorAll<HTMLElement>('div[data-type="date-section"]').forEach((block) => {
+    const dateIso = block.getAttribute('data-date') || '';
+    const title = (block.getAttribute('data-title') || '').trim();
+    const startTime = (block.getAttribute('data-start-time') || '').trim();
+    const endTime = (block.getAttribute('data-end-time') || '').trim();
+    const dateLabel = dateIso ? formatDateHeadingIt(dateIso) : '';
+    const timeLabel = startTime ? (endTime ? `${startTime} – ${endTime}` : startTime) : '';
+
+    const wrapper = doc.createElement('table');
+    wrapper.setAttribute('cellpadding', '0');
+    wrapper.setAttribute('cellspacing', '0');
+    wrapper.setAttribute(
+      'style',
+      `width:100%;border-collapse:collapse;margin:12px 0;background:${accentSubtle};border:1px solid #d9dce1;border-left:4px solid ${accentColor};`
+    );
+
+    const trHead = doc.createElement('tr');
+    const tdHead = doc.createElement('td');
+    tdHead.setAttribute(
+      'style',
+      `padding:8px 12px 6px 12px;border-bottom:1px solid #e2e5ea;font-family:Calibri,'Segoe UI',Arial,sans-serif;`
+    );
+
+    let headHtml = `<span style="font-size:10.5pt;font-weight:700;color:${accentColor};">${escapeHtml(
+      dateLabel
+    )}</span>`;
+    if (timeLabel) {
+      headHtml += ` <span style="display:inline-block;margin-left:8px;padding:1px 7px;background:#eef1f5;color:${accentColor};font-size:9pt;font-weight:700;">${escapeHtml(
+        timeLabel
+      )}</span>`;
+    }
+    if (title) {
+      headHtml += ` <span style="margin-left:8px;font-size:10.5pt;font-weight:700;color:#1b1d20;">${escapeHtml(
+        title
+      )}</span>`;
+    }
+    tdHead.innerHTML = headHtml;
+    trHead.appendChild(tdHead);
+    wrapper.appendChild(trHead);
+
+    const trBody = doc.createElement('tr');
+    const tdBody = doc.createElement('td');
+    tdBody.setAttribute('style', 'padding:8px 12px 10px 12px;');
+    tdBody.innerHTML = block.innerHTML;
+    trBody.appendChild(tdBody);
+    wrapper.appendChild(trBody);
+
+    block.replaceWith(wrapper);
+  });
+
+  // Normalize images so Word renders them cleanly within page bounds
+  doc.querySelectorAll<HTMLImageElement>('img').forEach((img) => {
+    const dataWidth = img.getAttribute('data-width');
+    const parsedW = dataWidth ? parseInt(dataWidth, 10) : NaN;
+    const widthStyle =
+      !Number.isNaN(parsedW) && parsedW > 0 ? `width:${Math.min(parsedW, 560)}px;` : '';
+    img.setAttribute(
+      'style',
+      `${widthStyle}max-width:100%;height:auto;display:block;margin:8px 0;`
+    );
+  });
+
+  return doc.body.innerHTML;
+}
+
 export function exportSingleNoteTxt(note: Note, section: Section): void {
-  const dateLabel = format(parseISO(note.dateIso), 'EEEE d MMMM yyyy', { locale: it });
+  const dateLabel = formatDateHeadingIt(note.dateIso);
   const headerLines = [
     `Titolo: ${note.title.trim() || 'Nota senza titolo'}`,
     `Sezione: ${section.name}`,
@@ -140,14 +386,108 @@ export function exportSingleNoteTxt(note: Note, section: Section): void {
   ];
   if (note.linkedEvent) {
     const prov = note.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Microsoft Teams';
-    headerLines.push(
-      `Evento: ${note.linkedEvent.title} (${prov}, ${note.linkedEvent.startTime}–${note.linkedEvent.endTime})`
-    );
+    const timeStr = note.linkedEvent.endTime
+      ? `${note.linkedEvent.startTime}–${note.linkedEvent.endTime}`
+      : note.linkedEvent.startTime;
+    headerLines.push(`Evento: ${note.linkedEvent.title} (${prov}, ${timeStr})`);
   }
   const body = htmlToPlainText(note.contentHtml);
   const full = `${headerLines.join('\n')}\n${'-'.repeat(48)}\n\n${body}\n`;
   const fname = `${note.dateIso}_${sanitizeFilename(note.title || 'nota')}.txt`;
   triggerDownload(fname, full, 'text/plain;charset=utf-8');
+}
+
+export function exportSingleNoteMarkdown(note: Note, section: Section): void {
+  const dateLabel = formatDateHeadingIt(note.dateIso);
+  const chunks: string[] = [
+    `# ${note.title.trim() || 'Nota senza titolo'}`,
+    '',
+    `**Sezione:** ${section.name}  `,
+    `**Data:** ${dateLabel}`,
+  ];
+  if (note.linkedEvent) {
+    const prov = note.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Microsoft Teams';
+    const timeStr = note.linkedEvent.endTime
+      ? `${note.linkedEvent.startTime}–${note.linkedEvent.endTime}`
+      : note.linkedEvent.startTime;
+    chunks.push(`**Evento:** ${note.linkedEvent.title} (${prov}, ${timeStr})`);
+  }
+  chunks.push('');
+  chunks.push('---');
+  chunks.push('');
+  chunks.push(htmlToMarkdown(note.contentHtml) || '_(Nota vuota)_');
+  chunks.push('');
+
+  const fname = `${note.dateIso}_${sanitizeFilename(note.title || 'nota')}.md`;
+  triggerDownload(fname, chunks.join('\n'), 'text/markdown;charset=utf-8');
+}
+
+export function exportSingleNoteWord(note: Note, section: Section): void {
+  const pal = SECTION_PALETTES[section.color] || SECTION_PALETTES.slate;
+  const accent = pal.light.primary;
+  const accentSubtle = pal.light.subtle;
+  const dateLabel = formatDateHeadingIt(note.dateIso);
+  const titleText = note.title.trim() || 'Nota senza titolo';
+  const bodyHtml = renderContentHtmlForWord(note.contentHtml || '<p></p>', accent, accentSubtle);
+
+  let eventHtml = '';
+  if (note.linkedEvent) {
+    const prov = note.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Microsoft Teams';
+    const timeStr = note.linkedEvent.endTime
+      ? `${note.linkedEvent.startTime} – ${note.linkedEvent.endTime}`
+      : note.linkedEvent.startTime;
+    eventHtml = `<p style="margin:4px 0 0 0;font-size:9.5pt;color:${accent};font-weight:600;">${escapeHtml(
+      prov
+    )} · ${escapeHtml(note.linkedEvent.title)} (${escapeHtml(timeStr)})</p>`;
+  }
+
+  const wordDoc = `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office"
+xmlns:w="urn:schemas-microsoft-com:office:word"
+xmlns="http://www.w3.org/TR/REC-html40">
+<head>
+<meta charset="utf-8" />
+<title>${escapeHtml(titleText)}</title>
+<!--[if gte mso 9]>
+<xml>
+  <w:WordDocument>
+    <w:View>Print</w:View>
+    <w:Zoom>100</w:Zoom>
+    <w:DoNotOptimizeForBrowser/>
+  </w:WordDocument>
+</xml>
+<![endif]-->
+<style>
+  @page { margin: 2cm; }
+  body {
+    font-family: Calibri, 'Segoe UI', Arial, sans-serif;
+    font-size: 10.5pt;
+    line-height: 1.5;
+    color: #1b1d20;
+    margin: 0;
+  }
+  p { margin: 0 0 6pt 0; }
+  ul, ol { margin: 4pt 0 8pt 18pt; padding: 0; }
+  li { margin: 2pt 0; }
+  h1 { font-size: 18pt; margin: 0 0 8pt 0; }
+  h2 { font-size: 14pt; margin: 12pt 0 6pt 0; }
+  h3 { font-size: 11.5pt; margin: 10pt 0 4pt 0; }
+</style>
+</head>
+<body>
+  <div style="border-bottom:2px solid ${accent};padding-bottom:10px;margin-bottom:14px;">
+    <p style="margin:0 0 4px 0;font-size:9pt;color:#5f6670;">
+      <span style="color:${accent};font-weight:700;">● ${escapeHtml(section.name)}</span>
+      &nbsp;›&nbsp;${escapeHtml(dateLabel)}
+    </p>
+    <h1 style="margin:0;font-size:20pt;font-weight:700;color:#111315;">${escapeHtml(titleText)}</h1>
+    ${eventHtml}
+  </div>
+  <div>${bodyHtml}</div>
+</body>
+</html>`;
+
+  const fname = `${note.dateIso}_${sanitizeFilename(note.title || 'nota')}.doc`;
+  triggerDownload(fname, wordDoc, 'application/msword;charset=utf-8');
 }
 
 export function exportSectionMarkdown(section: Section, notes: Note[]): void {
@@ -162,7 +502,7 @@ export function exportSectionMarkdown(section: Section, notes: Note[]): void {
   ];
 
   for (const n of sorted) {
-    const dateLabel = format(parseISO(n.dateIso), 'EEEE d MMMM yyyy', { locale: it });
+    const dateLabel = formatDateHeadingIt(n.dateIso);
     chunks.push(`---`);
     chunks.push(`## ${n.title.trim() || 'Nota senza titolo'}`);
     chunks.push(`**Data:** ${dateLabel}`);
@@ -194,7 +534,7 @@ export function exportSectionTxt(section: Section, notes: Note[]): void {
   ];
 
   for (const n of sorted) {
-    const dateLabel = format(parseISO(n.dateIso), 'EEEE d MMMM yyyy', { locale: it });
+    const dateLabel = formatDateHeadingIt(n.dateIso);
     chunks.push(`[${dateLabel}] ${n.title.trim() || 'Nota senza titolo'}`);
     if (n.linkedEvent) {
       const prov = n.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Microsoft Teams';

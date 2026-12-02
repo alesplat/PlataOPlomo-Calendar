@@ -25,7 +25,11 @@ import {
   Unlink,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
-import { exportSingleNoteTxt } from '../utils/exportNotes';
+import {
+  exportSingleNoteMarkdown,
+  exportSingleNoteTxt,
+  exportSingleNoteWord,
+} from '../utils/exportNotes';
 import { useDateBlockContext } from '../utils/dateBlockContext';
 import { EditableTimeChip } from '../components/EditableTimeChip';
 import type { Note } from '../types';
@@ -103,7 +107,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   const actionsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
 
@@ -225,9 +229,10 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     );
   };
 
-  const handleExportTxt = (e: React.MouseEvent) => {
+  const handleExport = (fmt: 'txt' | 'md' | 'word', e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    setMenu(null);
     const currentSec = sections.find((s) => s.id === activeSectionId) || sections[0];
     const now = new Date().toISOString();
     const pseudoNote: Note = {
@@ -236,11 +241,23 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       dateIso,
       title: title.trim() || `Blocco data · ${dateHeading}`,
       contentHtml: serializeInnerHtml(),
-      linkedEvent: null,
+      linkedEvent: startTime
+        ? {
+            id: 'date-block-event',
+            provider: 'google',
+            title: title.trim() || 'Appuntamento',
+            dateIso,
+            startTime,
+            endTime: endTime || '',
+            attendees: [],
+          }
+        : null,
       createdAt: now,
       updatedAt: now,
     };
-    exportSingleNoteTxt(pseudoNote, currentSec);
+    if (fmt === 'word') exportSingleNoteWord(pseudoNote, currentSec);
+    else if (fmt === 'md') exportSingleNoteMarkdown(pseudoNote, currentSec);
+    else exportSingleNoteTxt(pseudoNote, currentSec);
   };
 
   const handleUnlinkBlock = (e: React.MouseEvent) => {
@@ -652,16 +669,62 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               )}
             </div>
 
-            {/* Export .txt */}
-            <button
-              type="button"
-              className="icon-btn-sm"
-              title="Esporta blocco (.txt)"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={handleExportTxt}
-            >
-              <Download size={12} />
-            </button>
+            {/* Export (.doc Word, .md, .txt) */}
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`icon-btn-sm ${menu === 'export' ? 'active-tonal' : ''}`}
+                title="Esporta blocco (.doc Word, .md, .txt)"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setMenu((m) => (m === 'export' ? null : 'export'));
+                }}
+              >
+                <Download size={12} />
+              </button>
+              {menu === 'export' && (
+                <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+                  <div className="m3-dropdown-header">Esporta blocco come...</div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => handleExport('word', e)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Word</span>
+                      <span className="m3-dropdown-badge">.doc</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => handleExport('md', e)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Markdown</span>
+                      <span className="m3-dropdown-badge">.md</span>
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => handleExport('txt', e)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>Testo semplice</span>
+                      <span className="m3-dropdown-badge">.txt</span>
+                    </span>
+                  </button>
+                </div>
+              )}
+            </div>
 
             {/* Move to Trash */}
             <button

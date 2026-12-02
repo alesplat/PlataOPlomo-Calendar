@@ -51,7 +51,11 @@ import {
   insertImageFileIntoEditor,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
-import { exportSingleNoteTxt } from '../utils/exportNotes';
+import {
+  exportSingleNoteMarkdown,
+  exportSingleNoteTxt,
+  exportSingleNoteWord,
+} from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
@@ -173,7 +177,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   onCopyNoteIntoNote,
   onRequestDeleteNote,
 }) => {
-  const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -494,14 +498,63 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         )}
       </div>
 
-      <button
-        type="button"
-        className="icon-btn-sm"
-        title="Esporta nota (.txt)"
-        onClick={() => exportSingleNoteTxt(note, section)}
-      >
-        <Download size={12} />
-      </button>
+      <div className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`icon-btn-sm ${menu === 'export' ? 'active-tonal' : ''}`}
+          title="Esporta nota (.doc Word, .md, .txt)"
+          onClick={() => setMenu((m) => (m === 'export' ? null : 'export'))}
+        >
+          <Download size={12} />
+        </button>
+        {menu === 'export' && (
+          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+            <div className="m3-dropdown-header">Esporta nota come...</div>
+            <button
+              type="button"
+              role="menuitem"
+              className="m3-dropdown-item"
+              onClick={() => {
+                setMenu(null);
+                exportSingleNoteWord(note, section);
+              }}
+            >
+              <span className="m3-dropdown-item-main">
+                <span>Word</span>
+                <span className="m3-dropdown-badge">.doc</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="m3-dropdown-item"
+              onClick={() => {
+                setMenu(null);
+                exportSingleNoteMarkdown(note, section);
+              }}
+            >
+              <span className="m3-dropdown-item-main">
+                <span>Markdown</span>
+                <span className="m3-dropdown-badge">.md</span>
+              </span>
+            </button>
+            <button
+              type="button"
+              role="menuitem"
+              className="m3-dropdown-item"
+              onClick={() => {
+                setMenu(null);
+                exportSingleNoteTxt(note, section);
+              }}
+            >
+              <span className="m3-dropdown-item-main">
+                <span>Testo semplice</span>
+                <span className="m3-dropdown-badge">.txt</span>
+              </span>
+            </button>
+          </div>
+        )}
+      </div>
 
       <button
         type="button"
