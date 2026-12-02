@@ -4,8 +4,11 @@ import { backend, nextUpdatedAt, onExternalStorageChange } from './services/back
 import { SECTION_PALETTES } from './theme';
 import {
   appendDateBlockToHtml,
+  encodeTrashedDateBlockContent,
   extractSyncedDateBlocks,
   hasSyncedDateBlock,
+  insertDateBlockAtIndexInHtml,
+  parseTrashedDateBlockContent,
   updateSyncedDateBlockInHtml,
 } from './utils/dateBlockSync';
 import type { DeleteDateBlockEventDetail } from './extensions/DateSectionBlock';
@@ -915,12 +918,24 @@ export const App: React.FC = () => {
         onConfirm: async () => {
           detail.onConfirmRemove();
           const now = nextUpdatedAt();
+          const encodedContent = resolvedActiveNoteId
+            ? encodeTrashedDateBlockContent(
+                {
+                  parentNoteId: resolvedActiveNoteId,
+                  blockIndex: detail.blockIndex,
+                  dateIso: detail.dateIso,
+                  title: detail.title,
+                  syncGroupId: detail.syncGroupId,
+                },
+                detail.contentHtml || ''
+              )
+            : detail.contentHtml || '';
           const trashedNote: Note = {
             id: createId('note'),
             sectionId: activeSection.id,
             dateIso: detail.dateIso,
             title: detail.title.trim() || `Blocco data · ${detail.dateHeading}`,
-            contentHtml: detail.contentHtml || '',
+            contentHtml: encodedContent,
             linkedEvent: null,
             createdAt: now,
             updatedAt: now,
@@ -957,7 +972,7 @@ export const App: React.FC = () => {
       window.removeEventListener('giorno:jump-sync-group', onJumpSyncGroup);
       window.removeEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
     };
-  }, [activeSection.id, handleJumpToNote, scheduleDriveSync, showToast]);
+  }, [activeSection.id, resolvedActiveNoteId, handleJumpToNote, scheduleDriveSync, showToast]);
 
   // Move Note to Trash (with confirmation)
   const handleRequestDeleteNote = useCallback(
@@ -1163,12 +1178,70 @@ export const App: React.FC = () => {
 
   const handleRestoreNote = useCallback(
     async (noteId: string) => {
+      const trashed = allNotesRef.current.find((n) => n.id === noteId);
+      const parsedBlock = parseTrashedDateBlockContent(trashed?.contentHtml);
+
+      if (trashed && parsedBlock) {
+        const parentNote = allNotesRef.current.find(
+          (n) => n.id === parsedBlock.meta.parentNoteId && !n.deleted
+        );
+        if (parentNote) {
+          const now = nextUpdatedAt(parentNote.updatedAt);
+          const restoredParentHtml = insertDateBlockAtIndexInHtml(
+            parentNote.contentHtml,
+            parsedBlock.meta.blockIndex,
+            {
+              dateIso: parsedBlock.meta.dateIso,
+              title: parsedBlock.meta.title,
+              innerHtml: parsedBlock.innerHtml,
+              syncGroupId: parsedBlock.meta.syncGroupId || null,
+            }
+          );
+
+          setAllNotes((prev) =>
+            prev
+              .filter((n) => n.id !== noteId)
+              .map((n) =>
+                n.id === parentNote.id
+                  ? {
+                      ...n,
+                      contentHtml: restoredParentHtml,
+                      updatedAt: nextUpdatedAt(n.updatedAt, now),
+                    }
+                  : n
+              )
+          );
+
+          await backend.patchNote(parentNote.id, {
+            contentHtml: restoredParentHtml,
+            updatedAt: now,
+          });
+          await backend.permanentlyDeleteNote(noteId);
+          scheduleDriveSync();
+          showToast(
+            `Blocco data ripristinato in «${parentNote.title.trim() || 'Nota senza titolo'}»`,
+            'Apri',
+            () => {
+              handleJumpToNote(parentNote);
+              setToast(null);
+            }
+          );
+          return;
+        }
+      }
+
       await backend.restoreNote(noteId);
+      if (parsedBlock) {
+        await backend.patchNote(noteId, {
+          contentHtml: parsedBlock.innerHtml,
+          updatedAt: nextUpdatedAt(),
+        });
+      }
       const noteList = await backend.listAllNotes();
       setAllNotes(sortNotesDeterministic(noteList));
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [handleJumpToNote, scheduleDriveSync, showToast]
   );
 
   const handlePermanentDeleteSection = useCallback(

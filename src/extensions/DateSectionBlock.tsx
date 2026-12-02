@@ -16,6 +16,8 @@ export interface DeleteDateBlockEventDetail {
   dateIso: string;
   dateHeading: string;
   title: string;
+  syncGroupId: string | null;
+  blockIndex: number;
   contentHtml: string;
   onConfirmRemove: () => void;
 }
@@ -37,6 +39,7 @@ function formatDateHeadingIt(iso: string): string {
 const DateSectionNodeView: React.FC<NodeViewProps> = ({
   node,
   editor,
+  getPos,
   updateAttributes,
   deleteNode,
 }) => {
@@ -86,14 +89,30 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       innerHtml = '';
     }
 
+    let blockIndex = -1;
+    try {
+      if (typeof getPos === 'function') {
+        const pos = getPos();
+        if (typeof pos === 'number') {
+          blockIndex = editor.state.doc.resolve(pos).index(0);
+        }
+      }
+    } catch {
+      blockIndex = -1;
+    }
+
     const detail: DeleteDateBlockEventDetail = {
       dateIso,
       dateHeading,
       title,
+      syncGroupId,
+      blockIndex,
       contentHtml: innerHtml,
       onConfirmRemove: () => deleteNode(),
     };
-    window.dispatchEvent(new CustomEvent<DeleteDateBlockEventDetail>('giorno:delete-date-block', { detail }));
+    window.dispatchEvent(
+      new CustomEvent<DeleteDateBlockEventDetail>('giorno:delete-date-block', { detail })
+    );
   };
 
   const handleUnlinkBlock = (e: React.MouseEvent) => {

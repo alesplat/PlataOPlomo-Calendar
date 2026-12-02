@@ -2755,7 +2755,6 @@ body.is-resizing-pane * {
 }
 
 .section-item:hover .section-color-btn,
-.section-item.active .section-color-btn,
 .section-color-btn.open {
   opacity: 0.85;
 }

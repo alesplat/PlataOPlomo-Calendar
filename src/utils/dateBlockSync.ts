@@ -118,3 +118,81 @@ export function appendDateBlockToHtml(
 
   return container.innerHTML;
 }
+
+export interface TrashedDateBlockMeta {
+  parentNoteId: string;
+  blockIndex: number;
+  dateIso: string;
+  title: string;
+  syncGroupId?: string | null;
+}
+
+const TRASHED_BLOCK_PREFIX = '<!--giorno-date-block:';
+const TRASHED_BLOCK_SUFFIX = '-->';
+
+export function encodeTrashedDateBlockContent(
+  meta: TrashedDateBlockMeta,
+  innerHtml: string
+): string {
+  const safeJson = JSON.stringify(meta).replace(/-->/g, '--\\u003e');
+  return `${TRASHED_BLOCK_PREFIX}${safeJson}${TRASHED_BLOCK_SUFFIX}${innerHtml || ''}`;
+}
+
+export function parseTrashedDateBlockContent(
+  contentHtml: string | undefined | null
+): { meta: TrashedDateBlockMeta; innerHtml: string } | null {
+  if (!contentHtml || !contentHtml.startsWith(TRASHED_BLOCK_PREFIX)) return null;
+  const endIdx = contentHtml.indexOf(TRASHED_BLOCK_SUFFIX, TRASHED_BLOCK_PREFIX.length);
+  if (endIdx === -1) return null;
+  try {
+    const rawJson = contentHtml.slice(TRASHED_BLOCK_PREFIX.length, endIdx);
+    const meta = JSON.parse(rawJson) as TrashedDateBlockMeta;
+    if (!meta || typeof meta.parentNoteId !== 'string' || typeof meta.dateIso !== 'string') {
+      return null;
+    }
+    const innerHtml = contentHtml.slice(endIdx + TRASHED_BLOCK_SUFFIX.length);
+    return { meta, innerHtml };
+  } catch {
+    return null;
+  }
+}
+
+export function insertDateBlockAtIndexInHtml(
+  targetHtml: string,
+  blockIndex: number,
+  opts: {
+    dateIso: string;
+    title: string;
+    innerHtml: string;
+    syncGroupId?: string | null;
+  }
+): string {
+  const container = parseHtmlContainer(targetHtml);
+
+  const block = document.createElement('div');
+  block.setAttribute('data-type', 'date-section');
+  block.setAttribute('data-date', opts.dateIso);
+  if (opts.title) {
+    block.setAttribute('data-title', opts.title);
+  }
+  if (opts.syncGroupId) {
+    block.setAttribute('data-sync-group', opts.syncGroupId);
+  }
+  block.className = 'giorno-date-section';
+  block.innerHTML = opts.innerHtml && opts.innerHtml.trim() ? opts.innerHtml : '<p></p>';
+
+  const children = Array.from(container.children);
+  const clampedIdx =
+    Number.isFinite(blockIndex) && blockIndex >= 0
+      ? Math.min(blockIndex, children.length)
+      : children.length;
+
+  if (clampedIdx < children.length) {
+    container.insertBefore(block, children[clampedIdx]);
+  } else {
+    container.appendChild(block);
+    container.appendChild(document.createElement('p'));
+  }
+
+  return container.innerHTML;
+}
