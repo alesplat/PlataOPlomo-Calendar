@@ -9,6 +9,7 @@ import {
   Check,
   Crop,
   GripHorizontal,
+  Move,
   PanelLeft,
   PanelRight,
   Scissors,
@@ -16,14 +17,35 @@ import {
   X,
 } from 'lucide-react';
 
-export type ImageAlign = 'left' | 'center' | 'right' | 'float-left' | 'float-right';
+export type ImageAlign = 'left' | 'center' | 'right' | 'float-left' | 'float-right' | 'free';
 
 const MAX_IMAGE_DIM = 1400;
 const MIN_IMAGE_WIDTH = 64;
 
 // In-memory fallback clipboard for Cut/Paste inside the app when Clipboard API restricts image/html
-let internalCutImage: { src: string; alt: string; width: number | null; align: ImageAlign } | null =
-  null;
+let internalCutImage: {
+  src: string;
+  alt: string;
+  width: number | null;
+  align: ImageAlign;
+  x: number | null;
+  y: number | null;
+} | null = null;
+
+function syncEditorMinHeightForFreeImages(pmEl: HTMLElement | null) {
+  if (!pmEl) return;
+  const freeNodes = pmEl.querySelectorAll<HTMLElement>('.note-image-node.align-free');
+  if (freeNodes.length === 0) {
+    pmEl.style.minHeight = '';
+    return;
+  }
+  let maxBottom = 0;
+  freeNodes.forEach((nodeEl) => {
+    const bottom = nodeEl.offsetTop + nodeEl.offsetHeight + 28;
+    if (bottom > maxBottom) maxBottom = bottom;
+  });
+  pmEl.style.minHeight = maxBottom > 0 ? `${Math.ceil(maxBottom)}px` : '';
+}
 
 export function fileToCompressedDataUrl(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -85,15 +107,20 @@ export async function insertImageFileIntoEditor(editor: Editor, file: File): Pro
     editor
       .chain()
       .focus()
-      .insertContent({
-        type: 'resizableImage',
-        attrs: {
-          src,
-          alt: file.name || '',
-          width: null,
-          align: 'left',
+      .insertContent([
+        {
+          type: 'resizableImage',
+          attrs: {
+            src,
+            alt: file.name || '',
+            width: null,
+            align: 'left',
+            x: null,
+            y: null,
+          },
         },
-      })
+        { type: 'paragraph' },
+      ])
       .run();
   } catch (err) {
     console.warn('Inserimento immagine fallito:', err);
@@ -119,12 +146,16 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
   const alt = String(node.attrs.alt || '');
   const storedWidth = typeof node.attrs.width === 'number' ? node.attrs.width : null;
   const align = (node.attrs.align as ImageAlign) || 'left';
+  const storedX = typeof node.attrs.x === 'number' ? node.attrs.x : 0;
+  const storedY = typeof node.attrs.y === 'number' ? node.attrs.y : 0;
 
   const imgRef = useRef<HTMLImageElement | null>(null);
   const frameRef = useRef<HTMLDivElement | null>(null);
 
   const [liveWidth, setLiveWidth] = useState<number | null>(storedWidth);
+  const [livePos, setLivePos] = useState<{ x: number; y: number }>({ x: storedX, y: storedY });
   const [isResizing, setIsResizing] = useState(false);
+  const [isMovingFree, setIsMovingFree] = useState(false);
   const [isCropping, setIsCropping] = useState(false);
   const [cropRect, setCropRect] = useState<CropRect>({ x: 5, y: 5, w: 90, h: 90 });
   const [cropError, setCropError] = useState<string | null>(null);
@@ -135,6 +166,22 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
     }
   }, [storedWidth, isResizing]);
 
+  useEffect(() => {
+    if (!isMovingFree) {
+      setLivePos({ x: storedX, y: storedY });
+    }
+  }, [storedX, storedY, isMovingFree]);
+
+  // Keep parent .ProseMirror tall enough to fit freely positioned images without clipping
+  useEffect(() => {
+    const pmEl = frameRef.current?.closest('.ProseMirror') as HTMLElement | null;
+    const raf = requestAnimationFrame(() => syncEditorMinHeightForFreeImages(pmEl));
+    return () => {
+      cancelAnimationFrame(raf);
+      requestAnimationFrame(() => syncEditorMinHeightForFreeImages(pmEl));
+    };
+  }, [align, livePos.x, livePos.y, liveWidth]);
+
   const selectThisNode = useCallback(() => {
     if (typeof getPos === 'function') {
       const pos = getPos();
@@ -143,6 +190,65 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
       }
     }
   }, [editor, getPos]);
+
+  const enableFreePosition = () => {
+    const frameEl = frameRef.current;
+    const pmEl = frameEl?.closest('.ProseMirror') as HTMLElement | null;
+    if (!frameEl || !pmEl) {
+      updateAttributes({ align: 'free', x: 0, y: 0 });
+      return;
+    }
+    const frameRect = frameEl.getBoundingClientRect();
+    const pmRect = pmEl.getBoundingClientRect();
+    const curX = Math.max(0, Math.round(frameRect.left - pmRect.left));
+    const curY = Math.max(0, Math.round(frameRect.top - pmRect.top));
+    const curW = liveWidth || Math.round(frameRect.width);
+    setLivePos({ x: curX, y: curY });
+    setLiveWidth(curW);
+    updateAttributes({ align: 'free', x: curX, y: curY, width: curW });
+  };
+
+  const startFreeMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (align !== 'free' || isCropping || isResizing) return;
+    if (e.button !== 0) return;
+    e.preventDefault();
+    e.stopPropagation();
+    selectThisNode();
+
+    const frameEl = frameRef.current;
+    const pmEl = frameEl?.closest('.ProseMirror') as HTMLElement | null;
+    if (!frameEl || !pmEl) return;
+
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const initX = livePos.x;
+    const initY = livePos.y;
+    const pmWidth = pmEl.clientWidth;
+    const frameWidth = frameEl.getBoundingClientRect().width;
+    const maxX = Math.max(0, Math.round(pmWidth - Math.min(frameWidth, pmWidth)));
+
+    setIsMovingFree(true);
+    let latestX = initX;
+    let latestY = initY;
+
+    const onMove = (ev: PointerEvent) => {
+      latestX = Math.round(Math.min(maxX, Math.max(0, initX + (ev.clientX - startClientX))));
+      latestY = Math.round(Math.max(0, initY + (ev.clientY - startClientY)));
+      setLivePos({ x: latestX, y: latestY });
+    };
+
+    const onUp = () => {
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      window.removeEventListener('pointercancel', onUp);
+      setIsMovingFree(false);
+      updateAttributes({ x: latestX, y: latestY });
+    };
+
+    window.addEventListener('pointermove', onMove);
+    window.addEventListener('pointerup', onUp);
+    window.addEventListener('pointercancel', onUp);
+  };
 
   const startResize = (direction: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
     e.preventDefault();
@@ -190,13 +296,21 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
       alt,
       width: liveWidth ?? storedWidth,
       align,
+      x: align === 'free' ? livePos.x : null,
+      y: align === 'free' ? livePos.y : null,
     };
 
     try {
       const html = `<img src="${src}" alt="${alt.replace(/"/g, '&quot;')}"${
         liveWidth ? ` data-width="${liveWidth}"` : ''
-      } data-align="${align}" />`;
-      if (navigator.clipboard && 'write' in navigator.clipboard && typeof ClipboardItem !== 'undefined') {
+      } data-align="${align}"${
+        align === 'free' ? ` data-x="${livePos.x}" data-y="${livePos.y}"` : ''
+      } />`;
+      if (
+        navigator.clipboard &&
+        'write' in navigator.clipboard &&
+        typeof ClipboardItem !== 'undefined'
+      ) {
         const items: Record<string, Blob> = {
           'text/html': new Blob([html], { type: 'text/html' }),
         };
@@ -319,14 +433,24 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
   const activeAlignBtn = (target: ImageAlign) =>
     `note-img-tb-btn ${align === target ? 'active' : ''}`;
 
+  const isFree = align === 'free';
+
   return (
     <NodeViewWrapper
       className={`note-image-node align-${align} ${selected ? 'selected' : ''} ${
         isCropping ? 'cropping' : ''
-      }`}
+      } ${isMovingFree ? 'moving-free' : ''}`}
+      style={
+        isFree
+          ? {
+              left: `${livePos.x}px`,
+              top: `${livePos.y}px`,
+            }
+          : undefined
+      }
       contentEditable={false}
       onDragStart={(e: React.DragEvent) => {
-        if (isCropping || isResizing) {
+        if (isFree || isCropping || isResizing) {
           e.preventDefault();
         }
         e.stopPropagation();
@@ -345,9 +469,16 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
           ref={imgRef}
           src={src}
           alt={alt}
-          draggable={!isCropping && !isResizing}
-          data-drag-handle={!isCropping && !isResizing ? '' : undefined}
-          className="note-image-el"
+          draggable={!isFree && !isCropping && !isResizing}
+          data-drag-handle={!isFree && !isCropping && !isResizing ? '' : undefined}
+          className={`note-image-el ${isFree ? 'is-free' : ''}`}
+          onPointerDown={isFree ? startFreeMove : undefined}
+          onLoad={() => {
+            if (isFree) {
+              const pmEl = frameRef.current?.closest('.ProseMirror') as HTMLElement | null;
+              syncEditorMinHeightForFreeImages(pmEl);
+            }
+          }}
         />
 
         {/* Floating mini-toolbar when selected */}
@@ -357,13 +488,23 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => e.stopPropagation()}
           >
-            <span
-              className="note-img-drag-grip"
-              data-drag-handle=""
-              title="Trascina l'immagine per spostarla tra il testo"
-            >
-              <GripHorizontal size={13} />
-            </span>
+            {isFree ? (
+              <span
+                className="note-img-drag-grip"
+                title="Trascina liberamente l'immagine ovunque nella nota"
+                onPointerDown={startFreeMove}
+              >
+                <GripHorizontal size={13} />
+              </span>
+            ) : (
+              <span
+                className="note-img-drag-grip"
+                data-drag-handle=""
+                title="Trascina l'immagine per spostarla tra il testo"
+              >
+                <GripHorizontal size={13} />
+              </span>
+            )}
 
             <span className="note-img-tb-sep" />
 
@@ -371,7 +512,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
               type="button"
               className={activeAlignBtn('left')}
               title="Allinea a sinistra"
-              onClick={() => updateAttributes({ align: 'left' })}
+              onClick={() => updateAttributes({ align: 'left', x: null, y: null })}
             >
               <AlignLeft size={12} />
             </button>
@@ -379,7 +520,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
               type="button"
               className={activeAlignBtn('center')}
               title="Centra"
-              onClick={() => updateAttributes({ align: 'center' })}
+              onClick={() => updateAttributes({ align: 'center', x: null, y: null })}
             >
               <AlignCenter size={12} />
             </button>
@@ -387,7 +528,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
               type="button"
               className={activeAlignBtn('right')}
               title="Allinea a destra"
-              onClick={() => updateAttributes({ align: 'right' })}
+              onClick={() => updateAttributes({ align: 'right', x: null, y: null })}
             >
               <AlignRight size={12} />
             </button>
@@ -395,7 +536,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
               type="button"
               className={activeAlignBtn('float-left')}
               title="Affianca a sinistra (il testo scorre a destra)"
-              onClick={() => updateAttributes({ align: 'float-left' })}
+              onClick={() => updateAttributes({ align: 'float-left', x: null, y: null })}
             >
               <PanelLeft size={12} />
             </button>
@@ -403,9 +544,19 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
               type="button"
               className={activeAlignBtn('float-right')}
               title="Affianca a destra (il testo scorre a sinistra)"
-              onClick={() => updateAttributes({ align: 'float-right' })}
+              onClick={() => updateAttributes({ align: 'float-right', x: null, y: null })}
             >
               <PanelRight size={12} />
+            </button>
+            <button
+              type="button"
+              className={activeAlignBtn('free')}
+              title="Posizione libera: trascina l'immagine ovunque, anche accanto al testo"
+              onClick={() => {
+                if (!isFree) enableFreePosition();
+              }}
+            >
+              <Move size={12} />
             </button>
 
             <span className="note-img-tb-sep" />
@@ -499,11 +650,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
             </div>
 
             <div className="note-image-crop-actions">
-              <button
-                type="button"
-                className="note-crop-btn primary"
-                onClick={applyCrop}
-              >
+              <button type="button" className="note-crop-btn primary" onClick={applyCrop}>
                 <Check size={12} /> Applica ritaglio
               </button>
               <button
@@ -534,6 +681,8 @@ declare module '@tiptap/core' {
         alt?: string;
         width?: number | null;
         align?: ImageAlign;
+        x?: number | null;
+        y?: number | null;
       }) => ReturnType;
     };
   }
@@ -580,7 +729,8 @@ export const ResizableImage = Node.create({
             raw === 'center' ||
             raw === 'right' ||
             raw === 'float-left' ||
-            raw === 'float-right'
+            raw === 'float-right' ||
+            raw === 'free'
           ) {
             return raw;
           }
@@ -589,6 +739,32 @@ export const ResizableImage = Node.create({
         renderHTML: (attributes) => ({
           'data-align': attributes.align || 'left',
         }),
+      },
+      x: {
+        default: null,
+        parseHTML: (element) => {
+          const raw = element.getAttribute('data-x');
+          if (raw === null || raw === '') return null;
+          const n = parseInt(raw, 10);
+          return Number.isFinite(n) ? n : null;
+        },
+        renderHTML: (attributes) => {
+          if (attributes.align !== 'free' || typeof attributes.x !== 'number') return {};
+          return { 'data-x': String(attributes.x) };
+        },
+      },
+      y: {
+        default: null,
+        parseHTML: (element) => {
+          const raw = element.getAttribute('data-y');
+          if (raw === null || raw === '') return null;
+          const n = parseInt(raw, 10);
+          return Number.isFinite(n) ? n : null;
+        },
+        renderHTML: (attributes) => {
+          if (attributes.align !== 'free' || typeof attributes.y !== 'number') return {};
+          return { 'data-y': String(attributes.y) };
+        },
       },
     };
   },
@@ -611,10 +787,13 @@ export const ResizableImage = Node.create({
       setResizableImage:
         (attrs) =>
         ({ commands }) => {
-          return commands.insertContent({
-            type: this.name,
-            attrs,
-          });
+          return commands.insertContent([
+            {
+              type: this.name,
+              attrs,
+            },
+            { type: 'paragraph' },
+          ]);
         },
     };
   },
@@ -626,6 +805,23 @@ export const ResizableImage = Node.create({
   addProseMirrorPlugins() {
     const editorInstance = this.editor;
     return [
+      new Plugin({
+        key: new PluginKey('resizableImageTrailingParagraph'),
+        // Always ensure there is a real editable paragraph after a trailing image
+        // so clicking below an image shows a crisp vertical text cursor (never a clipped GapCursor)
+        appendTransaction(_transactions, _oldState, newState) {
+          const lastChild = newState.doc.lastChild;
+          if (lastChild && lastChild.type.name === 'resizableImage') {
+            const paragraph = newState.schema.nodes.paragraph?.create();
+            if (paragraph) {
+              return newState.tr
+                .insert(newState.doc.content.size, paragraph)
+                .setMeta('addToHistory', false);
+            }
+          }
+          return null;
+        },
+      }),
       new Plugin({
         key: new PluginKey('resizableImagePasteDrop'),
         props: {
@@ -690,6 +886,8 @@ export const ResizableImage = Node.create({
                     alt: file.name || '',
                     width: null,
                     align: 'left',
+                    x: null,
+                    y: null,
                   });
                   if (node && !editorInstance.isDestroyed) {
                     const tr = view.state.tr.insert(

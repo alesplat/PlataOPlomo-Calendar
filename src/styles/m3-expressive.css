@@ -2339,10 +2339,23 @@ body.is-resizing-pane * {
 }
 
 /* ==================== RESIZABLE & CROPPABLE NOTE IMAGES ==================== */
+.ProseMirror {
+  position: relative;
+  padding-bottom: 10px;
+}
+
 .ProseMirror::after {
   content: '';
   display: table;
   clear: both;
+}
+
+.ProseMirror-gapcursor:after {
+  top: 2px !important;
+  width: 2px !important;
+  height: 18px !important;
+  border-top: none !important;
+  border-left: 2px solid var(--accent) !important;
 }
 
 .ProseMirror-dropcursor {
@@ -2387,6 +2400,23 @@ body.is-resizing-pane * {
   max-width: 75%;
 }
 
+.note-image-node.align-free {
+  position: absolute;
+  display: inline-block;
+  margin: 0;
+  z-index: 12;
+  max-width: 100%;
+}
+
+.note-image-node.align-free.selected,
+.note-image-node.align-free.moving-free {
+  z-index: 20;
+}
+
+.note-image-node.align-free.moving-free .note-image-el {
+  box-shadow: 0 8px 24px rgba(15, 18, 22, 0.18), 0 0 0 2px var(--accent);
+}
+
 .note-image-frame {
   position: relative;
   display: inline-block;
@@ -2406,8 +2436,16 @@ body.is-resizing-pane * {
   cursor: grab;
 }
 
+.note-image-el.is-free {
+  cursor: move;
+}
+
 .note-image-el:active {
   cursor: grabbing;
+}
+
+.note-image-el.is-free:active {
+  cursor: move;
 }
 
 .note-image-node.selected .note-image-el,
