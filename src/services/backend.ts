@@ -147,8 +147,7 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
       s.isDefault || s.id === 'giornata'
         ? {
             ...s,
-            color:
-              s.color === 'sage' || s.color === 'sky' || s.color === 'indigo' ? 'slate' : s.color,
+            color: s.color || 'slate',
             isDefault: true,
             deleted: false,
             deletedAt: null,

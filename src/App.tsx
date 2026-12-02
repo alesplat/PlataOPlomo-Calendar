@@ -821,6 +821,22 @@ export const App: React.FC = () => {
     [sections, scheduleDriveSync]
   );
 
+  const handleChangeSectionColor = useCallback(
+    async (sectionId: string, color: SectionColorKey) => {
+      const target = allSectionsRef.current.find((s) => s.id === sectionId && !s.deleted);
+      if (!target || target.color === color) return;
+      const updated: Section = {
+        ...target,
+        color,
+        updatedAt: nextUpdatedAt(target.updatedAt),
+      };
+      setAllSections((prev) => prev.map((s) => (s.id === sectionId ? updated : s)));
+      await backend.upsertSection(updated);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
   // Sort custom sections while keeping "Giornata" strictly pinned at the top
   const handleSortSections = useCallback(
     async (mode: Exclude<SectionSortMode, 'manual'>) => {
@@ -1183,6 +1199,7 @@ export const App: React.FC = () => {
             setMobileNavOpen(false);
             setShowNewSection(true);
           }}
+          onChangeSectionColor={handleChangeSectionColor}
           onRequestDeleteSection={handleRequestDeleteSection}
           auth={auth}
           onOpenSettings={() => {

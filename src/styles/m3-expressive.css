@@ -2730,9 +2730,92 @@ body.is-resizing-pane * {
     opacity: 0.82;
   }
 
-  .section-item .section-delete-btn {
+  .section-item .section-delete-btn,
+  .section-item .section-color-btn {
     opacity: 0.72;
   }
+}
+
+/* Section Color Picker Button & Popover (all sections including Giornata) */
+.section-item {
+  position: relative;
+}
+
+.section-color-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.section-item:hover .section-color-btn,
+.section-item.active .section-color-btn,
+.section-color-btn.open {
+  opacity: 0.85;
+}
+
+.section-color-btn:hover,
+.section-color-btn.open {
+  opacity: 1;
+  background: var(--surface-container-high);
+  color: var(--text-primary);
+}
+
+.section-color-popover {
+  position: absolute;
+  top: calc(100% + 4px);
+  left: 0;
+  right: 0;
+  z-index: 60;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow-toolbar);
+  cursor: default;
+}
+
+.section-color-popover-title {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-bottom: 8px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.section-color-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 6px;
+}
+
+.section-color-swatch {
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2px solid transparent;
+  transition: transform 0.12s ease, box-shadow 0.12s ease;
+  margin: 0 auto;
+}
+
+.section-color-swatch:hover {
+  transform: scale(1.15);
+}
+
+.section-color-swatch.selected {
+  border-color: var(--surface-sheet);
+  box-shadow: 0 0 0 2px var(--text-primary);
 }
 
 /* Tablet & Smartphone (<= 1024px): Sidebar becomes slide-over drawer */

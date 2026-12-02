@@ -89,10 +89,6 @@ impl Database {
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sort_order INTEGER", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sync_group_id TEXT", []);
-        let _ = conn.execute(
-            "UPDATE sections SET color = 'slate' WHERE (id = 'giornata' OR is_default = 1) AND color IN ('sage', 'sky', 'indigo')",
-            [],
-        );
 
         Ok(())
     }

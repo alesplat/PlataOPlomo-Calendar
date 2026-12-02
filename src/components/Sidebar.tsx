@@ -10,12 +10,13 @@ import {
   Clock,
   Check,
   GripVertical,
+  Palette,
   X,
 } from 'lucide-react';
-import { SECTION_PALETTES } from '../theme';
+import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import { exportSectionMarkdown, exportSectionTxt } from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
-import type { AuthStatus, Note, Section, SectionSortMode } from '../types';
+import type { AuthStatus, Note, Section, SectionColorKey, SectionSortMode } from '../types';
 
 const SECTION_DRAG_MIME = 'application/x-giorno-section-id';
 
@@ -33,6 +34,7 @@ interface SidebarProps {
   onSelectSection: (id: string) => void;
   onSelectTrash: () => void;
   onNewSection: () => void;
+  onChangeSectionColor: (sectionId: string, color: SectionColorKey) => void;
   onRequestDeleteSection: (section: Section) => void;
   auth: AuthStatus;
   onOpenSettings: () => void;
@@ -54,6 +56,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSection,
   onSelectTrash,
   onNewSection,
+  onChangeSectionColor,
   onRequestDeleteSection,
   auth,
   onOpenSettings,
@@ -62,6 +65,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
+  const [colorMenuSectionId, setColorMenuSectionId] = useState<string | null>(null);
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     id: string;
@@ -70,17 +74,32 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [noteDropSectionId, setNoteDropSectionId] = useState<string | null>(null);
 
   const sortMenuRef = useRef<HTMLDivElement | null>(null);
+  const colorMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showSortMenu) return;
+    if (!showSortMenu && !colorMenuSectionId) return;
     const handleClickOutside = (e: MouseEvent) => {
-      if (sortMenuRef.current && !sortMenuRef.current.contains(e.target as Node)) {
+      const target = e.target as Node;
+      if (showSortMenu && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
         setShowSortMenu(false);
+      }
+      if (colorMenuSectionId && colorMenuRef.current && !colorMenuRef.current.contains(target)) {
+        setColorMenuSectionId(null);
+      }
+    };
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setShowSortMenu(false);
+        setColorMenuSectionId(null);
       }
     };
     document.addEventListener('mousedown', handleClickOutside);
-    return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [showSortMenu]);
+    document.addEventListener('keydown', handleKey);
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+      document.removeEventListener('keydown', handleKey);
+    };
+  }, [showSortMenu, colorMenuSectionId]);
 
   const countFor = (sectionId: string) =>
     notes.filter((n) => n.sectionId === sectionId && !n.deleted).length;
@@ -297,7 +316,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
               }}
             >
               {isPinned ? (
-                <CalendarDays size={15} style={{ flexShrink: 0 }} />
+                <CalendarDays size={15} style={{ flexShrink: 0, color: palette.dot }} />
               ) : (
                 <>
                   <GripVertical size={12} className="section-drag-handle" aria-hidden="true" />
@@ -305,6 +324,18 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </>
               )}
               <span className="section-name">{section.name}</span>
+              <button
+                type="button"
+                className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
+                title="Cambia colore sezione"
+                aria-label={`Cambia colore per ${section.name}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));
+                }}
+              >
+                <Palette size={12} />
+              </button>
               {!isPinned && (
                 <button
                   type="button"
@@ -319,6 +350,41 @@ export const Sidebar: React.FC<SidebarProps> = ({
                 </button>
               )}
               {!isPinned && <span className="section-count">{count}</span>}
+
+              {colorMenuSectionId === section.id && (
+                <div
+                  ref={colorMenuRef}
+                  className="section-color-popover"
+                  role="dialog"
+                  aria-label={`Scegli colore per ${section.name}`}
+                  onClick={(e) => e.stopPropagation()}
+                >
+                  <div className="section-color-popover-title">Colore «{section.name}»</div>
+                  <div className="section-color-grid">
+                    {SECTION_COLOR_LIST.map((pal) => {
+                      const isSelected = section.color === pal.key;
+                      return (
+                        <button
+                          key={pal.key}
+                          type="button"
+                          className={`section-color-swatch ${isSelected ? 'selected' : ''}`}
+                          style={{ background: pal.dot }}
+                          title={pal.label}
+                          aria-label={pal.label}
+                          aria-pressed={isSelected}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onChangeSectionColor(section.id, pal.key);
+                            setColorMenuSectionId(null);
+                          }}
+                        >
+                          {isSelected && <Check size={11} strokeWidth={3} color="#ffffff" />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
             </div>
           );
         })}
