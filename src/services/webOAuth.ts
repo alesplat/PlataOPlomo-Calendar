@@ -4,12 +4,80 @@ const LS_GOOGLE_TOKEN = 'giorno_web_google_token_v1';
 const LS_MS_TOKEN = 'giorno_web_ms_token_v1';
 const DRIVE_SYNC_FILENAME = 'giorno-sync.json';
 
+const GOOGLE_SCOPES =
+  'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.readonly';
+
 export interface WebToken {
   accessToken: string;
+  refreshToken?: string | null;
   expiresAt: number; // unix ms
   email?: string | null;
   name?: string | null;
   avatarUrl?: string | null;
+}
+
+interface GisTokenResponse {
+  access_token?: string;
+  expires_in?: number;
+  error?: string;
+  error_description?: string;
+}
+
+interface GisTokenClient {
+  requestAccessToken: (overrideConfig?: { prompt?: string; hint?: string }) => void;
+}
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        oauth2?: {
+          initTokenClient: (config: {
+            client_id: string;
+            scope: string;
+            hint?: string;
+            callback: (resp: GisTokenResponse) => void;
+            error_callback?: (err: { type?: string; message?: string }) => void;
+          }) => GisTokenClient;
+        };
+      };
+    };
+  }
+}
+
+let gisScriptPromise: Promise<void> | null = null;
+let googleRefreshInFlight: Promise<WebToken | null> | null = null;
+let msRefreshInFlight: Promise<WebToken | null> | null = null;
+
+function loadGisScript(): Promise<void> {
+  if (typeof window === 'undefined') return Promise.reject(new Error('No window'));
+  if (window.google?.accounts?.oauth2) return Promise.resolve();
+  if (gisScriptPromise) return gisScriptPromise;
+
+  gisScriptPromise = new Promise<void>((resolve, reject) => {
+    const existing = document.querySelector<HTMLScriptElement>(
+      'script[src="https://accounts.google.com/gsi/client"]'
+    );
+    if (existing) {
+      existing.addEventListener('load', () => resolve(), { once: true });
+      existing.addEventListener('error', () => reject(new Error('GIS script failed')), {
+        once: true,
+      });
+      return;
+    }
+    const script = document.createElement('script');
+    script.src = 'https://accounts.google.com/gsi/client';
+    script.async = true;
+    script.defer = true;
+    script.onload = () => resolve();
+    script.onerror = () => {
+      gisScriptPromise = null;
+      reject(new Error('Impossibile caricare Google Identity Services'));
+    };
+    document.head.appendChild(script);
+  });
+
+  return gisScriptPromise;
 }
 
 export function getWebRedirectUri(): string {
@@ -98,20 +166,178 @@ function openCenteredPopup(url: string, title: string): Window {
   return popup;
 }
 
-export function getStoredWebToken(provider: 'google' | 'microsoft'): WebToken | null {
+/**
+ * Returns the stored session metadata even if the short-lived accessToken has expired,
+ * so the app does not abruptly log the user out after 1 hour before silent renewal runs.
+ */
+export function getStoredWebSession(provider: 'google' | 'microsoft'): WebToken | null {
   const raw = localStorage.getItem(provider === 'google' ? LS_GOOGLE_TOKEN : LS_MS_TOKEN);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as WebToken;
-    if (Date.now() >= parsed.expiresAt) return null;
+    if (!parsed || typeof parsed.accessToken !== 'string') return null;
     return parsed;
   } catch {
     return null;
   }
 }
 
+export function getStoredWebToken(provider: 'google' | 'microsoft'): WebToken | null {
+  const parsed = getStoredWebSession(provider);
+  if (!parsed) return null;
+  if (Date.now() >= parsed.expiresAt) return null;
+  return parsed;
+}
+
 export function clearStoredWebToken(provider: 'google' | 'microsoft'): void {
   localStorage.removeItem(provider === 'google' ? LS_GOOGLE_TOKEN : LS_MS_TOKEN);
+}
+
+/**
+ * Silently renews the Google OAuth access token via Google Identity Services (prompt: '')
+ * using the stored account email as login_hint. Never forces a logout on transient failure.
+ */
+export async function ensureFreshGoogleToken(
+  clientId: string,
+  forceRefresh = false
+): Promise<WebToken | null> {
+  const session = getStoredWebSession('google');
+  if (!session) return null;
+
+  // Still valid with >= 3 minutes of buffer
+  if (!forceRefresh && Date.now() < session.expiresAt - 3 * 60 * 1000) {
+    return session;
+  }
+
+  if (!clientId.trim()) {
+    return Date.now() < session.expiresAt ? session : null;
+  }
+
+  if (googleRefreshInFlight) {
+    return googleRefreshInFlight;
+  }
+
+  googleRefreshInFlight = (async (): Promise<WebToken | null> => {
+    try {
+      await loadGisScript();
+      const oauth2 = window.google?.accounts?.oauth2;
+      if (!oauth2) return Date.now() < session.expiresAt ? session : null;
+
+      const refreshed = await new Promise<{ accessToken: string; expiresIn: number } | null>(
+        (resolve) => {
+          let settled = false;
+          const timeoutId = window.setTimeout(() => {
+            if (!settled) {
+              settled = true;
+              resolve(null);
+            }
+          }, 12000);
+
+          const finish = (val: { accessToken: string; expiresIn: number } | null) => {
+            if (settled) return;
+            settled = true;
+            window.clearTimeout(timeoutId);
+            resolve(val);
+          };
+
+          const tokenClient = oauth2.initTokenClient({
+            client_id: clientId.trim(),
+            scope: GOOGLE_SCOPES,
+            hint: session.email || undefined,
+            callback: (resp) => {
+              if (resp && resp.access_token && !resp.error) {
+                finish({
+                  accessToken: resp.access_token,
+                  expiresIn: Number(resp.expires_in || 3600),
+                });
+              } else {
+                finish(null);
+              }
+            },
+            error_callback: () => {
+              finish(null);
+            },
+          });
+
+          tokenClient.requestAccessToken({
+            prompt: '',
+            hint: session.email || undefined,
+          });
+        }
+      );
+
+      if (refreshed) {
+        const nextToken: WebToken = {
+          ...session,
+          accessToken: refreshed.accessToken,
+          expiresAt: Date.now() + Math.max(60, refreshed.expiresIn - 60) * 1000,
+        };
+        localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
+        return nextToken;
+      }
+
+      return Date.now() < session.expiresAt ? session : null;
+    } catch {
+      return Date.now() < session.expiresAt ? session : null;
+    } finally {
+      googleRefreshInFlight = null;
+    }
+  })();
+
+  return googleRefreshInFlight;
+}
+
+export async function ensureFreshMicrosoftToken(
+  clientId: string,
+  forceRefresh = false
+): Promise<WebToken | null> {
+  const session = getStoredWebSession('microsoft');
+  if (!session) return null;
+
+  if (!forceRefresh && Date.now() < session.expiresAt - 3 * 60 * 1000) {
+    return session;
+  }
+
+  if (!session.refreshToken || !clientId.trim()) {
+    return Date.now() < session.expiresAt ? session : null;
+  }
+
+  if (msRefreshInFlight) return msRefreshInFlight;
+
+  msRefreshInFlight = (async (): Promise<WebToken | null> => {
+    try {
+      const body = new URLSearchParams({
+        client_id: clientId.trim(),
+        grant_type: 'refresh_token',
+        refresh_token: session.refreshToken || '',
+        scope: 'openid profile email offline_access User.Read Calendars.Read',
+      });
+      const res = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
+        body,
+      });
+      if (!res.ok) {
+        return Date.now() < session.expiresAt ? session : null;
+      }
+      const parsed = await res.json();
+      if (!parsed.access_token) return null;
+      const nextToken: WebToken = {
+        ...session,
+        accessToken: parsed.access_token,
+        refreshToken: parsed.refresh_token || session.refreshToken,
+        expiresAt: Date.now() + Math.max(60, (parsed.expires_in || 3600) - 60) * 1000,
+      };
+      localStorage.setItem(LS_MS_TOKEN, JSON.stringify(nextToken));
+      return nextToken;
+    } catch {
+      return Date.now() < session.expiresAt ? session : null;
+    } finally {
+      msRefreshInFlight = null;
+    }
+  })();
+
+  return msRefreshInFlight;
 }
 
 export async function webLoginGoogle(clientId: string): Promise<WebToken> {
@@ -120,17 +346,22 @@ export async function webLoginGoogle(clientId: string): Promise<WebToken> {
       'Inserisci il tuo Google OAuth Client ID (tipo Applicazione Web) nelle Impostazioni OAuth.'
     );
   }
+  const existingSession = getStoredWebSession('google');
   const state = randomBase64Url(16);
   const redirectUri = getWebRedirectUri();
   const params = new URLSearchParams({
     client_id: clientId.trim(),
     redirect_uri: redirectUri,
     response_type: 'token',
-    scope:
-      'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.readonly',
-    prompt: 'consent select_account',
+    scope: GOOGLE_SCOPES,
+    prompt: existingSession?.email ? 'none' : 'select_account',
     state,
   });
+  if (existingSession?.email) {
+    params.set('login_hint', existingSession.email);
+  }
+  // Always use select_account for explicit user-initiated login so switching accounts works
+  params.set('prompt', 'select_account');
 
   const popup = openCenteredPopup(
     `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
@@ -201,7 +432,7 @@ export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
     redirect_uri: redirectUri,
     response_type: 'code',
     response_mode: 'query',
-    scope: 'openid profile email User.Read Calendars.Read',
+    scope: 'openid profile email offline_access User.Read Calendars.Read',
     code_challenge: challenge,
     code_challenge_method: 'S256',
     state,
@@ -243,7 +474,7 @@ export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
     code,
     code_verifier: verifier,
     redirect_uri: redirectUri,
-    scope: 'openid profile email User.Read Calendars.Read',
+    scope: 'openid profile email offline_access User.Read Calendars.Read',
   });
 
   const tokenRes = await fetch('https://login.microsoftonline.com/common/oauth2/v2.0/token', {
@@ -270,6 +501,7 @@ export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
 
   const token: WebToken = {
     accessToken: parsed.access_token,
+    refreshToken: parsed.refresh_token || null,
     expiresAt: Date.now() + ((parsed.expires_in || 3600) - 60) * 1000,
     email: profile.mail || profile.userPrincipalName || null,
     name: profile.displayName || null,
@@ -327,20 +559,27 @@ export interface WebDriveSyncOutcome {
 }
 
 export async function webSyncGoogleDrive(
-  getFreshLocal: () => LocalSyncSnapshotInput
+  getFreshLocal: () => LocalSyncSnapshotInput,
+  googleClientId = ''
 ): Promise<WebDriveSyncOutcome> {
-  const token = getStoredWebToken('google');
+  let token = await ensureFreshGoogleToken(googleClientId, false);
   if (!token) {
-    throw new Error('Sessione Google scaduta o non connessa. Effettua nuovamente l’accesso.');
+    throw new Error('Sessione Google scaduta o non connessa. Clicca Drive per rinnovare la sessione.');
   }
-  const headers = { Authorization: `Bearer ${token.accessToken}` };
+  let headers = { Authorization: `Bearer ${token.accessToken}` };
 
   // 1. Find all giorno-sync.json files in appDataFolder (ordered newest first)
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
-  const listRes = await fetch(
-    `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`,
-    { headers }
-  );
+  const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`;
+  let listRes = await fetch(listUrl, { headers });
+  if (listRes.status === 401 && googleClientId) {
+    const renewed = await ensureFreshGoogleToken(googleClientId, true);
+    if (renewed) {
+      token = renewed;
+      headers = { Authorization: `Bearer ${token.accessToken}` };
+      listRes = await fetch(listUrl, { headers });
+    }
+  }
   if (!listRes.ok) {
     throw new Error(`Errore Google Drive (${listRes.status}): ${await listRes.text()}`);
   }
@@ -511,11 +750,13 @@ export async function webSyncGoogleDrive(
 
 export async function webFetchCalendarEvents(
   startIso: string,
-  endIso: string
+  endIso: string,
+  googleClientId = '',
+  microsoftClientId = ''
 ): Promise<CalendarEvent[]> {
   const all: CalendarEvent[] = [];
 
-  const gTok = getStoredWebToken('google');
+  const gTok = await ensureFreshGoogleToken(googleClientId, false);
   if (gTok) {
     try {
       const params = new URLSearchParams({
@@ -555,7 +796,7 @@ export async function webFetchCalendarEvents(
     }
   }
 
-  const mTok = getStoredWebToken('microsoft');
+  const mTok = await ensureFreshMicrosoftToken(microsoftClientId, false);
   if (mTok) {
     try {
       const params = new URLSearchParams({

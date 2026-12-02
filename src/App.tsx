@@ -1014,8 +1014,9 @@ export const App: React.FC = () => {
     try {
       const st = await backend.loginGoogle();
       setAuth(st);
-      localStorage.setItem('giorno_offline_ok', '1');
-      setOfflineBypass(true);
+      // Google Drive mode is separate from offline-only mode
+      localStorage.removeItem('giorno_offline_ok');
+      setOfflineBypass(false);
       const syncRes = await backend.syncGoogleDrive();
       lastSyncCompletedMsRef.current = Date.now();
       setSyncState('synced');
@@ -1027,6 +1028,37 @@ export const App: React.FC = () => {
       setAuthLoading(null);
     }
   }, [reloadLocalData]);
+
+  // Proactive background keep-alive for Google OAuth session (every 40m + on tab return)
+  useEffect(() => {
+    if (!auth.google.connected) return;
+    let cancelled = false;
+
+    const keepAlive = async (alsoSync: boolean) => {
+      if (cancelled) return;
+      const ok = await backend.refreshGoogleSessionIfNeeded();
+      if (!cancelled && ok && alsoSync) {
+        runGoogleDriveSync();
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      void keepAlive(false);
+    }, 40 * 60 * 1000);
+
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        void keepAlive(true);
+      }
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+
+    return () => {
+      cancelled = true;
+      window.clearInterval(intervalId);
+      document.removeEventListener('visibilitychange', onVisibility);
+    };
+  }, [auth.google.connected, runGoogleDriveSync]);
 
   const handleLoginMicrosoft = useCallback(async () => {
     setAuthError(null);
@@ -1045,6 +1077,15 @@ export const App: React.FC = () => {
     const st = await backend.logoutProvider(provider);
     setAuth(st);
     if (provider === 'google') {
+      // Wipe cached Google Drive notes/sections locally so private cloud notes never remain when signed out
+      backend.clearLocalAccountData();
+      setAllSections([]);
+      setAllNotes([]);
+      setEvents([]);
+      setActiveNoteId(null);
+      setIsTrashView(false);
+      setShowSettings(false);
+      setOfflineBypass(false);
       setSyncState('idle');
       setLastSyncedLabel(null);
     }
@@ -1080,7 +1121,14 @@ export const App: React.FC = () => {
         auth={auth}
         syncState={syncState}
         lastSyncedLabel={lastSyncedLabel}
-        onSyncNow={runGoogleDriveSync}
+        onSyncNow={async () => {
+          const ok = await backend.refreshGoogleSessionIfNeeded();
+          if (!ok) {
+            await handleLoginGoogle();
+          } else {
+            await runGoogleDriveSync();
+          }
+        }}
         onOpenSearch={() => setShowSearch(true)}
         onOpenSettings={() => {
           setAuthError(null);

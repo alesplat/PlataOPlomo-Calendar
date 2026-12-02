@@ -3,7 +3,8 @@ import { format } from 'date-fns';
 import type { AuthStatus, CalendarEvent, Note, OAuthConfig, Section, SyncResult } from '../types';
 import {
   clearStoredWebToken,
-  getStoredWebToken,
+  ensureFreshGoogleToken,
+  getStoredWebSession,
   mergeByUpdatedAt,
   webFetchCalendarEvents,
   webLoginGoogle,
@@ -714,8 +715,8 @@ export const backend = {
     if (isTauriRuntime()) {
       return invoke<AuthStatus>('get_auth_status');
     }
-    const gTok = getStoredWebToken('google');
-    const mTok = getStoredWebToken('microsoft');
+    const gTok = getStoredWebSession('google');
+    const mTok = getStoredWebSession('microsoft');
     return {
       google: gTok
         ? { connected: true, email: gTok.email, name: gTok.name, avatarUrl: gTok.avatarUrl }
@@ -724,6 +725,30 @@ export const backend = {
         ? { connected: true, email: mTok.email, name: mTok.name, avatarUrl: mTok.avatarUrl }
         : { connected: false, email: null, name: null, avatarUrl: null },
     };
+  },
+
+  async refreshGoogleSessionIfNeeded(): Promise<boolean> {
+    if (isTauriRuntime()) return true;
+    const cfg = await this.getOAuthConfig();
+    const tok = await ensureFreshGoogleToken(cfg.googleClientId, false);
+    return Boolean(tok);
+  },
+
+  clearLocalAccountData(): void {
+    memSections = ensureDefaultGiornata([]);
+    memNotes = [];
+    memPurged = { sections: [], notes: [] };
+    memHydrated = true;
+    localRevision += 1;
+    try {
+      localStorage.removeItem(LS_SECTIONS);
+      localStorage.removeItem(LS_NOTES);
+      localStorage.removeItem(LS_PURGED);
+      localStorage.removeItem('giorno_event_title_overrides');
+      localStorage.removeItem('giorno_offline_ok');
+    } catch {
+      // ignore storage errors
+    }
   },
 
   async loginGoogle(): Promise<AuthStatus> {
@@ -749,6 +774,9 @@ export const backend = {
       return invoke<AuthStatus>('logout_provider', { provider });
     }
     clearStoredWebToken(provider);
+    if (provider === 'google') {
+      this.clearLocalAccountData();
+    }
     return this.getAuthStatus();
   },
 
@@ -757,6 +785,7 @@ export const backend = {
       return invoke<SyncResult>('sync_google_drive');
     }
     hydrateWebStoreIfNeeded();
+    const cfg = await this.getOAuthConfig();
     const readFresh = () => ({
       revision: localRevision,
       sections: memSections.map((s) => ({ ...s })),
@@ -765,7 +794,7 @@ export const backend = {
       purgedNoteIds: [...memPurged.notes],
     });
 
-    const outcome = await webSyncGoogleDrive(readFresh);
+    const outcome = await webSyncGoogleDrive(readFresh, cfg.googleClientId);
 
     // Merge directly into the live authoritative store so zero concurrent local edits can ever be lost
     memPurged = {
@@ -800,6 +829,7 @@ export const backend = {
     if (isTauriRuntime()) {
       return invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
     }
-    return webFetchCalendarEvents(startIso, endIso);
+    const cfg = await this.getOAuthConfig();
+    return webFetchCalendarEvents(startIso, endIso, cfg.googleClientId, cfg.microsoftClientId);
   },
 };
