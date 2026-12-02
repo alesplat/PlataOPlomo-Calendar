@@ -2958,6 +2958,45 @@ body.is-resizing-pane * {
   box-shadow: 0 0 0 2px var(--accent-container);
 }
 
+.note-date-block.is-dragging {
+  opacity: 0.45;
+  box-shadow: 0 8px 24px rgba(15, 18, 22, 0.14);
+}
+
+.note-date-drag-handle {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 22px;
+  border-radius: 6px;
+  color: var(--text-muted);
+  cursor: grab;
+  flex-shrink: 0;
+  opacity: 0.5;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.note-date-block:hover .note-date-drag-handle,
+.note-date-drag-handle:hover {
+  opacity: 1;
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.note-date-drag-handle:active {
+  cursor: grabbing;
+}
+
+.note-date-drop-indicator {
+  height: 3px;
+  border-radius: 999px;
+  background: var(--accent);
+  margin: 4px 0;
+  box-shadow: 0 0 0 3px var(--accent-container);
+  pointer-events: none;
+}
+
 .note-date-block-header {
   display: flex;
   align-items: center;

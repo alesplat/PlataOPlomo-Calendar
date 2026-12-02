@@ -1245,6 +1245,15 @@ export const App: React.FC = () => {
       handleJumpToNote(giornataNote);
     };
 
+    const onJumpSyncNote = (ev: Event) => {
+      const targetId = (ev as CustomEvent<{ noteId?: string }>).detail?.noteId;
+      if (!targetId) return;
+      const targetNote = allNotesRef.current.find((n) => !n.deleted && n.id === targetId);
+      if (targetNote) {
+        handleJumpToNote(targetNote);
+      }
+    };
+
     const onDateBlockUnlinked = () => {
       showToast('Box data scollegato: le modifiche ora restano indipendenti');
     };
@@ -1252,11 +1261,13 @@ export const App: React.FC = () => {
     window.addEventListener('giorno:delete-date-block', onDeleteDateBlock);
     window.addEventListener('giorno:date-block-action', onDateBlockAction);
     window.addEventListener('giorno:jump-sync-group', onJumpSyncGroup);
+    window.addEventListener('giorno:jump-sync-note', onJumpSyncNote);
     window.addEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
     return () => {
       window.removeEventListener('giorno:delete-date-block', onDeleteDateBlock);
       window.removeEventListener('giorno:date-block-action', onDateBlockAction);
       window.removeEventListener('giorno:jump-sync-group', onJumpSyncGroup);
+      window.removeEventListener('giorno:jump-sync-note', onJumpSyncNote);
       window.removeEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
     };
   }, [activeSection.id, resolvedActiveNoteId, handleJumpToNote, scheduleDriveSync, showToast]);

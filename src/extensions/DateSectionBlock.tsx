@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import {
   NodeViewContent,
@@ -8,15 +8,18 @@ import {
 } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { DOMSerializer } from '@tiptap/pm/model';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { format, isValid, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   Copy,
   Download,
   FolderInput,
+  GripVertical,
   Link2,
   Maximize2,
   Minimize2,
@@ -31,8 +34,14 @@ import {
   exportSingleNoteWord,
 } from '../utils/exportNotes';
 import { useDateBlockContext } from '../utils/dateBlockContext';
+import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { EditableTimeChip } from '../components/EditableTimeChip';
-import type { Note } from '../types';
+import type { Note, Section } from '../types';
+
+const DATE_BLOCK_DRAG_MIME = 'application/x-giorno-date-block';
+const dateBlockDragPluginKey = new PluginKey<{ dropPos: number | null }>('dateBlockDragReorder');
+let activeDraggedBlockPos: number | null = null;
+let activeDropTargetPos: number | null = null;
 
 export interface DeleteDateBlockEventDetail {
   dateIso: string;
@@ -107,9 +116,36 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   const actionsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
-  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
+  const [isDragging, setIsDragging] = useState(false);
+  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | 'sync' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
+
+  const currentSection = sections.find((s) => s.id === activeSectionId);
+  const isGiornataSection = Boolean(
+    activeSectionId === 'giornata' || currentSection?.isDefault
+  );
+
+  const sectionMap = useMemo(() => {
+    const m = new Map<string, Section>();
+    for (const s of sections) m.set(s.id, s);
+    return m;
+  }, [sections]);
+
+  const otherSyncedCopies = useMemo(() => {
+    if (!syncGroupId) return [];
+    return allNotes
+      .filter(
+        (n) =>
+          !n.deleted &&
+          n.id !== activeNoteId &&
+          (n.syncGroupId === syncGroupId || hasSyncedDateBlock(n.contentHtml, syncGroupId))
+      )
+      .map((n) => ({
+        note: n,
+        isEmbeddedBlock: n.syncGroupId !== syncGroupId,
+      }));
+  }, [allNotes, activeNoteId, syncGroupId]);
 
   useEffect(() => {
     if (!isFullscreen) return;
@@ -272,13 +308,13 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     }
   };
 
-  const handleJumpToSyncedSource = (e: React.MouseEvent) => {
+  const handleJumpToSyncedCopy = (targetNoteId: string, e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
-    if (!syncGroupId) return;
+    setMenu(null);
     setIsFullscreen(false);
     window.dispatchEvent(
-      new CustomEvent('giorno:jump-sync-group', { detail: { syncGroupId } })
+      new CustomEvent('giorno:jump-sync-note', { detail: { noteId: targetNoteId } })
     );
   };
 
@@ -303,7 +339,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     <NodeViewWrapper
       className={`note-date-block ${isToday ? 'is-today' : ''} ${
         isFullscreen ? 'is-fullscreen' : ''
-      }`}
+      } ${isDragging ? 'is-dragging' : ''}`}
       data-type="date-section"
       data-date={dateIso}
       data-title={title || undefined}
@@ -322,6 +358,39 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       <div className="note-date-block-inner">
         <div className="note-date-block-header" contentEditable={false}>
           <div className="note-date-block-left">
+            {!isGiornataSection && !isFullscreen && (
+              <span
+                className="note-date-drag-handle"
+                draggable
+                title="Trascina per spostare il box sopra o sotto il testo"
+                aria-label="Trascina blocco data"
+                onDragStart={(e) => {
+                  e.stopPropagation();
+                  if (typeof getPos !== 'function') return;
+                  const pos = getPos();
+                  if (typeof pos !== 'number') return;
+                  activeDraggedBlockPos = pos;
+                  activeDropTargetPos = null;
+                  setIsDragging(true);
+                  e.dataTransfer.effectAllowed = 'move';
+                  e.dataTransfer.setData(DATE_BLOCK_DRAG_MIME, String(pos));
+                  e.dataTransfer.setData('text/plain', title || dateHeading);
+                }}
+                onDragEnd={() => {
+                  activeDraggedBlockPos = null;
+                  activeDropTargetPos = null;
+                  setIsDragging(false);
+                  if (!editor.isDestroyed) {
+                    editor.view.dispatch(
+                      editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null })
+                    );
+                  }
+                }}
+              >
+                <GripVertical size={13} />
+              </span>
+            )}
+
             <button
               type="button"
               className="note-date-block-trigger"
@@ -376,28 +445,108 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
           </div>
 
           <div className="note-date-block-actions" ref={actionsWrapRef}>
-            {syncGroupId && (
-              <div className="note-date-sync-group">
+            {syncGroupId && otherSyncedCopies.length > 0 && (
+              <div className="m3-dropdown-anchor">
                 <button
                   type="button"
-                  className="note-date-sync-pill"
-                  title="Sincronizzato — clicca per aprire la nota collegata"
+                  className={`note-date-sync-pill ${menu === 'sync' ? 'open' : ''}`}
+                  title="Vedi dove si trovano le altre copie sincronizzate o scollega questo box"
+                  aria-haspopup="menu"
+                  aria-expanded={menu === 'sync'}
                   onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleJumpToSyncedSource}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setMenu((m) => (m === 'sync' ? null : 'sync'));
+                  }}
                 >
                   <Link2 size={10} />
-                  <span>Sync</span>
+                  <span>Sync ({otherSyncedCopies.length})</span>
+                  <ChevronDown
+                    size={10}
+                    className={`m3-dropdown-chevron ${menu === 'sync' ? 'open' : ''}`}
+                  />
                 </button>
-                <button
-                  type="button"
-                  className="note-date-unlink-btn"
-                  title="Scollega questo box dalla sincronizzazione"
-                  aria-label="Scollega questo box dalla sincronizzazione"
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={handleUnlinkBlock}
-                >
-                  <Unlink size={11} />
-                </button>
+
+                {menu === 'sync' && (
+                  <div
+                    className="m3-dropdown-menu sync-copies-menu right-aligned"
+                    role="menu"
+                    aria-label="Copie sincronizzate"
+                  >
+                    <div className="m3-dropdown-header">
+                      Altre copie sincronizzate ({otherSyncedCopies.length})
+                    </div>
+                    <div className="m3-dropdown-scroll">
+                      {otherSyncedCopies.map(({ note: copy, isEmbeddedBlock }) => {
+                        const sec = sectionMap.get(copy.sectionId);
+                        const isPinned = Boolean(
+                          sec && (sec.isDefault || sec.id === 'giornata')
+                        );
+                        const pal = sec
+                          ? SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate
+                          : SECTION_PALETTES.slate;
+                        return (
+                          <button
+                            key={copy.id}
+                            type="button"
+                            role="menuitem"
+                            className="m3-dropdown-item"
+                            onMouseDown={(e) => e.preventDefault()}
+                            onClick={(e) => handleJumpToSyncedCopy(copy.id, e)}
+                          >
+                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                              {isPinned ? (
+                                <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                              ) : (
+                                <span
+                                  className="section-dot"
+                                  style={{ background: pal.dot, width: 8, height: 8 }}
+                                />
+                              )}
+                              <span
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {isEmbeddedBlock
+                                  ? `${sec?.name || 'Sezione'} › ${copy.title.trim() || 'Nota senza titolo'}`
+                                  : sec?.name || 'Sezione'}
+                              </span>
+                            </span>
+                            <span
+                              className="m3-dropdown-badge"
+                              style={{ textTransform: 'capitalize' }}
+                            >
+                              {isEmbeddedBlock
+                                ? 'Box data'
+                                : format(parseISO(copy.dateIso), 'd MMM', { locale: it })}
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+
+                    <div className="sync-copies-divider" />
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="m3-dropdown-item sync-unlink-btn"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        setMenu(null);
+                        handleUnlinkBlock(e);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <Unlink size={12} />
+                        <span>Scollega questo box</span>
+                      </span>
+                    </button>
+                  </div>
+                )}
               </div>
             )}
 
@@ -822,15 +971,7 @@ export const DateSectionBlock = Node.create({
         (dateIso?: string, title = '', syncGroupId: string | null = null) =>
         ({ editor, state }) => {
           const targetIso = dateIso || todayIsoString();
-          const { $from } = state.selection;
-          let targetInsertPos: number | null = null;
-          for (let d = $from.depth; d > 0; d--) {
-            if ($from.node(d).type.name === this.name) {
-              targetInsertPos = $from.after(d);
-              break;
-            }
-          }
-
+          const doc = state.doc;
           const content = [
             {
               type: this.name,
@@ -840,21 +981,38 @@ export const DateSectionBlock = Node.create({
             { type: 'paragraph' },
           ];
 
-          if (targetInsertPos !== null) {
+          // If the note is completely empty, replace the single empty paragraph cleanly
+          const isDocEmpty =
+            doc.childCount === 1 &&
+            doc.firstChild?.type.name === 'paragraph' &&
+            doc.firstChild.content.size === 0;
+
+          if (isDocEmpty) {
             return editor
               .chain()
               .focus()
-              .insertContentAt(targetInsertPos, content)
-              .setTextSelection(targetInsertPos + 2)
+              .insertContentAt({ from: 0, to: doc.content.size }, content)
+              .setTextSelection(2)
               .run();
           }
 
-          const basePos = state.selection.from;
+          // Always append after existing text/content; replace a trailing empty paragraph if present
+          const lastChild = doc.lastChild;
+          const hasTrailingEmptyP =
+            doc.childCount > 1 &&
+            lastChild?.type.name === 'paragraph' &&
+            lastChild.content.size === 0;
+
+          const insertFrom = hasTrailingEmptyP
+            ? doc.content.size - lastChild.nodeSize
+            : doc.content.size;
+          const insertTo = doc.content.size;
+
           return editor
             .chain()
             .focus()
-            .insertContent(content)
-            .setTextSelection(Math.min(basePos + 2, editor.state.doc.content.size))
+            .insertContentAt({ from: insertFrom, to: insertTo }, content)
+            .setTextSelection(insertFrom + 2)
             .run();
         },
     };
@@ -899,6 +1057,104 @@ export const DateSectionBlock = Node.create({
             tr = tr.insert(insertPositions[i], paragraphType.create());
           }
           return tr.setMeta('addToHistory', false);
+        },
+      }),
+      new Plugin<{ dropPos: number | null }>({
+        key: dateBlockDragPluginKey,
+        state: {
+          init: () => ({ dropPos: null }),
+          apply(tr, value) {
+            const meta = tr.getMeta(dateBlockDragPluginKey) as
+              | { dropPos: number | null }
+              | undefined;
+            if (meta !== undefined) return meta;
+            if (tr.docChanged) return { dropPos: null };
+            return value;
+          },
+        },
+        props: {
+          decorations(state) {
+            const pluginState = dateBlockDragPluginKey.getState(state);
+            if (!pluginState || pluginState.dropPos === null) return null;
+            const pos = Math.max(0, Math.min(pluginState.dropPos, state.doc.content.size));
+            const deco = Decoration.widget(
+              pos,
+              () => {
+                const line = document.createElement('div');
+                line.className = 'note-date-drop-indicator';
+                return line;
+              },
+              { side: -1 }
+            );
+            return DecorationSet.create(state.doc, [deco]);
+          },
+          handleDOMEvents: {
+            dragover(view, event) {
+              if (activeDraggedBlockPos === null) return false;
+              event.preventDefault();
+              if (event.dataTransfer) {
+                event.dataTransfer.dropEffect = 'move';
+              }
+
+              const doc = view.state.doc;
+              let targetPos = doc.content.size;
+              let offset = 0;
+
+              for (let i = 0; i < doc.childCount; i++) {
+                const child = doc.child(i);
+                const dom = view.nodeDOM(offset);
+                if (dom instanceof HTMLElement) {
+                  const rect = dom.getBoundingClientRect();
+                  const midpoint = rect.top + rect.height / 2;
+                  if (event.clientY < midpoint) {
+                    targetPos = offset;
+                    break;
+                  }
+                }
+                offset += child.nodeSize;
+              }
+
+              if (targetPos !== activeDropTargetPos) {
+                activeDropTargetPos = targetPos;
+                view.dispatch(
+                  view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: targetPos })
+                );
+              }
+              return true;
+            },
+            drop(view, event) {
+              if (activeDraggedBlockPos === null) return false;
+              event.preventDefault();
+              event.stopPropagation();
+
+              const fromPos = activeDraggedBlockPos;
+              const targetPos = activeDropTargetPos;
+              activeDraggedBlockPos = null;
+              activeDropTargetPos = null;
+
+              const doc = view.state.doc;
+              const draggedNode =
+                fromPos >= 0 && fromPos < doc.content.size ? doc.nodeAt(fromPos) : null;
+
+              if (
+                !draggedNode ||
+                draggedNode.type.name !== 'dateSectionBlock' ||
+                targetPos === null ||
+                targetPos === fromPos ||
+                targetPos === fromPos + draggedNode.nodeSize
+              ) {
+                view.dispatch(view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null }));
+                return true;
+              }
+
+              let tr = view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null });
+              tr = tr.delete(fromPos, fromPos + draggedNode.nodeSize);
+              const mappedTarget = tr.mapping.map(targetPos);
+              tr = tr.insert(mappedTarget, draggedNode);
+              view.dispatch(tr.scrollIntoView());
+              return true;
+            },
+          },
         },
       }),
     ];
