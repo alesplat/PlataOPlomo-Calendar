@@ -1893,6 +1893,11 @@ body.is-resizing-pane * {
   border-bottom-color: transparent;
 }
 
+.giornata-day-block.is-today {
+  background: color-mix(in srgb, var(--accent-subtle) 55%, var(--surface-sheet));
+  border-color: var(--outline);
+}
+
 .giornata-day-header {
   display: flex;
   align-items: center;
