@@ -136,6 +136,8 @@ export const App: React.FC = () => {
   });
   const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
   const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
 
   const startPaneResize = useCallback(
     (pane: 'sidebar' | 'notes', e: React.PointerEvent<HTMLDivElement>) => {
@@ -506,6 +508,7 @@ export const App: React.FC = () => {
       setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
       setSelectedDateIso(targetDateIso);
       setActiveNoteId(newNote.id);
+      setMobileEditorOpen(true);
       if (!linkedEvent) {
         setFocusTitleNoteId(newNote.id);
       }
@@ -752,6 +755,8 @@ export const App: React.FC = () => {
     setActiveSectionId(targetNote.sectionId);
     setSelectedDateIso(targetNote.dateIso);
     setActiveNoteId(targetNote.id);
+    setMobileNavOpen(false);
+    setMobileEditorOpen(true);
   }, []);
 
   // Move Note to Trash (with confirmation)
@@ -1079,12 +1084,21 @@ export const App: React.FC = () => {
         onOpenSearch={() => setShowSearch(true)}
         onOpenSettings={() => {
           setAuthError(null);
+          setMobileNavOpen(false);
           setShowSettings(true);
         }}
+        mobileMenuOpen={mobileNavOpen}
+        onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
       />
 
       <div
-        className="workspace"
+        className={`workspace ${
+          !isTrashView && !isGiornataActive
+            ? mobileEditorOpen && activeNote
+              ? 'mobile-editor-open'
+              : 'mobile-list-open'
+            : ''
+        }`}
         style={
           {
             '--sidebar-width': `${sidebarWidth}px`,
@@ -1106,19 +1120,30 @@ export const App: React.FC = () => {
           onSelectSection={(id) => {
             setIsTrashView(false);
             setActiveSectionId(id);
+            setMobileNavOpen(false);
+            setMobileEditorOpen(false);
             const targetSec = sections.find((s) => s.id === id);
             if (targetSec && isPinnedSection(targetSec)) {
               setSelectedDateIso(format(new Date(), 'yyyy-MM-dd'));
             }
           }}
-          onSelectTrash={() => setIsTrashView(true)}
-          onNewSection={() => setShowNewSection(true)}
+          onSelectTrash={() => {
+            setIsTrashView(true);
+            setMobileNavOpen(false);
+          }}
+          onNewSection={() => {
+            setMobileNavOpen(false);
+            setShowNewSection(true);
+          }}
           onRequestDeleteSection={handleRequestDeleteSection}
           auth={auth}
           onOpenSettings={() => {
             setAuthError(null);
+            setMobileNavOpen(false);
             setShowSettings(true);
           }}
+          mobileOpen={mobileNavOpen}
+          onCloseMobile={() => setMobileNavOpen(false)}
         />
 
         <div
@@ -1176,7 +1201,10 @@ export const App: React.FC = () => {
               sortMode={activeNoteSortMode}
               onSortNotes={handleSortNotes}
               onReorderNotes={handleReorderNotes}
-              onSelectNote={setActiveNoteId}
+              onSelectNote={(id) => {
+                setActiveNoteId(id);
+                setMobileEditorOpen(true);
+              }}
               onCreateFreeNote={() => handleCreateNote()}
             />
 
@@ -1202,6 +1230,7 @@ export const App: React.FC = () => {
               availableEvents={eventsForSelectedDate}
               autoFocusTitle={Boolean(activeNote && focusTitleNoteId === activeNote.id)}
               onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
+              onMobileBack={() => setMobileEditorOpen(false)}
               onPatchNote={handlePatchNote}
               onMoveNoteToSection={handleMoveNoteToSection}
               onCopyNoteToSection={handleCopyNoteToSection}

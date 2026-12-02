@@ -1,5 +1,5 @@
 import React from 'react';
-import { Search, Cloud, RefreshCw, Sun, Moon, Settings } from 'lucide-react';
+import { Search, Cloud, RefreshCw, Sun, Moon, Settings, Menu, X } from 'lucide-react';
 import type { AuthStatus, ThemeMode } from '../types';
 
 interface TopBarProps {
@@ -11,6 +11,8 @@ interface TopBarProps {
   onSyncNow: () => void;
   onOpenSearch: () => void;
   onOpenSettings: () => void;
+  mobileMenuOpen?: boolean;
+  onToggleMobileMenu?: () => void;
 }
 
 export const TopBar: React.FC<TopBarProps> = ({
@@ -22,6 +24,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   onSyncNow,
   onOpenSearch,
   onOpenSettings,
+  mobileMenuOpen = false,
+  onToggleMobileMenu,
 }) => {
   const initials = auth.google.name
     ? auth.google.name
@@ -35,6 +39,17 @@ export const TopBar: React.FC<TopBarProps> = ({
   return (
     <header className="top-bar">
       <div className="brand">
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            className="mobile-menu-btn"
+            onClick={onToggleMobileMenu}
+            aria-label={mobileMenuOpen ? 'Chiudi menu sezioni' : 'Apri menu sezioni'}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        )}
         <div className="brand-mark brand-mark-img">
           <img src="./icon-192.png" alt="Giorno" />
         </div>
@@ -42,7 +57,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       <button className="cmd-trigger" onClick={onOpenSearch} type="button">
-        <Search size={14} />
+        <Search size={14} style={{ flexShrink: 0 }} />
         <span>Cerca note, date o riunioni...</span>
         <span className="kbd-chip">Ctrl+K</span>
       </button>
@@ -50,7 +65,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="top-actions">
         {auth.google.connected ? (
           <button
-            className="pill-btn"
+            className="pill-btn top-sync-btn"
             onClick={onSyncNow}
             title={lastSyncedLabel ? `Ultimo sync: ${lastSyncedLabel}` : 'Sincronizza ora su Google Drive'}
             type="button"
@@ -62,17 +77,20 @@ export const TopBar: React.FC<TopBarProps> = ({
             />
             {syncState === 'syncing' ? (
               <>
-                <RefreshCw size={12} className="spin" /> Sincronizzazione...
+                <RefreshCw size={12} className="spin" />
+                <span className="sync-label">Sincronizzazione...</span>
               </>
             ) : (
               <>
-                <Cloud size={13} /> Drive
+                <Cloud size={13} />
+                <span className="sync-label">Drive</span>
               </>
             )}
           </button>
         ) : (
-          <button className="pill-btn tonal" onClick={onOpenSettings} type="button">
-            <Cloud size={13} /> Accedi Google Drive
+          <button className="pill-btn tonal top-sync-btn" onClick={onOpenSettings} type="button">
+            <Cloud size={13} />
+            <span className="sync-label">Accedi Google Drive</span>
           </button>
         )}
 

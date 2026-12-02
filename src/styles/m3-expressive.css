@@ -121,6 +121,8 @@ button {
   display: flex;
   flex-direction: column;
   height: 100vh;
+  height: 100dvh;
+  padding-top: env(safe-area-inset-top);
   background: var(--surface);
   transition: background 0.2s ease, color 0.2s ease;
 }
@@ -2670,3 +2672,380 @@ body.is-resizing-pane * {
   font-weight: 600;
   white-space: nowrap;
 }
+
+/* Touch support for image resize, crop & free drag */
+.note-image-resize-handle,
+.note-image-resize-corner,
+.note-image-crop-box,
+.note-crop-corner,
+.note-image-el.is-free {
+  touch-action: none;
+}
+
+/* ==================== RESPONSIVE: MOBILE & TABLET ==================== */
+.mobile-menu-btn,
+.sidebar-close-btn,
+.sidebar-backdrop,
+.mobile-back-btn {
+  display: none;
+}
+
+.mobile-menu-btn {
+  width: 32px;
+  height: 32px;
+  border-radius: 10px;
+  align-items: center;
+  justify-content: center;
+  color: var(--text-primary);
+  background: transparent;
+  transition: background 0.14s ease;
+  flex-shrink: 0;
+}
+
+.mobile-menu-btn:hover {
+  background: var(--surface-container);
+}
+
+.mobile-back-btn {
+  align-items: center;
+  gap: 3px;
+  height: 26px;
+  padding: 0 9px 0 5px;
+  border-radius: 999px;
+  background: var(--surface-container);
+  color: var(--text-primary);
+  font-size: 11.5px;
+  font-weight: 700;
+  margin-right: 4px;
+  flex-shrink: 0;
+}
+
+.mobile-back-btn:active {
+  background: var(--surface-container-high);
+}
+
+/* Always show card action buttons on touch devices (no hover) */
+@media (hover: none) {
+  .giornata-card-actions {
+    opacity: 0.82;
+  }
+
+  .section-item .section-delete-btn {
+    opacity: 0.72;
+  }
+}
+
+/* Tablet & Smartphone (<= 1024px): Sidebar becomes slide-over drawer */
+@media (max-width: 1024px) {
+  .mobile-menu-btn,
+  .sidebar-close-btn {
+    display: inline-flex;
+  }
+
+  .pane-resizer {
+    display: none;
+  }
+
+  .top-bar {
+    grid-template-columns: auto minmax(120px, 1fr) auto;
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .kbd-chip {
+    display: none;
+  }
+
+  .workspace {
+    padding: 0 8px calc(8px + env(safe-area-inset-bottom)) 8px;
+    gap: 8px;
+  }
+
+  .sidebar-backdrop {
+    display: block;
+    position: fixed;
+    inset: 0;
+    background: rgba(15, 18, 22, 0.42);
+    backdrop-filter: blur(2px);
+    z-index: 115;
+  }
+
+  .sidebar {
+    position: fixed;
+    top: 0;
+    left: 0;
+    bottom: 0;
+    width: min(82vw, 290px) !important;
+    min-width: 0 !important;
+    max-width: 82vw;
+    background: var(--surface);
+    padding: calc(14px + env(safe-area-inset-top)) 12px calc(14px + env(safe-area-inset-bottom)) 12px;
+    z-index: 120;
+    box-shadow: var(--shadow-modal);
+    transform: translateX(-104%);
+    transition: transform 0.22s cubic-bezier(0.2, 0, 0, 1);
+    overflow-y: auto;
+  }
+
+  .sidebar.mobile-open {
+    transform: translateX(0);
+  }
+
+  .calendar-col {
+    width: 248px;
+    flex: 0 0 248px;
+  }
+
+  .giornata-card-actions {
+    opacity: 0.85;
+  }
+}
+
+/* Smartphone (<= 768px): Master-detail navigation + compact touch-first UI */
+@media (max-width: 768px) {
+  .top-bar {
+    height: 48px;
+    padding: 0 8px;
+    gap: 6px;
+  }
+
+  .brand {
+    gap: 6px;
+  }
+
+  .brand-name {
+    display: none;
+  }
+
+  .cmd-trigger {
+    height: 34px;
+    padding: 0 10px;
+    font-size: 12px;
+  }
+
+  .top-actions {
+    gap: 5px;
+  }
+
+  .top-sync-btn {
+    padding: 0 9px;
+    height: 32px;
+  }
+
+  .top-sync-btn .sync-label {
+    display: none;
+  }
+
+  .workspace {
+    padding: 0 6px calc(6px + env(safe-area-inset-bottom)) 6px;
+    gap: 0;
+  }
+
+  /* Master-Detail switch for custom sections on phone */
+  .workspace.mobile-list-open .calendar-col {
+    display: flex;
+    width: 100%;
+    flex: 1 1 100%;
+    border-radius: 18px;
+  }
+
+  .workspace.mobile-list-open .editor-sheet {
+    display: none;
+  }
+
+  .workspace.mobile-editor-open .calendar-col {
+    display: none;
+  }
+
+  .workspace.mobile-editor-open .editor-sheet {
+    display: flex;
+    width: 100%;
+    flex: 1 1 100%;
+    border-radius: 18px;
+  }
+
+  .mobile-back-btn {
+    display: inline-flex;
+  }
+
+  /* Giornata mobile layout */
+  .giornata-sheet {
+    border-radius: 18px;
+  }
+
+  .giornata-sticky-header {
+    padding: 8px 10px 6px;
+  }
+
+  .giornata-header-bar {
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6px;
+  }
+
+  .giornata-header-left {
+    width: 100%;
+    gap: 6px;
+    flex-wrap: wrap;
+  }
+
+  .giornata-title-badge {
+    display: none;
+  }
+
+  .giornata-cursor-banner {
+    max-width: 150px;
+  }
+
+  .giornata-toolbar,
+  .m3-toolbar {
+    max-width: 100%;
+    overflow-x: auto;
+    flex-wrap: nowrap;
+    justify-content: flex-start;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: none;
+  }
+
+  .giornata-toolbar::-webkit-scrollbar,
+  .m3-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .giornata-toolbar > *,
+  .m3-toolbar > * {
+    flex-shrink: 0;
+  }
+
+  .giornata-feed-scroll {
+    padding: 10px 10px 36px;
+  }
+
+  .giornata-day-block {
+    padding: 10px 10px 14px;
+    border-radius: 16px;
+  }
+
+  .giornata-date-heading {
+    font-size: 14.5px;
+  }
+
+  .giornata-event-card,
+  .giornata-note-card {
+    padding: 10px 11px;
+    border-radius: 14px;
+  }
+
+  .giornata-event-head,
+  .giornata-note-head {
+    flex-wrap: wrap;
+    gap: 6px;
+  }
+
+  .giornata-cal-popover {
+    left: 0;
+    right: auto;
+    width: min(290px, calc(100vw - 24px));
+    max-width: calc(100vw - 24px);
+  }
+
+  /* Fullscreen overlay edge-to-edge on phone */
+  .giornata-fullscreen-overlay {
+    padding: 0;
+  }
+
+  .giornata-fullscreen-sheet {
+    width: 100%;
+    height: 100vh;
+    height: 100dvh;
+    max-height: 100dvh;
+    border-radius: 0;
+    padding-top: env(safe-area-inset-top);
+    padding-bottom: env(safe-area-inset-bottom);
+  }
+
+  .giornata-fullscreen-top {
+    padding: 10px 12px 8px;
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .giornata-fullscreen-header {
+    padding: 10px 14px 8px;
+  }
+
+  .giornata-fullscreen-body {
+    padding: 4px 14px 28px;
+  }
+
+  /* Custom section NoteEditor on phone */
+  .editor-header {
+    padding: 12px 14px 8px;
+  }
+
+  .editor-breadcrumb-row {
+    flex-wrap: wrap;
+    gap: 8px;
+  }
+
+  .editor-title-input {
+    font-size: 19px;
+  }
+
+  .toolbar-wrap {
+    padding: 0 10px 8px;
+  }
+
+  .editor-body-scroll {
+    padding: 4px 14px 32px;
+  }
+
+  /* Modals, Trash & Login on phone */
+  .modal-card,
+  .search-modal,
+  .settings-modal {
+    width: min(94vw, 520px);
+    max-height: 88dvh;
+    border-radius: 20px;
+  }
+
+  .login-screen {
+    height: 100dvh;
+    padding: 16px;
+  }
+
+  .login-card {
+    width: min(94vw, 420px);
+    padding: 24px 18px;
+  }
+
+  .trash-view {
+    padding: 14px;
+    border-radius: 18px;
+  }
+
+  /* Note images on phone */
+  .note-image-toolbar {
+    max-width: calc(100vw - 28px);
+    overflow-x: auto;
+    scrollbar-width: none;
+  }
+
+  .note-image-toolbar::-webkit-scrollbar {
+    display: none;
+  }
+
+  .note-image-node.align-float-left,
+  .note-image-node.align-float-right {
+    max-width: 55%;
+  }
+
+  .m3-toast {
+    left: 12px;
+    right: 12px;
+    bottom: calc(14px + env(safe-area-inset-bottom));
+    transform: none;
+    justify-content: space-between;
+  }
+}
+

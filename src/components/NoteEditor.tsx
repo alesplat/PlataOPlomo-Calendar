@@ -24,6 +24,7 @@ import {
   Copy,
   CalendarDays,
   ImagePlus,
+  ChevronLeft,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
@@ -49,6 +50,7 @@ interface NoteEditorProps {
   availableEvents: CalendarEvent[];
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
+  onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -66,6 +68,7 @@ interface ActiveNoteEditorProps {
   availableEvents: CalendarEvent[];
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
+  onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -82,6 +85,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   availableEvents,
   autoFocusTitle = false,
   onConsumeFocusTitle,
+  onMobileBack,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
@@ -219,6 +223,17 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       <div className="editor-header">
         <div className="editor-breadcrumb-row">
           <div className="editor-breadcrumb">
+            {onMobileBack && (
+              <button
+                type="button"
+                className="mobile-back-btn"
+                onClick={onMobileBack}
+                title="Torna all'elenco note"
+              >
+                <ChevronLeft size={15} />
+                <span>Note</span>
+              </button>
+            )}
             <span className="section-dot" style={{ background: palette.dot }} />
             <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{section.name}</span>
             <span>›</span>
@@ -731,6 +746,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   availableEvents,
   autoFocusTitle,
   onConsumeFocusTitle,
+  onMobileBack,
   onPatchNote,
   onMoveNoteToSection,
   onCopyNoteToSection,
@@ -796,6 +812,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       availableEvents={availableEvents}
       autoFocusTitle={autoFocusTitle}
       onConsumeFocusTitle={onConsumeFocusTitle}
+      onMobileBack={onMobileBack}
       onPatchNote={onPatchNote}
       onMoveNoteToSection={onMoveNoteToSection}
       onCopyNoteToSection={onCopyNoteToSection}

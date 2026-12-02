@@ -10,6 +10,7 @@ import {
   Clock,
   Check,
   GripVertical,
+  X,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { exportSectionMarkdown, exportSectionTxt } from '../utils/exportNotes';
@@ -35,6 +36,8 @@ interface SidebarProps {
   onRequestDeleteSection: (section: Section) => void;
   auth: AuthStatus;
   onOpenSettings: () => void;
+  mobileOpen?: boolean;
+  onCloseMobile?: () => void;
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
@@ -54,6 +57,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onRequestDeleteSection,
   auth,
   onOpenSettings,
+  mobileOpen = false,
+  onCloseMobile,
 }) => {
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
@@ -86,18 +91,39 @@ export const Sidebar: React.FC<SidebarProps> = ({
   );
 
   return (
-    <aside className="sidebar">
-      <div className="sidebar-header-row" ref={sortMenuRef}>
-        <div className="sidebar-label">Sezioni</div>
-        <button
-          type="button"
-          className={`icon-btn-sm sidebar-sort-btn ${showSortMenu || sortMode !== 'manual' ? 'active' : ''}`}
-          title="Ordina sezioni (Giornata resta sempre in alto)"
-          aria-label="Ordina sezioni"
-          onClick={() => setShowSortMenu((v) => !v)}
-        >
-          <ArrowUpDown size={13} />
-        </button>
+    <>
+      {mobileOpen && (
+        <div
+          className="sidebar-backdrop"
+          onClick={onCloseMobile}
+          aria-hidden="true"
+        />
+      )}
+      <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+        <div className="sidebar-header-row" ref={sortMenuRef}>
+          <div className="sidebar-label">Sezioni</div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
+            <button
+              type="button"
+              className={`icon-btn-sm sidebar-sort-btn ${showSortMenu || sortMode !== 'manual' ? 'active' : ''}`}
+              title="Ordina sezioni (Giornata resta sempre in alto)"
+              aria-label="Ordina sezioni"
+              onClick={() => setShowSortMenu((v) => !v)}
+            >
+              <ArrowUpDown size={13} />
+            </button>
+            {onCloseMobile && (
+              <button
+                type="button"
+                className="icon-btn-sm sidebar-close-btn"
+                title="Chiudi menu"
+                aria-label="Chiudi menu sezioni"
+                onClick={onCloseMobile}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
 
         {showSortMenu && (
           <div className="sort-popover" role="menu" aria-label="Opzioni ordinamento sezioni">
@@ -401,6 +427,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
           </span>
         </button>
       </div>
-    </aside>
+      </aside>
+    </>
   );
 };
