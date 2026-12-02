@@ -1,9 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
-import StarterKit from '@tiptap/starter-kit';
-import Underline from '@tiptap/extension-underline';
-import TaskList from '@tiptap/extension-task-list';
-import TaskItem from '@tiptap/extension-task-item';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
@@ -27,42 +23,20 @@ import {
   FolderInput,
   Copy,
   CalendarDays,
+  ImagePlus,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
-import { FontSize } from '../extensions/FontSize';
-import { DEFAULT_LINE_HEIGHT, LineHeight } from '../extensions/LineHeight';
+import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
+import {
+  DEFAULT_FONT_SIZE as DEFAULT_SIZE,
+  EDITOR_EXTENSIONS,
+  FONT_SIZES,
+  LINE_HEIGHT_OPTIONS,
+  insertImageFileIntoEditor,
+} from '../extensions/editorExtensions';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import type { CalendarEvent, Note, Section } from '../types';
-
-const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
-const DEFAULT_SIZE = 13;
-
-interface LineHeightOption {
-  value: string;
-  label: string;
-}
-
-const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
-  { value: '1.2', label: 'Compatta' },
-  { value: '1.5', label: 'Normale' },
-  { value: '1.85', label: 'Ampia' },
-  { value: '2.15', label: 'Doppia' },
-];
-
-// Module-level stable extension instances so TipTap never reconfigures options across renders
-const EDITOR_EXTENSIONS = [
-  StarterKit.configure({
-    heading: false,
-  }),
-  Underline,
-  FontSize,
-  LineHeight,
-  TaskList,
-  TaskItem.configure({
-    nested: true,
-  }),
-];
 
 export type NotePatch = Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>>;
 
@@ -130,6 +104,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (autoFocusTitle && titleInputRef.current) {
@@ -642,6 +617,33 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <List size={15} />
           </button>
+
+          <span className="tb-divider" />
+
+          <button
+            type="button"
+            className="tb-btn"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => imageInputRef.current?.click()}
+            title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
+          >
+            <ImagePlus size={15} />
+          </button>
+          <input
+            ref={imageInputRef}
+            type="file"
+            accept="image/*"
+            multiple
+            style={{ display: 'none' }}
+            onChange={async (e) => {
+              const files = Array.from(e.target.files || []);
+              e.target.value = '';
+              if (!editor || files.length === 0) return;
+              for (const f of files) {
+                await insertImageFileIntoEditor(editor, f);
+              }
+            }}
+          />
 
           <span className="tb-divider" />
 

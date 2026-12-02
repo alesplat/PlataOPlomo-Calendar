@@ -2338,6 +2338,297 @@ body.is-resizing-pane * {
   min-height: 420px;
 }
 
+/* ==================== RESIZABLE & CROPPABLE NOTE IMAGES ==================== */
+.ProseMirror::after {
+  content: '';
+  display: table;
+  clear: both;
+}
 
+.ProseMirror-dropcursor {
+  border-color: var(--accent) !important;
+  border-width: 2px !important;
+}
 
+.note-image-node {
+  display: flex;
+  margin: 8px 0;
+  position: relative;
+  user-select: none;
+  clear: none;
+}
 
+.note-image-node.align-left {
+  justify-content: flex-start;
+  clear: both;
+}
+
+.note-image-node.align-center {
+  justify-content: center;
+  clear: both;
+}
+
+.note-image-node.align-right {
+  justify-content: flex-end;
+  clear: both;
+}
+
+.note-image-node.align-float-left {
+  display: inline-block;
+  float: left;
+  margin: 4px 16px 10px 0;
+  max-width: 75%;
+}
+
+.note-image-node.align-float-right {
+  display: inline-block;
+  float: right;
+  margin: 4px 0 10px 16px;
+  max-width: 75%;
+}
+
+.note-image-frame {
+  position: relative;
+  display: inline-block;
+  max-width: 100%;
+  border-radius: 10px;
+  line-height: 0;
+  transition: box-shadow 0.14s ease;
+}
+
+.note-image-el {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  border-radius: 10px;
+  border: 1px solid var(--outline-subtle);
+  cursor: grab;
+}
+
+.note-image-el:active {
+  cursor: grabbing;
+}
+
+.note-image-node.selected .note-image-el,
+.note-image-node.cropping .note-image-el {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 2px var(--accent-container);
+}
+
+.note-image-toolbar {
+  position: absolute;
+  top: -38px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 40;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 3px 5px;
+  border-radius: 999px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow-toolbar);
+  white-space: nowrap;
+}
+
+.note-img-drag-grip {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 24px;
+  color: var(--text-muted);
+  cursor: grab;
+}
+
+.note-img-drag-grip:active {
+  cursor: grabbing;
+}
+
+.note-img-tb-sep {
+  width: 1px;
+  height: 14px;
+  background: var(--outline-subtle);
+  margin: 0 2px;
+}
+
+.note-img-tb-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 999px;
+  color: var(--text-secondary);
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.note-img-tb-btn:hover {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.note-img-tb-btn.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.note-img-tb-btn.danger:hover {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+/* Side resize handles */
+.note-image-resize-handle {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  width: 8px;
+  height: 36px;
+  max-height: 60%;
+  border-radius: 999px;
+  background: var(--accent);
+  border: 1.5px solid var(--surface-sheet);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
+  cursor: ew-resize;
+  z-index: 15;
+}
+
+.note-image-resize-handle.handle-left {
+  left: -4px;
+}
+
+.note-image-resize-handle.handle-right {
+  right: -4px;
+}
+
+/* Corner resize handles */
+.note-image-resize-corner {
+  position: absolute;
+  bottom: -5px;
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  background: var(--accent);
+  border: 2px solid var(--surface-sheet);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.28);
+  z-index: 16;
+}
+
+.note-image-resize-corner.corner-bl {
+  left: -5px;
+  cursor: nesw-resize;
+}
+
+.note-image-resize-corner.corner-br {
+  right: -5px;
+  cursor: nwse-resize;
+}
+
+/* Interactive crop overlay */
+.note-image-crop-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: rgba(15, 18, 22, 0.45);
+  z-index: 25;
+}
+
+.note-image-crop-box {
+  position: absolute;
+  border: 2px solid #ffffff;
+  box-shadow: 0 0 0 9999px rgba(15, 18, 22, 0.45);
+  cursor: move;
+  background: transparent;
+}
+
+.note-crop-corner {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  border-radius: 3px;
+  background: #ffffff;
+  border: 2px solid var(--accent);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.35);
+}
+
+.note-crop-corner.nw {
+  top: -6px;
+  left: -6px;
+  cursor: nwse-resize;
+}
+
+.note-crop-corner.ne {
+  top: -6px;
+  right: -6px;
+  cursor: nesw-resize;
+}
+
+.note-crop-corner.sw {
+  bottom: -6px;
+  left: -6px;
+  cursor: nesw-resize;
+}
+
+.note-crop-corner.se {
+  bottom: -6px;
+  right: -6px;
+  cursor: nwse-resize;
+}
+
+.note-image-crop-actions {
+  position: absolute;
+  bottom: -38px;
+  left: 50%;
+  transform: translateX(-50%);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  border-radius: 999px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  box-shadow: var(--shadow-toolbar);
+  white-space: nowrap;
+  z-index: 45;
+}
+
+.note-crop-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 24px;
+  padding: 0 10px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-container);
+  transition: filter 0.12s ease;
+}
+
+.note-crop-btn:hover {
+  filter: brightness(0.95);
+}
+
+.note-crop-btn.primary {
+  background: var(--accent);
+  color: #ffffff;
+}
+
+.note-image-crop-error {
+  position: absolute;
+  top: 8px;
+  left: 50%;
+  transform: translateX(-50%);
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid var(--danger);
+  border-radius: 8px;
+  padding: 4px 10px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+}

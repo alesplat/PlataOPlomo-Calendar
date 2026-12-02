@@ -30,6 +30,7 @@ import {
   Copy,
   Download,
   FolderInput,
+  ImagePlus,
   Italic,
   List,
   Maximize2,
@@ -48,6 +49,7 @@ import {
   EDITOR_EXTENSIONS,
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
+  insertImageFileIntoEditor,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
@@ -60,6 +62,7 @@ const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 function isHtmlEmpty(html: string | undefined | null): boolean {
   if (!html) return true;
+  if (/<img\b/i.test(html)) return false;
   const text = html
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
@@ -403,6 +406,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
 
   const handleEventTitleChange = useCallback(
     (ev: CalendarEvent, nextTitle: string, linkedNote?: Note) => {
@@ -1061,6 +1065,36 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <List size={14} />
             </button>
+
+            <span className="tb-divider" />
+
+            <button
+              type="button"
+              className="tb-btn"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => {
+                if (!activeEditor || activeEditor.isDestroyed) return;
+                imageInputRef.current?.click();
+              }}
+              title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
+            >
+              <ImagePlus size={14} />
+            </button>
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const files = Array.from(e.target.files || []);
+                e.target.value = '';
+                if (!activeEditor || activeEditor.isDestroyed || files.length === 0) return;
+                for (const f of files) {
+                  await insertImageFileIntoEditor(activeEditor, f);
+                }
+              }}
+            />
           </div>
         </div>
       </div>
@@ -1174,6 +1208,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           onDragStart={
                             linkedNote && hasContent
                               ? (e) => {
+                                  if ((e.target as HTMLElement | null)?.closest('.note-image-node, .ProseMirror')) {
+                                    return;
+                                  }
                                   e.dataTransfer.effectAllowed = 'copyMove';
                                   e.dataTransfer.setData(NOTE_DRAG_MIME, linkedNote.id);
                                   e.dataTransfer.setData('text/plain', linkedNote.id);
@@ -1328,6 +1365,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           }}
                           draggable
                           onDragStart={(e) => {
+                            if ((e.target as HTMLElement | null)?.closest('.note-image-node, .ProseMirror')) {
+                              return;
+                            }
                             e.dataTransfer.effectAllowed = 'copyMove';
                             e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
                             e.dataTransfer.setData('text/plain', note.id);
@@ -1645,6 +1685,19 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     title="Elenco puntato"
                   >
                     <List size={14} />
+                  </button>
+                  <span className="tb-divider" />
+                  <button
+                    type="button"
+                    className="tb-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      if (!activeEditor || activeEditor.isDestroyed) return;
+                      imageInputRef.current?.click();
+                    }}
+                    title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
+                  >
+                    <ImagePlus size={14} />
                   </button>
                 </div>
               </div>

@@ -4,6 +4,9 @@ import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
 import { FontSize } from './FontSize';
 import { LineHeight } from './LineHeight';
+import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
+
+export { insertImageFileIntoEditor };
 
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
 export const DEFAULT_FONT_SIZE = 13;
@@ -31,4 +34,5 @@ export const EDITOR_EXTENSIONS = [
   TaskItem.configure({
     nested: true,
   }),
+  ResizableImage,
 ];
