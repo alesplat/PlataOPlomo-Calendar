@@ -90,7 +90,7 @@ impl Database {
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sort_order INTEGER", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sync_group_id TEXT", []);
         let _ = conn.execute(
-            "UPDATE sections SET color = 'indigo' WHERE (id = 'giornata' OR is_default = 1) AND color IN ('sage', 'slate', 'sky')",
+            "UPDATE sections SET color = 'slate' WHERE (id = 'giornata' OR is_default = 1) AND color IN ('sage', 'sky', 'indigo')",
             [],
         );
 
@@ -111,7 +111,7 @@ impl Database {
             conn.execute(
                 "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
                  VALUES (?1, ?2, ?3, 1, 0, ?4, ?4, 0, NULL)",
-                params!["giornata", "Giornata", "indigo", now],
+                params!["giornata", "Giornata", "slate", now],
             )
             .map_err(|e| e.to_string())?;
         }

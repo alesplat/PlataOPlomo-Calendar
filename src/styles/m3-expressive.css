@@ -2,31 +2,31 @@
   --font-sans: 'Inter', 'Segoe UI Variable', 'Segoe UI', system-ui, -apple-system, sans-serif;
   --font-display: 'Plus Jakarta Sans', 'Segoe UI Variable Display', 'Inter', sans-serif;
 
-  /* Material 3 Expressive Light Tonal Surfaces */
-  --surface: #F8FAFC;
-  --surface-rail: #F1F5F9;
-  --surface-container: #F1F5F9;
-  --surface-container-low: #F8FAFC;
-  --surface-container-high: #E2E8F0;
+  /* Material 3 Expressive Light Tonal Surfaces (Neutral) */
+  --surface: #F4F5F7;
+  --surface-rail: #ECEEF1;
+  --surface-container: #ECEEF1;
+  --surface-container-low: #F8F9FA;
+  --surface-container-high: #E2E5EA;
   --surface-sheet: #FFFFFF;
-  --outline: #CBD5E1;
-  --outline-subtle: #E2E8F0;
+  --outline: #D2D6DC;
+  --outline-subtle: #E3E6EB;
 
-  --text-primary: #0F172A;
-  --text-secondary: #64748B;
-  --text-muted: #94A3B8;
+  --text-primary: #1B1F23;
+  --text-secondary: #535B63;
+  --text-muted: #7A838C;
 
   /* Dynamic active section accent (overridden inline by active section) */
-  --accent: #4F46E5;
-  --accent-container: #E0E7FF;
-  --accent-on-container: #312E81;
-  --accent-subtle: #EEF2FF;
+  --accent: #4B5A66;
+  --accent-container: #DCE3E8;
+  --accent-on-container: #1C252C;
+  --accent-subtle: #EEF2F5;
 
   /* Provider badges */
-  --gcal-bg: #FEF3C7;
-  --gcal-fg: #92400E;
-  --teams-bg: #E0F2FE;
-  --teams-fg: #075985;
+  --gcal-bg: #FCE9DB;
+  --gcal-fg: #6E3A18;
+  --teams-bg: #E5E1F8;
+  --teams-fg: #342B66;
 
   --danger: #B84A42;
   --danger-bg: #F9E3E1;
@@ -2001,7 +2001,7 @@ body.is-resizing-pane * {
 .giornata-event-card {
   background: var(--surface-sheet);
   border: 1px solid var(--outline-subtle);
-  border-left: 3px solid #F59E0B;
+  border-left: 3px solid var(--accent);
   border-radius: 16px;
   padding: 10px 14px;
   display: flex;
@@ -2009,14 +2009,6 @@ body.is-resizing-pane * {
   gap: 8px;
   outline: none;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
-}
-
-.giornata-event-card.provider-google {
-  border-left-color: #F59E0B;
-}
-
-.giornata-event-card.provider-teams {
-  border-left-color: #0EA5E9;
 }
 
 .giornata-event-card.focused {
