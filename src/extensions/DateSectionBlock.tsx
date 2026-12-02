@@ -6,7 +6,7 @@ import {
   ReactNodeViewRenderer,
   type NodeViewProps,
 } from '@tiptap/react';
-import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import { DOMSerializer } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import {
@@ -467,11 +467,45 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                       return;
                     }
 
+                    // Find nearest scrollable ancestor so the viewport stays where the block was dropped
+                    let scrollContainer: HTMLElement | null = editor.view.dom.parentElement;
+                    while (scrollContainer && scrollContainer !== document.body) {
+                      const style = window.getComputedStyle(scrollContainer);
+                      const overflowY = style.overflowY;
+                      if (
+                        (overflowY === 'auto' || overflowY === 'scroll') &&
+                        scrollContainer.scrollHeight > scrollContainer.clientHeight
+                      ) {
+                        break;
+                      }
+                      scrollContainer = scrollContainer.parentElement;
+                    }
+                    const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
+
                     let tr = editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null });
                     tr = tr.delete(fromPos, fromPos + draggedNode.nodeSize);
                     const mappedTarget = tr.mapping.map(finalDropPos);
                     tr = tr.insert(mappedTarget, draggedNode);
-                    editor.view.dispatch(tr.scrollIntoView());
+                    const selPos = Math.min(mappedTarget + 1, tr.doc.content.size);
+                    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(selPos)));
+                    editor.view.dispatch(tr);
+
+                    // Restore viewport position immediately and keep dropped block visible without jumping back
+                    if (scrollContainer && scrollContainer !== document.body) {
+                      scrollContainer.scrollTop = prevScrollTop;
+                    } else {
+                      window.scrollTo({ top: prevScrollTop });
+                    }
+                    window.requestAnimationFrame(() => {
+                      if (editor.isDestroyed) return;
+                      if (scrollContainer && scrollContainer !== document.body) {
+                        scrollContainer.scrollTop = prevScrollTop;
+                      }
+                      const droppedDom = editor.view.nodeDOM(mappedTarget);
+                      if (droppedDom instanceof HTMLElement) {
+                        droppedDom.scrollIntoView({ block: 'nearest' });
+                      }
+                    });
                   };
 
                   window.addEventListener('pointermove', onPointerMove);

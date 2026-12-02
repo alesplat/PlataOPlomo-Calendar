@@ -975,21 +975,40 @@ export const backend = {
 
   async getOAuthConfig(): Promise<OAuthConfig> {
     const defaultGoogleClientId =
+      '373246705745-6orft54279bn4n01uqvtfac5ql6qkend.apps.googleusercontent.com';
+    const legacyGoogleClientId =
       '852899967093-mkg8e8c9cghp464gi7jf1uavuvqq2eh6.apps.googleusercontent.com';
     if (isTauriRuntime()) {
       const cfg = await invoke<OAuthConfig>('get_oauth_config');
+      const resolvedClientId =
+        !cfg.googleClientId || cfg.googleClientId.trim() === legacyGoogleClientId
+          ? defaultGoogleClientId
+          : cfg.googleClientId;
       return {
         ...cfg,
-        googleClientId: cfg.googleClientId || defaultGoogleClientId,
+        googleClientId: resolvedClientId,
       };
     }
     const raw = localStorage.getItem(LS_OAUTH_CFG);
     if (raw) {
       try {
         const parsed = JSON.parse(raw) as OAuthConfig;
+        const storedId = (parsed.googleClientId || '').trim();
+        if (!storedId || storedId === legacyGoogleClientId) {
+          const migrated: OAuthConfig = {
+            ...parsed,
+            googleClientId: defaultGoogleClientId,
+          };
+          localStorage.setItem(LS_OAUTH_CFG, JSON.stringify(migrated));
+          if (storedId === legacyGoogleClientId) {
+            // Token was issued for the old Google Cloud Project's appDataFolder
+            clearStoredWebToken('google');
+          }
+          return migrated;
+        }
         return {
           ...parsed,
-          googleClientId: parsed.googleClientId || defaultGoogleClientId,
+          googleClientId: storedId,
         };
       } catch {
         // ignore invalid json
@@ -1005,6 +1024,19 @@ export const backend = {
   async saveOAuthConfig(config: OAuthConfig): Promise<void> {
     if (isTauriRuntime()) {
       return invoke<void>('save_oauth_config', { config });
+    }
+    try {
+      const prevRaw = localStorage.getItem(LS_OAUTH_CFG);
+      if (prevRaw) {
+        const prev = JSON.parse(prevRaw) as Partial<OAuthConfig>;
+        const prevId = (prev.googleClientId || '').trim();
+        const nextId = (config.googleClientId || '').trim();
+        if (prevId && nextId && prevId !== nextId) {
+          clearStoredWebToken('google');
+        }
+      }
+    } catch {
+      // ignore
     }
     localStorage.setItem(LS_OAUTH_CFG, JSON.stringify(config));
   },
