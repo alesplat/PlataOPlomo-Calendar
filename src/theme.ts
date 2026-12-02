@@ -243,18 +243,18 @@ export const SECTION_PALETTES: Record<SectionColorKey, SectionPalette> = {
   sky: {
     key: 'sky',
     label: 'Cielo',
-    dot: '#438CC2',
+    dot: '#3B82F6',
     light: {
-      primary: '#2B6EA0',
-      container: '#CFE6F7',
-      onContainer: '#0F2D45',
-      subtle: '#E9F4FC',
+      primary: '#2868C7',
+      container: '#DBEAFE',
+      onContainer: '#15346B',
+      subtle: '#EFF6FF',
     },
     dark: {
-      primary: '#8EC5EE',
-      container: '#1F3E57',
-      onContainer: '#D8EEFC',
-      subtle: '#1A2B3A',
+      primary: '#7EB3FF',
+      container: '#1E3A5F',
+      onContainer: '#DCEBFF',
+      subtle: '#18263A',
     },
   },
 };
