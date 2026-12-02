@@ -7,6 +7,7 @@ import {
   nextUpdatedAt,
   onExternalStorageChange,
   preloadGoogleIdentityServices,
+  type DriveSyncMode,
 } from './services/backend';
 import { SECTION_PALETTES } from './theme';
 import {
@@ -125,6 +126,11 @@ export const App: React.FC = () => {
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [lastSyncedLabel, setLastSyncedLabel] = useState<string | null>(null);
+  const [syncDiagnostics, setSyncDiagnostics] = useState<{
+    driveFileId: string;
+    sectionsCount: number;
+    notesCount: number;
+  } | null>(null);
 
   const [sectionSortMode, setSectionSortMode] = useState<SectionSortMode>(
     initialUi.sectionSortMode
@@ -208,7 +214,7 @@ export const App: React.FC = () => {
 
   // Single-flight race-free Google Drive sync (100% online-authoritative)
   const runGoogleDriveSync = useCallback(
-    async (opts?: { force?: boolean }): Promise<boolean> => {
+    async (opts?: { force?: boolean; mode?: DriveSyncMode }): Promise<boolean> => {
       if (!auth.google.connected && !opts?.force) return false;
       if (isSyncingRef.current) {
         syncQueuedRef.current = true;
@@ -218,13 +224,18 @@ export const App: React.FC = () => {
       setSyncState('syncing');
       try {
         await backend.purgeExpiredTrash();
-        const res = await backend.syncGoogleDrive();
+        const res = await backend.syncGoogleDrive(opts?.mode || 'normal');
         lastSyncCompletedMsRef.current = Date.now();
         setSyncState('synced');
         setGoogleSessionExpired(false);
         setAuthError(null);
         setCloudBootError(null);
         setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+        setSyncDiagnostics({
+          driveFileId: res.driveFileId,
+          sectionsCount: res.sectionsCount,
+          notesCount: res.notesCount,
+        });
         if (res.dirtyDuringUpload) {
           syncQueuedRef.current = true;
         }
@@ -377,6 +388,11 @@ export const App: React.FC = () => {
             setSyncState('synced');
             setGoogleSessionExpired(false);
             setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+            setSyncDiagnostics({
+              driveFileId: res.driveFileId,
+              sectionsCount: res.sectionsCount,
+              notesCount: res.notesCount,
+            });
 
             const [secList, noteList] = await Promise.all([
               backend.listAllSections(),
@@ -2227,6 +2243,7 @@ export const App: React.FC = () => {
           oauthConfig={oauthConfig}
           syncState={syncState}
           lastSyncedLabel={lastSyncedLabel}
+          syncDiagnostics={syncDiagnostics}
           error={authError}
           loadingProvider={authLoading}
           onClose={() => setShowSettings(false)}
@@ -2240,6 +2257,20 @@ export const App: React.FC = () => {
             } else {
               await runGoogleDriveSync().catch(() => {});
             }
+          }}
+          onForcePushToDrive={async () => {
+            if (googleSessionExpired) {
+              await handleReconnectGoogle();
+            }
+            const ok = await runGoogleDriveSync({ force: true, mode: 'force-push' }).catch(() => false);
+            if (ok) showToast('Dati di questo dispositivo inviati su Google Drive');
+          }}
+          onForcePullFromDrive={async () => {
+            if (googleSessionExpired) {
+              await handleReconnectGoogle();
+            }
+            const ok = await runGoogleDriveSync({ force: true, mode: 'force-pull' }).catch(() => false);
+            if (ok) showToast('Dati aggiornati scaricati da Google Drive');
           }}
         />
       )}

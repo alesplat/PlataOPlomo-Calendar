@@ -26,9 +26,10 @@ import {
   webLoginMicrosoft,
   webReconnectGoogleInteractive,
   webSyncGoogleDrive,
+  type DriveSyncMode,
 } from './webOAuth';
 
-export { isAuthExpiredError, preloadGoogleIdentityServices };
+export { isAuthExpiredError, preloadGoogleIdentityServices, type DriveSyncMode };
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -1109,7 +1110,7 @@ export const backend = {
     return this.getAuthStatus();
   },
 
-  async syncGoogleDrive(): Promise<ExtendedSyncResult> {
+  async syncGoogleDrive(mode: DriveSyncMode = 'normal'): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
       const res = await invoke<SyncResult>('sync_google_drive');
       try {
@@ -1143,24 +1144,28 @@ export const backend = {
       uiSettings: normalizeUiSettings(memUiSettings),
     });
 
-    const outcome = await webSyncGoogleDrive(readFresh, cfg.googleClientId);
+    const outcome = await webSyncGoogleDrive(readFresh, cfg.googleClientId, mode);
 
-    // Clear all dirty entries whose revision was included in this sync, preserving any edits typed mid-flight
-    const upRev = outcome.uploadedRevision;
-    for (const [id, rev] of Object.entries(memDirty.sections)) {
-      if (rev <= upRev) delete memDirty.sections[id];
-    }
-    for (const [id, rev] of Object.entries(memDirty.notes)) {
-      if (rev <= upRev) delete memDirty.notes[id];
-    }
-    for (const [id, rev] of Object.entries(memDirty.purgedSections)) {
-      if (rev <= upRev) delete memDirty.purgedSections[id];
-    }
-    for (const [id, rev] of Object.entries(memDirty.purgedNotes)) {
-      if (rev <= upRev) delete memDirty.purgedNotes[id];
-    }
-    if (memDirty.uiSettingsRev <= upRev) {
-      memDirty.uiSettingsRev = 0;
+    // Clear dirty entries included in this sync (or all on force-pull)
+    if (mode === 'force-pull') {
+      memDirty = emptyDirtyStore();
+    } else {
+      const upRev = outcome.uploadedRevision;
+      for (const [id, rev] of Object.entries(memDirty.sections)) {
+        if (rev <= upRev) delete memDirty.sections[id];
+      }
+      for (const [id, rev] of Object.entries(memDirty.notes)) {
+        if (rev <= upRev) delete memDirty.notes[id];
+      }
+      for (const [id, rev] of Object.entries(memDirty.purgedSections)) {
+        if (rev <= upRev) delete memDirty.purgedSections[id];
+      }
+      for (const [id, rev] of Object.entries(memDirty.purgedNotes)) {
+        if (rev <= upRev) delete memDirty.purgedNotes[id];
+      }
+      if (memDirty.uiSettingsRev <= upRev) {
+        memDirty.uiSettingsRev = 0;
+      }
     }
     persistDirtyStore();
 

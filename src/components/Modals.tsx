@@ -206,6 +206,11 @@ interface SettingsModalProps {
   oauthConfig: OAuthConfig;
   syncState: 'idle' | 'syncing' | 'synced' | 'error';
   lastSyncedLabel: string | null;
+  syncDiagnostics?: {
+    driveFileId: string;
+    sectionsCount: number;
+    notesCount: number;
+  } | null;
   error: string | null;
   loadingProvider: 'google' | 'microsoft' | null;
   onClose: () => void;
@@ -214,6 +219,8 @@ interface SettingsModalProps {
   onLoginMicrosoft: () => Promise<void>;
   onLogout: (provider: 'google' | 'microsoft') => Promise<void>;
   onSyncNow: () => Promise<void>;
+  onForcePushToDrive?: () => Promise<void>;
+  onForcePullFromDrive?: () => Promise<void>;
 }
 
 export const SettingsModal: React.FC<SettingsModalProps> = ({
@@ -221,6 +228,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   oauthConfig,
   syncState,
   lastSyncedLabel,
+  syncDiagnostics,
   error,
   loadingProvider,
   onClose,
@@ -229,6 +237,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoginMicrosoft,
   onLogout,
   onSyncNow,
+  onForcePushToDrive,
+  onForcePullFromDrive,
 }) => {
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
@@ -306,9 +316,60 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </div>
         </div>
 
-        {auth.google.connected && lastSyncedLabel && (
-          <div style={{ fontSize: 11.5, color: 'var(--text-muted)', marginTop: -8, paddingLeft: 4 }}>
-            Ultimo backup su Google Drive: {lastSyncedLabel}
+        {auth.google.connected && (
+          <div
+            className="info-box"
+            style={{
+              marginTop: -4,
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 8,
+              fontSize: 11.5,
+            }}
+          >
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', color: 'var(--text-secondary)' }}>
+              {lastSyncedLabel && <span>Ultimo sync: <strong>{lastSyncedLabel}</strong></span>}
+              {syncDiagnostics && (
+                <>
+                  <span>
+                    Su Drive: <strong>{syncDiagnostics.sectionsCount}</strong> sez. ·{' '}
+                    <strong>{syncDiagnostics.notesCount}</strong> note
+                  </span>
+                  {syncDiagnostics.driveFileId && (
+                    <span title={syncDiagnostics.driveFileId}>
+                      ID Drive: <code>{syncDiagnostics.driveFileId.slice(0, 10)}…</code>
+                    </span>
+                  )}
+                </>
+              )}
+              <span>Versione: <code>v6-cloud</code></span>
+            </div>
+            {(onForcePushToDrive || onForcePullFromDrive) && (
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                {onForcePushToDrive && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    disabled={syncState === 'syncing'}
+                    onClick={onForcePushToDrive}
+                    title="Carica su Google Drive esattamente i dati presenti su questo dispositivo"
+                  >
+                    Invia questo dispositivo su Drive
+                  </button>
+                )}
+                {onForcePullFromDrive && (
+                  <button
+                    type="button"
+                    className="pill-btn"
+                    disabled={syncState === 'syncing'}
+                    onClick={onForcePullFromDrive}
+                    title="Scarica da Google Drive e sostituisce completamente la copia locale"
+                  >
+                    Ricarica da Drive
+                  </button>
+                )}
+              </div>
+            )}
           </div>
         )}
 

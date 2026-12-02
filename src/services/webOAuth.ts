@@ -703,9 +703,12 @@ export async function webCheckRemoteDriveModifiedTime(
   };
 }
 
+export type DriveSyncMode = 'normal' | 'force-push' | 'force-pull';
+
 export async function webSyncGoogleDrive(
   getFreshLocal: () => LocalSyncSnapshotInput,
-  googleClientId = ''
+  googleClientId = '',
+  mode: DriveSyncMode = 'normal'
 ): Promise<WebDriveSyncOutcome> {
   let token = await ensureFreshGoogleToken(googleClientId, false);
   if (!token) {
@@ -805,115 +808,162 @@ export async function webSyncGoogleDrive(
   const freshBeforeUpload = getFreshLocal();
   const isFirstCloudInit = files.length === 0;
 
-  const dirtySecSet = new Set<string>(freshBeforeUpload.dirtySectionIds);
-  const dirtyNoteSet = new Set<string>(freshBeforeUpload.dirtyNoteIds);
-
-  if (isFirstCloudInit) {
-    for (const s of freshBeforeUpload.sections) {
-      if (!DEMO_SEED_IDS.has(s.id)) dirtySecSet.add(s.id);
-    }
-    for (const n of freshBeforeUpload.notes) {
-      if (!DEMO_SEED_IDS.has(n.id) && !DEMO_SEED_IDS.has(n.sectionId)) dirtyNoteSet.add(n.id);
-    }
-  } else if (!freshBeforeUpload.hasSyncedBefore && remoteMaxSyncedAt) {
-    // One-time migration safety: rescue ONLY genuine local edits created AFTER Drive's last syncedAt
-    for (const s of freshBeforeUpload.sections) {
-      if (!DEMO_SEED_IDS.has(s.id) && s.updatedAt > remoteMaxSyncedAt) {
-        dirtySecSet.add(s.id);
-      }
-    }
-    for (const n of freshBeforeUpload.notes) {
-      if (
-        !DEMO_SEED_IDS.has(n.id) &&
-        !DEMO_SEED_IDS.has(n.sectionId) &&
-        n.updatedAt > remoteMaxSyncedAt
-      ) {
-        dirtyNoteSet.add(n.id);
-      }
-    }
-  }
-
-  const purgedSecSetBefore = new Set<string>([
-    ...remotePurgedSecSet,
-    ...freshBeforeUpload.dirtyPurgedSectionIds.filter((id) => id !== 'giornata'),
-  ]);
-  const purgedNoteSetBefore = new Set<string>([
-    ...remotePurgedNoteSet,
-    ...freshBeforeUpload.dirtyPurgedNoteIds,
-  ]);
-
-  // Online is 100% authoritative for non-dirty items; dirty local edits overlay onto online state
-  const dirtyLocalSections = freshBeforeUpload.sections.filter(
-    (s) => dirtySecSet.has(s.id) && !purgedSecSetBefore.has(s.id)
-  );
-  const dirtyLocalNotes = freshBeforeUpload.notes.filter(
-    (n) =>
-      dirtyNoteSet.has(n.id) &&
-      !purgedNoteSetBefore.has(n.id) &&
-      !purgedSecSetBefore.has(n.sectionId)
-  );
-
-  // Dirty local items explicitly edited on this device win over stale remote versions
-  const secById = new Map<string, Section>();
-  for (const rs of remoteSections) {
-    if (!purgedSecSetBefore.has(rs.id)) secById.set(rs.id, rs);
-  }
-  for (const ls of dirtyLocalSections) {
-    const existingRemote = secById.get(ls.id);
-    if (!existingRemote || ls.updatedAt >= existingRemote.updatedAt || freshBeforeUpload.hasSyncedBefore) {
-      secById.set(ls.id, ls);
-    }
-  }
-  const mergedForUploadSections = Array.from(secById.values()).map((s) =>
-    s.isDefault || s.id === 'giornata'
-      ? { ...s, isDefault: true, deleted: false, deletedAt: null }
-      : s
-  );
-
-  const noteById = new Map<string, Note>();
-  for (const rn of remoteNotes) {
-    if (!purgedNoteSetBefore.has(rn.id) && !purgedSecSetBefore.has(rn.sectionId)) {
-      noteById.set(rn.id, rn);
-    }
-  }
-  for (const ln of dirtyLocalNotes) {
-    const existingRemote = noteById.get(ln.id);
-    if (!existingRemote || ln.updatedAt >= existingRemote.updatedAt || freshBeforeUpload.hasSyncedBefore) {
-      noteById.set(ln.id, ln);
-    }
-  }
-  const mergedForUploadNotes = Array.from(noteById.values()).sort(
-    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
-  );
-
-  // Merge UI settings: online wins unless modified locally on this device
+  let purgedSecSetBefore: Set<string>;
+  let purgedNoteSetBefore: Set<string>;
+  let mergedForUploadSections: Section[];
+  let mergedForUploadNotes: Note[];
   let mergedUiSettings: UiSettings;
-  let uiSettingsChangedForUpload = false;
-  if (!remoteUiSettings) {
+  let needsUpload: boolean;
+
+  if (mode === 'force-push') {
+    purgedSecSetBefore = new Set<string>(
+      freshBeforeUpload.purgedSectionIds.filter((id) => id !== 'giornata')
+    );
+    purgedNoteSetBefore = new Set<string>(freshBeforeUpload.purgedNoteIds);
+    mergedForUploadSections = freshBeforeUpload.sections
+      .filter((s) => !purgedSecSetBefore.has(s.id))
+      .map((s) =>
+        s.isDefault || s.id === 'giornata'
+          ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+          : s
+      );
+    mergedForUploadNotes = freshBeforeUpload.notes
+      .filter((n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
     mergedUiSettings = freshBeforeUpload.uiSettings;
-    uiSettingsChangedForUpload = true;
-  } else if (freshBeforeUpload.uiSettingsDirty) {
-    if (
-      freshBeforeUpload.hasSyncedBefore ||
-      (freshBeforeUpload.uiSettings.updatedAt || '') >= (remoteUiSettings.updatedAt || '')
-    ) {
+    needsUpload = true;
+  } else if (mode === 'force-pull' && files.length > 0) {
+    purgedSecSetBefore = new Set<string>(remotePurgedSecSet);
+    purgedNoteSetBefore = new Set<string>(remotePurgedNoteSet);
+    mergedForUploadSections = remoteSections
+      .filter((s) => !purgedSecSetBefore.has(s.id))
+      .map((s) =>
+        s.isDefault || s.id === 'giornata'
+          ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+          : s
+      );
+    mergedForUploadNotes = remoteNotes
+      .filter((n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId))
+      .sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+    mergedUiSettings = remoteUiSettings || freshBeforeUpload.uiSettings;
+    needsUpload = false;
+  } else {
+    const dirtySecSet = new Set<string>(freshBeforeUpload.dirtySectionIds);
+    const dirtyNoteSet = new Set<string>(freshBeforeUpload.dirtyNoteIds);
+
+    if (isFirstCloudInit) {
+      for (const s of freshBeforeUpload.sections) {
+        if (!DEMO_SEED_IDS.has(s.id)) dirtySecSet.add(s.id);
+      }
+      for (const n of freshBeforeUpload.notes) {
+        if (!DEMO_SEED_IDS.has(n.id) && !DEMO_SEED_IDS.has(n.sectionId)) dirtyNoteSet.add(n.id);
+      }
+    } else if (!freshBeforeUpload.hasSyncedBefore && remoteMaxSyncedAt) {
+      // One-time migration safety: rescue ONLY genuine local edits created AFTER Drive's last syncedAt
+      for (const s of freshBeforeUpload.sections) {
+        if (!DEMO_SEED_IDS.has(s.id) && s.updatedAt > remoteMaxSyncedAt) {
+          dirtySecSet.add(s.id);
+        }
+      }
+      for (const n of freshBeforeUpload.notes) {
+        if (
+          !DEMO_SEED_IDS.has(n.id) &&
+          !DEMO_SEED_IDS.has(n.sectionId) &&
+          n.updatedAt > remoteMaxSyncedAt
+        ) {
+          dirtyNoteSet.add(n.id);
+        }
+      }
+    }
+
+    purgedSecSetBefore = new Set<string>([
+      ...remotePurgedSecSet,
+      ...freshBeforeUpload.dirtyPurgedSectionIds.filter((id) => id !== 'giornata'),
+    ]);
+    purgedNoteSetBefore = new Set<string>([
+      ...remotePurgedNoteSet,
+      ...freshBeforeUpload.dirtyPurgedNoteIds,
+    ]);
+
+    // Online is 100% authoritative for non-dirty items; dirty local edits overlay onto online state
+    const dirtyLocalSections = freshBeforeUpload.sections.filter(
+      (s) => dirtySecSet.has(s.id) && !purgedSecSetBefore.has(s.id)
+    );
+    const dirtyLocalNotes = freshBeforeUpload.notes.filter(
+      (n) =>
+        dirtyNoteSet.has(n.id) &&
+        !purgedNoteSetBefore.has(n.id) &&
+        !purgedSecSetBefore.has(n.sectionId)
+    );
+
+    const secById = new Map<string, Section>();
+    for (const rs of remoteSections) {
+      if (!purgedSecSetBefore.has(rs.id)) secById.set(rs.id, rs);
+    }
+    for (const ls of dirtyLocalSections) {
+      const existingRemote = secById.get(ls.id);
+      if (
+        !existingRemote ||
+        ls.updatedAt >= existingRemote.updatedAt ||
+        freshBeforeUpload.hasSyncedBefore
+      ) {
+        secById.set(ls.id, ls);
+      }
+    }
+    mergedForUploadSections = Array.from(secById.values()).map((s) =>
+      s.isDefault || s.id === 'giornata'
+        ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+        : s
+    );
+
+    const noteById = new Map<string, Note>();
+    for (const rn of remoteNotes) {
+      if (!purgedNoteSetBefore.has(rn.id) && !purgedSecSetBefore.has(rn.sectionId)) {
+        noteById.set(rn.id, rn);
+      }
+    }
+    for (const ln of dirtyLocalNotes) {
+      const existingRemote = noteById.get(ln.id);
+      if (
+        !existingRemote ||
+        ln.updatedAt >= existingRemote.updatedAt ||
+        freshBeforeUpload.hasSyncedBefore
+      ) {
+        noteById.set(ln.id, ln);
+      }
+    }
+    mergedForUploadNotes = Array.from(noteById.values()).sort(
+      (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+    );
+
+    // Merge UI settings: online wins unless modified locally on this device
+    let uiSettingsChangedForUpload = false;
+    if (!remoteUiSettings) {
       mergedUiSettings = freshBeforeUpload.uiSettings;
       uiSettingsChangedForUpload = true;
+    } else if (freshBeforeUpload.uiSettingsDirty) {
+      if (
+        freshBeforeUpload.hasSyncedBefore ||
+        (freshBeforeUpload.uiSettings.updatedAt || '') >= (remoteUiSettings.updatedAt || '')
+      ) {
+        mergedUiSettings = freshBeforeUpload.uiSettings;
+        uiSettingsChangedForUpload = true;
+      } else {
+        mergedUiSettings = remoteUiSettings;
+      }
     } else {
       mergedUiSettings = remoteUiSettings;
     }
-  } else {
-    mergedUiSettings = remoteUiSettings;
-  }
 
-  const needsUpload =
-    !fileId ||
-    duplicateFileIds.length > 0 ||
-    dirtySecSet.size > 0 ||
-    dirtyNoteSet.size > 0 ||
-    freshBeforeUpload.dirtyPurgedSectionIds.length > 0 ||
-    freshBeforeUpload.dirtyPurgedNoteIds.length > 0 ||
-    uiSettingsChangedForUpload;
+    needsUpload =
+      !fileId ||
+      duplicateFileIds.length > 0 ||
+      dirtySecSet.size > 0 ||
+      dirtyNoteSet.size > 0 ||
+      freshBeforeUpload.dirtyPurgedSectionIds.length > 0 ||
+      freshBeforeUpload.dirtyPurgedNoteIds.length > 0 ||
+      uiSettingsChangedForUpload;
+  }
 
   const syncedAt = new Date().toISOString();
 
@@ -955,7 +1005,6 @@ export async function webSyncGoogleDrive(
         method: 'PATCH',
         headers: { ...headers, 'Content-Type': 'application/json' },
         body: snapshot,
-        keepalive: snapshot.length < 60000,
       }
     );
     if (upRes.status === 401) {
