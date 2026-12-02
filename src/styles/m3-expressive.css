@@ -2006,6 +2006,7 @@ body.is-resizing-pane * {
   display: flex;
   flex-direction: column;
   gap: 8px;
+  outline: none;
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
 }
 
@@ -2027,6 +2028,7 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   gap: 7px;
+  flex: 1;
   flex-wrap: wrap;
   min-width: 0;
 }
@@ -2036,6 +2038,30 @@ body.is-resizing-pane * {
   font-size: 13px;
   font-weight: 700;
   color: var(--text-primary);
+}
+
+.giornata-event-title-input {
+  flex: 1;
+  min-width: 140px;
+  border: none;
+  outline: none;
+  background: transparent;
+  font-family: var(--font-display);
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-primary);
+  padding: 2px 6px;
+  margin: -2px 0 -2px -4px;
+  border-radius: 6px;
+  transition: background 0.12s ease;
+}
+
+.giornata-event-title-input:hover {
+  background: var(--surface-container-low);
+}
+
+.giornata-event-title-input:focus {
+  background: var(--surface-container);
 }
 
 .giornata-event-prompt {

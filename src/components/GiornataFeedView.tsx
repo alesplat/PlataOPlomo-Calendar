@@ -195,6 +195,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
           type="button"
           className="icon-btn-sm"
           title="Apri nota a tutto schermo"
+          onMouseDown={(e) => e.preventDefault()}
           onClick={(e) => {
             e.stopPropagation();
             onOpenFullscreen(note);
@@ -376,7 +377,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   // Shared sticky toolbar state bound to whichever TipTap editor is focused
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
-  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(activeNoteId);
+  const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
@@ -385,22 +386,95 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
 
+  // Local-only custom titles for synced Google/Teams calendar events (never modifies remote calendars)
+  const [eventTitleOverrides, setEventTitleOverrides] = useState<Record<string, string>>(() => {
+    try {
+      const raw = localStorage.getItem('giorno_event_title_overrides');
+      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
+    } catch {
+      return {};
+    }
+  });
+
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const titleInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
   const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
+  const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
+
+  const handleEventTitleChange = useCallback(
+    (ev: CalendarEvent, nextTitle: string, linkedNote?: Note) => {
+      setEventTitleOverrides((prev) => {
+        const updated = { ...prev, [ev.id]: nextTitle };
+        try {
+          localStorage.setItem('giorno_event_title_overrides', JSON.stringify(updated));
+        } catch {
+          // ignore storage quota errors
+        }
+        return updated;
+      });
+      if (linkedNote) {
+        const effectiveTitle = nextTitle.trim() ? nextTitle : ev.title;
+        onPatchNote(linkedNote.id, {
+          title: effectiveTitle,
+          linkedEvent: linkedNote.linkedEvent
+            ? { ...linkedNote.linkedEvent, title: effectiveTitle }
+            : { ...ev, title: effectiveTitle },
+        });
+      }
+    },
+    [onPatchNote]
+  );
+
+  const handleEventTitleBlur = useCallback(
+    (ev: CalendarEvent, currentValue: string, linkedNote?: Note) => {
+      if (!currentValue.trim()) {
+        setEventTitleOverrides((prev) => {
+          if (!(ev.id in prev)) return prev;
+          const next = { ...prev };
+          delete next[ev.id];
+          try {
+            localStorage.setItem('giorno_event_title_overrides', JSON.stringify(next));
+          } catch {
+            // ignore
+          }
+          return next;
+        });
+        if (linkedNote) {
+          onPatchNote(linkedNote.id, {
+            title: ev.title,
+            linkedEvent: linkedNote.linkedEvent
+              ? { ...linkedNote.linkedEvent, title: ev.title }
+              : { ...ev, title: ev.title },
+          });
+        }
+      }
+    },
+    [onPatchNote]
+  );
+
+  const closeFullscreen = useCallback(() => {
+    if (fullscreenNoteId) {
+      const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId);
+      if (fsNote?.linkedEvent && isHtmlEmpty(fsNote.contentHtml)) {
+        setEditingEventNoteId((cur) => (cur === fsNote.id ? null : cur));
+      }
+      setFocusedNoteId((cur) => (cur === fullscreenNoteId ? null : cur));
+    }
+    setFullscreenNoteId(null);
+  }, [fullscreenNoteId, notesInSection]);
 
   // Close fullscreen overlay on Escape
   useEffect(() => {
     if (!fullscreenNoteId) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setFullscreenNoteId(null);
+      if (e.key === 'Escape') closeFullscreen();
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [fullscreenNoteId]);
+  }, [fullscreenNoteId, closeFullscreen]);
 
   // Close popovers on outside click / Escape
   useEffect(() => {
@@ -548,13 +622,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     [onSelectDate, onSelectNote]
   );
 
-  const handleEventEditorBlur = useCallback((note: Note, html: string) => {
-    if (isHtmlEmpty(html)) {
-      setEditingEventNoteId((cur) => (cur === note.id ? null : cur));
-      setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
-    }
-  }, []);
-
   const applySelectionFontSize = (nextPx: number) => {
     const clamped = Math.min(36, Math.max(10, nextPx));
     setSelectionFontSize(clamped);
@@ -611,7 +678,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
   const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
 
-  const currentHighlightedNoteId = focusedNoteId || activeNoteId;
+  const currentHighlightedNoteId = focusedNoteId;
   const focusedNoteObj = useMemo(
     () => notesInSection.find((n) => n.id === currentHighlightedNoteId && !n.deleted) || null,
     [notesInSection, currentHighlightedNoteId]
@@ -657,9 +724,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
             {focusedNoteObj && (
               <button
+                ref={cursorBannerRef}
                 type="button"
                 className="giornata-cursor-banner"
                 title="Torna subito dove si trova il cursore"
+                onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   const cardEl = noteCardRefs.current.get(focusedNoteObj.id);
                   if (cardEl) {
@@ -676,7 +745,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <PenLine size={11} />
                 <span className="giornata-cursor-title">
                   {focusedNoteObj.title.trim() ||
-                    focusedNoteObj.linkedEvent?.title ||
+                    (focusedNoteObj.linkedEvent
+                      ? eventTitleOverrides[focusedNoteObj.linkedEvent.id] ||
+                        focusedNoteObj.linkedEvent.title
+                      : '') ||
                     'Nota senza titolo'}
                 </span>
               </button>
@@ -1027,6 +1099,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           linkedNote &&
                           linkedNote.id === currentHighlightedNoteId
                       );
+                      const displayEventTitle =
+                        ev.id in eventTitleOverrides
+                          ? eventTitleOverrides[ev.id]
+                          : linkedNote?.title?.trim()
+                            ? linkedNote.title
+                            : ev.title;
                       return (
                         <div
                           key={ev.id}
@@ -1035,6 +1113,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             if (el) noteCardRefs.current.set(linkedNote.id, el);
                             else noteCardRefs.current.delete(linkedNote.id);
                           }}
+                          tabIndex={-1}
                           draggable={Boolean(linkedNote && hasContent)}
                           onDragStart={
                             linkedNote && hasContent
@@ -1046,6 +1125,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               : undefined
                           }
                           className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
+                          onBlur={(e) => {
+                            if (!linkedNote) return;
+                            if (fullscreenNoteId === linkedNote.id) return;
+                            const nextTarget = e.relatedTarget as Node | null;
+                            if (nextTarget && e.currentTarget.contains(nextTarget)) return;
+                            if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
+                            setFocusedNoteId((cur) => (cur === linkedNote.id ? null : cur));
+                            if (focusedNoteId === linkedNote.id) {
+                              setActiveEditor(null);
+                            }
+                            if (isHtmlEmpty(linkedNote.contentHtml)) {
+                              setEditingEventNoteId((cur) => (cur === linkedNote.id ? null : cur));
+                              setAutoFocusNoteId((cur) => (cur === linkedNote.id ? null : cur));
+                            }
+                          }}
                           onClick={() => {
                             onSelectDate(dayIso);
                             if (linkedNote && showEventEditor) {
@@ -1073,7 +1168,27 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 <Video size={10} />
                                 {ev.provider === 'google' ? 'Google' : 'Teams'}
                               </span>
-                              <span className="giornata-event-title">{ev.title}</span>
+                              <input
+                                type="text"
+                                className="giornata-event-title-input"
+                                value={displayEventTitle}
+                                placeholder={ev.title}
+                                title="Clicca per rinominare questa riunione solo in Giorno (non modifica Google Calendar / Teams)"
+                                onClick={(e) => e.stopPropagation()}
+                                onFocus={() => {
+                                  onSelectDate(dayIso);
+                                  if (linkedNote && showEventEditor) {
+                                    setFocusedNoteId(linkedNote.id);
+                                    onSelectNote(linkedNote.id);
+                                  }
+                                }}
+                                onChange={(e) =>
+                                  handleEventTitleChange(ev, e.target.value, linkedNote)
+                                }
+                                onBlur={(e) =>
+                                  handleEventTitleBlur(ev, e.target.value, linkedNote)
+                                }
+                              />
                               {linkedNote && showEventEditor && (
                                 <SyncedCopiesBadge
                                   note={linkedNote}
@@ -1093,6 +1208,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 sections={sections}
                                 onOpenFullscreen={(n) => {
                                   setFullscreenNoteId(n.id);
+                                  setEditingEventNoteId(n.id);
                                   setFocusedNoteId(n.id);
                                   onSelectNote(n.id);
                                 }}
@@ -1110,7 +1226,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               autoFocus={autoFocusNoteId === linkedNote.id}
                               onPatchNote={onPatchNote}
                               onEditorFocus={handleEditorFocus}
-                              onEditorBlur={handleEventEditorBlur}
                               onSelectionStateChange={syncSelectionState}
                             />
                           ) : (
@@ -1119,6 +1234,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               className="giornata-event-prompt"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                const effectiveEvent: CalendarEvent = {
+                                  ...ev,
+                                  title: displayEventTitle.trim() || ev.title,
+                                };
                                 if (linkedNote) {
                                   onSelectDate(dayIso);
                                   onSelectNote(linkedNote.id);
@@ -1126,7 +1245,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   setEditingEventNoteId(linkedNote.id);
                                   setAutoFocusNoteId(linkedNote.id);
                                 } else {
-                                  handleCreateAndFocus(dayIso, ev);
+                                  handleCreateAndFocus(dayIso, effectiveEvent);
                                 }
                               }}
                             >
@@ -1164,17 +1283,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
+                            setFocusedNoteId((cur) => (cur === note.id ? null : cur));
+                            setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
+                            if (focusedNoteId === note.id) {
+                              setActiveEditor(null);
+                            }
                             if (
                               !note.linkedEvent &&
                               !note.syncGroupId &&
                               !note.title.trim() &&
                               isHtmlEmpty(note.contentHtml)
                             ) {
-                              setFocusedNoteId((cur) => (cur === note.id ? null : cur));
-                              setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
-                              if (focusedNoteId === note.id) {
-                                setActiveEditor(null);
-                              }
                               onDiscardEmptyNote(note.id);
                             }
                           }}
@@ -1290,10 +1410,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       {fullscreenNoteId && (() => {
         const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId && !n.deleted);
         if (!fsNote) return null;
+        const originalFsEvent = fsNote.linkedEvent
+          ? allEvents.find((e) => e.id === fsNote.linkedEvent?.id) || fsNote.linkedEvent
+          : null;
+        const fsEventTitle = fsNote.linkedEvent
+          ? fsNote.linkedEvent.id in eventTitleOverrides
+            ? eventTitleOverrides[fsNote.linkedEvent.id]
+            : fsNote.title.trim() || fsNote.linkedEvent.title
+          : '';
         return (
           <div
             className="giornata-fullscreen-overlay"
-            onClick={() => setFullscreenNoteId(null)}
+            onClick={closeFullscreen}
             role="dialog"
             aria-modal="true"
             aria-label="Nota a tutto schermo"
@@ -1313,7 +1441,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     sections={sections}
                     compact
                     onJumpToNote={(target) => {
-                      setFullscreenNoteId(null);
+                      closeFullscreen();
                       onJumpToNote(target);
                     }}
                     onUnlinkCopy={onUnlinkSyncedCopy}
@@ -1326,12 +1454,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     section={section}
                     sections={sections}
                     onMoveNoteToSection={(id, targetSec) => {
-                      setFullscreenNoteId(null);
+                      closeFullscreen();
                       onMoveNoteToSection(id, targetSec);
                     }}
                     onCopyNoteToSection={onCopyNoteToSection}
                     onRequestDeleteNote={(n) => {
-                      setFullscreenNoteId(null);
+                      closeFullscreen();
                       onRequestDeleteNote(n);
                     }}
                   />
@@ -1339,7 +1467,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className="pill-btn tonal"
                     style={{ height: 26, fontSize: 10.5, padding: '0 10px' }}
-                    onClick={() => setFullscreenNoteId(null)}
+                    onClick={closeFullscreen}
                     title="Esci da tutto schermo (Esc)"
                   >
                     <Minimize2 size={12} /> Chiudi tutto schermo
@@ -1348,7 +1476,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               </div>
 
               <div className="giornata-fullscreen-header">
-                {fsNote.linkedEvent ? (
+                {fsNote.linkedEvent && originalFsEvent ? (
                   <div className="giornata-event-head-left" style={{ marginBottom: 4 }}>
                     <span className="meta-chip accent">
                       <Clock size={11} />
@@ -1359,9 +1487,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       <Video size={11} />
                       {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}
                     </span>
-                    <span className="editor-title-input" style={{ width: 'auto', fontSize: 20 }}>
-                      {fsNote.linkedEvent.title}
-                    </span>
+                    <input
+                      type="text"
+                      className="editor-title-input"
+                      style={{ flex: 1, minWidth: 180, fontSize: 20 }}
+                      value={fsEventTitle}
+                      placeholder={originalFsEvent.title}
+                      title="Modifica il titolo solo in Giorno (non modifica Google Calendar / Teams)"
+                      onChange={(e) =>
+                        handleEventTitleChange(originalFsEvent, e.target.value, fsNote)
+                      }
+                      onBlur={(e) =>
+                        handleEventTitleBlur(originalFsEvent, e.target.value, fsNote)
+                      }
+                    />
                   </div>
                 ) : (
                   <input
