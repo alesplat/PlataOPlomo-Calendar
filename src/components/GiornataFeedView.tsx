@@ -460,11 +460,67 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId);
       if (fsNote?.linkedEvent && isHtmlEmpty(fsNote.contentHtml)) {
         setEditingEventNoteId((cur) => (cur === fsNote.id ? null : cur));
+      } else if (
+        fsNote &&
+        !fsNote.linkedEvent &&
+        !fsNote.syncGroupId &&
+        !fsNote.title.trim() &&
+        isHtmlEmpty(fsNote.contentHtml)
+      ) {
+        onDiscardEmptyNote(fsNote.id);
       }
-      setFocusedNoteId((cur) => (cur === fullscreenNoteId ? null : cur));
+      setFocusedNoteId(null);
+      setAutoFocusNoteId(null);
+      setActiveEditor(null);
+      if (document.activeElement instanceof HTMLElement) {
+        document.activeElement.blur();
+      }
     }
     setFullscreenNoteId(null);
-  }, [fullscreenNoteId, notesInSection]);
+  }, [fullscreenNoteId, notesInSection, onDiscardEmptyNote]);
+
+  // Document-level click-outside handler so clicking anywhere outside a note/event card
+  // always clears active state (even after closing fullscreen or when card lacked DOM focus)
+  useEffect(() => {
+    if (fullscreenNoteId) return;
+    if (!focusedNoteId && !editingEventNoteId) return;
+    const handleDocMouseDown = (e: MouseEvent) => {
+      const target = e.target as HTMLElement | null;
+      if (!target) return;
+      if (toolbarRef.current?.contains(target)) return;
+      if (cursorBannerRef.current?.contains(target)) return;
+      if (target.closest('.giornata-note-card') || target.closest('.giornata-event-card')) {
+        return;
+      }
+
+      const prevFocusedId = focusedNoteId;
+      setFocusedNoteId(null);
+      setActiveEditor(null);
+      setAutoFocusNoteId(null);
+
+      if (editingEventNoteId) {
+        const evNote = notesInSection.find((n) => n.id === editingEventNoteId);
+        if (!evNote || isHtmlEmpty(evNote.contentHtml)) {
+          setEditingEventNoteId(null);
+        }
+      }
+
+      if (prevFocusedId) {
+        const prevNote = notesInSection.find((n) => n.id === prevFocusedId);
+        if (
+          prevNote &&
+          !prevNote.linkedEvent &&
+          !prevNote.syncGroupId &&
+          !prevNote.title.trim() &&
+          isHtmlEmpty(prevNote.contentHtml)
+        ) {
+          onDiscardEmptyNote(prevNote.id);
+        }
+      }
+    };
+    document.addEventListener('mousedown', handleDocMouseDown);
+    return () => document.removeEventListener('mousedown', handleDocMouseDown);
+  }, [fullscreenNoteId, focusedNoteId, editingEventNoteId, notesInSection, onDiscardEmptyNote]);
 
   // Close fullscreen overlay on Escape
   useEffect(() => {
