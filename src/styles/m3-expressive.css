@@ -3008,6 +3008,7 @@ body.is-resizing-pane * {
 }
 
 .note-date-block-content {
+  position: relative;
   min-height: 24px;
 }
 

@@ -32,11 +32,19 @@ let internalCutImage: {
   y: number | null;
 } | null = null;
 
-function syncEditorMinHeightForFreeImages(pmEl: HTMLElement | null) {
-  if (!pmEl) return;
-  const freeNodes = pmEl.querySelectorAll<HTMLElement>('.note-image-node.align-free');
+function getPositioningContainer(el: HTMLElement | null): HTMLElement | null {
+  if (!el) return null;
+  return (el.closest('.note-date-block-content') ||
+    el.closest('.ProseMirror')) as HTMLElement | null;
+}
+
+function syncEditorMinHeightForFreeImages(containerEl: HTMLElement | null) {
+  if (!containerEl) return;
+  const freeNodes = Array.from(
+    containerEl.querySelectorAll<HTMLElement>('.note-image-node.align-free')
+  ).filter((nodeEl) => getPositioningContainer(nodeEl) === containerEl);
   if (freeNodes.length === 0) {
-    pmEl.style.minHeight = '';
+    containerEl.style.minHeight = '';
     return;
   }
   let maxBottom = 0;
@@ -44,7 +52,7 @@ function syncEditorMinHeightForFreeImages(pmEl: HTMLElement | null) {
     const bottom = nodeEl.offsetTop + nodeEl.offsetHeight + 28;
     if (bottom > maxBottom) maxBottom = bottom;
   });
-  pmEl.style.minHeight = maxBottom > 0 ? `${Math.ceil(maxBottom)}px` : '';
+  containerEl.style.minHeight = maxBottom > 0 ? `${Math.ceil(maxBottom)}px` : '';
 }
 
 export function fileToCompressedDataUrl(file: File): Promise<string> {
@@ -172,13 +180,13 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
     }
   }, [storedX, storedY, isMovingFree]);
 
-  // Keep parent .ProseMirror tall enough to fit freely positioned images without clipping
+  // Keep parent container (.note-date-block-content or .ProseMirror) tall enough to fit freely positioned images
   useEffect(() => {
-    const pmEl = frameRef.current?.closest('.ProseMirror') as HTMLElement | null;
-    const raf = requestAnimationFrame(() => syncEditorMinHeightForFreeImages(pmEl));
+    const containerEl = getPositioningContainer(frameRef.current);
+    const raf = requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
     return () => {
       cancelAnimationFrame(raf);
-      requestAnimationFrame(() => syncEditorMinHeightForFreeImages(pmEl));
+      requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
     };
   }, [align, livePos.x, livePos.y, liveWidth]);
 
@@ -193,15 +201,15 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
 
   const enableFreePosition = () => {
     const frameEl = frameRef.current;
-    const pmEl = frameEl?.closest('.ProseMirror') as HTMLElement | null;
-    if (!frameEl || !pmEl) {
+    const containerEl = getPositioningContainer(frameEl);
+    if (!frameEl || !containerEl) {
       updateAttributes({ align: 'free', x: 0, y: 0 });
       return;
     }
     const frameRect = frameEl.getBoundingClientRect();
-    const pmRect = pmEl.getBoundingClientRect();
-    const curX = Math.max(0, Math.round(frameRect.left - pmRect.left));
-    const curY = Math.max(0, Math.round(frameRect.top - pmRect.top));
+    const containerRect = containerEl.getBoundingClientRect();
+    const curX = Math.max(0, Math.round(frameRect.left - containerRect.left));
+    const curY = Math.max(0, Math.round(frameRect.top - containerRect.top));
     const curW = liveWidth || Math.round(frameRect.width);
     setLivePos({ x: curX, y: curY });
     setLiveWidth(curW);
@@ -216,16 +224,16 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
     selectThisNode();
 
     const frameEl = frameRef.current;
-    const pmEl = frameEl?.closest('.ProseMirror') as HTMLElement | null;
-    if (!frameEl || !pmEl) return;
+    const containerEl = getPositioningContainer(frameEl);
+    if (!frameEl || !containerEl) return;
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
     const initX = livePos.x;
     const initY = livePos.y;
-    const pmWidth = pmEl.clientWidth;
+    const containerWidth = containerEl.clientWidth;
     const frameWidth = frameEl.getBoundingClientRect().width;
-    const maxX = Math.max(0, Math.round(pmWidth - Math.min(frameWidth, pmWidth)));
+    const maxX = Math.max(0, Math.round(containerWidth - Math.min(frameWidth, containerWidth)));
 
     setIsMovingFree(true);
     let latestX = initX;
@@ -260,7 +268,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
     const startX = e.clientX;
     const startWidth = imgEl.getBoundingClientRect().width;
     const parentWidth =
-      imgEl.closest('.ProseMirror')?.getBoundingClientRect().width || window.innerWidth;
+      getPositioningContainer(imgEl)?.getBoundingClientRect().width || window.innerWidth;
     const maxWidth = Math.max(MIN_IMAGE_WIDTH, Math.round(parentWidth - 8));
 
     setIsResizing(true);
@@ -475,8 +483,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
           onPointerDown={isFree ? startFreeMove : undefined}
           onLoad={() => {
             if (isFree) {
-              const pmEl = frameRef.current?.closest('.ProseMirror') as HTMLElement | null;
-              syncEditorMinHeightForFreeImages(pmEl);
+              syncEditorMinHeightForFreeImages(getPositioningContainer(frameRef.current));
             }
           }}
         />
