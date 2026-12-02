@@ -50,6 +50,8 @@ function todayIso(): string {
   return format(new Date(), 'yyyy-MM-dd');
 }
 
+const DEFAULT_SEED_EPOCH = '1970-01-01T00:00:00.000Z';
+
 function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
   const now = nextUpdatedAt();
   const today = todayIso();
@@ -60,8 +62,8 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
       color: 'slate',
       isDefault: true,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: DEFAULT_SEED_EPOCH,
+      updatedAt: DEFAULT_SEED_EPOCH,
     },
     {
       id: 'progetto-alpha',
@@ -155,7 +157,6 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
         : s
     );
   }
-  const now = nextUpdatedAt();
   return [
     {
       id: 'giornata',
@@ -163,8 +164,8 @@ function ensureDefaultGiornata(sections: Section[]): Section[] {
       color: 'slate',
       isDefault: true,
       sortOrder: 0,
-      createdAt: now,
-      updatedAt: now,
+      createdAt: DEFAULT_SEED_EPOCH,
+      updatedAt: DEFAULT_SEED_EPOCH,
     },
     ...sections,
   ];

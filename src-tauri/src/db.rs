@@ -103,11 +103,11 @@ impl Database {
             )
             .map_err(|e| e.to_string())?;
         if exists == 0 {
-            let now = Utc::now().to_rfc3339();
+            let epoch = "1970-01-01T00:00:00.000Z";
             conn.execute(
                 "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
                  VALUES (?1, ?2, ?3, 1, 0, ?4, ?4, 0, NULL)",
-                params!["giornata", "Giornata", "slate", now],
+                params!["giornata", "Giornata", "slate", epoch],
             )
             .map_err(|e| e.to_string())?;
         }
