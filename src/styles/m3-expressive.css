@@ -2842,41 +2842,27 @@ body.is-resizing-pane * {
 }
 
 /* ==================== INLINE DATE SECTION BLOCKS IN CUSTOM NOTES ==================== */
-.date-block-popover {
-  min-width: 236px;
-  padding: 6px;
+.date-block-cal-popover {
+  width: 274px;
+  padding: 12px 12px 10px;
+  border-radius: 18px;
 }
 
-.date-block-popover-body {
+.date-block-cal-footer {
   display: flex;
   flex-direction: column;
-  gap: 8px;
-  padding: 6px 6px 4px;
+  gap: 7px;
+  margin-top: 10px;
+  padding-top: 9px;
+  border-top: 1px solid var(--outline-subtle);
 }
 
-.date-block-input-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-
-.date-block-picker-input {
-  flex: 1;
-  min-width: 0;
-  height: 30px;
-  padding: 0 8px;
-  border-radius: 10px;
-  border: 1px solid var(--outline);
-  background: var(--surface-container-low);
-  color: var(--text-primary);
-  font-size: 12px;
-  font-family: var(--font-sans);
-  outline: none;
-}
-
-.date-block-picker-input:focus {
-  border-color: var(--accent);
-  background: var(--surface-sheet);
+.date-block-cal-selected {
+  font-size: 11px;
+  font-weight: 700;
+  color: var(--text-secondary);
+  text-transform: capitalize;
+  text-align: center;
 }
 
 .date-block-insert-btn {
@@ -2884,6 +2870,65 @@ body.is-resizing-pane * {
   justify-content: center;
   height: 30px;
   font-size: 11.5px;
+}
+
+/* ==================== EDITABLE EVENT TIME CHIP ==================== */
+.editable-time-chip {
+  cursor: pointer;
+  border: 1px solid transparent;
+  transition: background 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+}
+
+.editable-time-chip:hover {
+  border-color: var(--accent);
+  filter: brightness(0.97);
+}
+
+.editable-time-editor {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 5px 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-sheet);
+  border: 1.5px solid var(--accent);
+  box-shadow: 0 2px 8px rgba(15, 18, 22, 0.08);
+  color: var(--text-primary);
+}
+
+.editable-time-input {
+  border: none;
+  background: transparent;
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  font-size: 11px;
+  font-weight: 700;
+  padding: 0;
+  width: 68px;
+  outline: none;
+}
+
+.editable-time-sep {
+  font-size: 11px;
+  color: var(--text-muted);
+  user-select: none;
+}
+
+.editable-time-ok {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: var(--accent);
+  color: #ffffff;
+  flex-shrink: 0;
+  transition: opacity 0.12s ease;
+}
+
+.editable-time-ok:hover {
+  opacity: 0.9;
 }
 
 .tb-link-btn.active {
@@ -3010,6 +3055,7 @@ body.is-resizing-pane * {
 .note-date-block-content {
   position: relative;
   min-height: 24px;
+  padding-bottom: 10px;
 }
 
 .note-date-block-content > :first-child {

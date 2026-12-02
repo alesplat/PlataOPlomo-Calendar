@@ -3,6 +3,8 @@ export interface EmbeddedDateBlockData {
   dateIso: string;
   title: string;
   innerHtml: string;
+  startTime?: string;
+  endTime?: string;
 }
 
 function parseHtmlContainer(html: string): HTMLDivElement {
@@ -31,6 +33,8 @@ export function extractSyncedDateBlocks(html: string | undefined | null): Embedd
       dateIso: el.getAttribute('data-date') || '',
       title: el.getAttribute('data-title') || '',
       innerHtml: el.innerHTML,
+      startTime: el.getAttribute('data-start-time') || undefined,
+      endTime: el.getAttribute('data-end-time') || undefined,
     });
   });
   return result;
@@ -39,7 +43,7 @@ export function extractSyncedDateBlocks(html: string | undefined | null): Embedd
 export function updateSyncedDateBlockInHtml(
   html: string,
   syncGroupId: string,
-  next: { title?: string; innerHtml?: string }
+  next: { title?: string; innerHtml?: string; startTime?: string; endTime?: string }
 ): string | null {
   if (!html || !html.includes(`data-sync-group="${syncGroupId}"`)) return null;
   const container = parseHtmlContainer(html);
@@ -53,6 +57,28 @@ export function updateSyncedDateBlockInHtml(
     if (next.title !== undefined && (el.getAttribute('data-title') || '') !== next.title) {
       el.setAttribute('data-title', next.title);
       changed = true;
+    }
+    if (next.startTime !== undefined) {
+      const current = el.getAttribute('data-start-time') || '';
+      if (current !== next.startTime) {
+        if (next.startTime) {
+          el.setAttribute('data-start-time', next.startTime);
+        } else {
+          el.removeAttribute('data-start-time');
+        }
+        changed = true;
+      }
+    }
+    if (next.endTime !== undefined) {
+      const current = el.getAttribute('data-end-time') || '';
+      if (current !== next.endTime) {
+        if (next.endTime) {
+          el.setAttribute('data-end-time', next.endTime);
+        } else {
+          el.removeAttribute('data-end-time');
+        }
+        changed = true;
+      }
     }
     if (next.innerHtml !== undefined) {
       const normalized = next.innerHtml.trim() ? next.innerHtml : '<p></p>';
@@ -86,6 +112,8 @@ export function appendDateBlockToHtml(
     title: string;
     innerHtml: string;
     syncGroupId?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
   }
 ): string {
   const container = parseHtmlContainer(targetHtml);
@@ -109,6 +137,12 @@ export function appendDateBlockToHtml(
   if (opts.syncGroupId) {
     block.setAttribute('data-sync-group', opts.syncGroupId);
   }
+  if (opts.startTime) {
+    block.setAttribute('data-start-time', opts.startTime);
+  }
+  if (opts.endTime) {
+    block.setAttribute('data-end-time', opts.endTime);
+  }
   block.className = 'giorno-date-section';
   block.innerHTML = opts.innerHtml && opts.innerHtml.trim() ? opts.innerHtml : '<p></p>';
 
@@ -125,6 +159,8 @@ export interface TrashedDateBlockMeta {
   dateIso: string;
   title: string;
   syncGroupId?: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
 }
 
 const TRASHED_BLOCK_PREFIX = '<!--giorno-date-block:';
@@ -165,6 +201,8 @@ export function insertDateBlockAtIndexInHtml(
     title: string;
     innerHtml: string;
     syncGroupId?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
   }
 ): string {
   const container = parseHtmlContainer(targetHtml);
@@ -177,6 +215,12 @@ export function insertDateBlockAtIndexInHtml(
   }
   if (opts.syncGroupId) {
     block.setAttribute('data-sync-group', opts.syncGroupId);
+  }
+  if (opts.startTime) {
+    block.setAttribute('data-start-time', opts.startTime);
+  }
+  if (opts.endTime) {
+    block.setAttribute('data-end-time', opts.endTime);
   }
   block.className = 'giorno-date-section';
   block.innerHTML = opts.innerHtml && opts.innerHtml.trim() ? opts.innerHtml : '<p></p>';

@@ -610,9 +610,15 @@ export const App: React.FC = () => {
       const mirroredContent: Partial<Pick<Note, 'title' | 'contentHtml'>> = {};
       if (patch.title !== undefined) mirroredContent.title = patch.title;
       if (patch.contentHtml !== undefined) mirroredContent.contentHtml = patch.contentHtml;
+      const patchedStartTime =
+        patch.linkedEvent !== undefined ? (patch.linkedEvent?.startTime ?? '') : undefined;
+      const patchedEndTime =
+        patch.linkedEvent !== undefined ? (patch.linkedEvent?.endTime ?? '') : undefined;
       const shouldMirrorFromNote =
         Boolean(groupId) &&
-        (mirroredContent.title !== undefined || mirroredContent.contentHtml !== undefined);
+        (mirroredContent.title !== undefined ||
+          mirroredContent.contentHtml !== undefined ||
+          patchedStartTime !== undefined);
 
       // Detect if an embedded synced DateSectionBlock inside this note was edited
       const editedEmbeddedBlocks =
@@ -626,11 +632,19 @@ export const App: React.FC = () => {
       );
       const changedEmbeddedBlocks = editedEmbeddedBlocks.filter((b) => {
         const prev = prevEmbeddedMap.get(b.syncGroupId);
-        return !prev || prev.title !== b.title || prev.innerHtml !== b.innerHtml;
+        return (
+          !prev ||
+          prev.title !== b.title ||
+          prev.innerHtml !== b.innerHtml ||
+          prev.startTime !== b.startTime ||
+          prev.endTime !== b.endTime
+        );
       });
 
-      const extraBackendPatches: Array<{ id: string; patch: { title?: string; contentHtml?: string } }> =
-        [];
+      const extraBackendPatches: Array<{
+        id: string;
+        patch: Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>>;
+      }> = [];
 
       setAllNotes((prev) =>
         prev.map((n) => {
@@ -646,16 +660,35 @@ export const App: React.FC = () => {
           // Case 1: Source note with syncGroupId -> mirror to sibling notes & embedded date blocks
           if (shouldMirrorFromNote && groupId) {
             if (n.syncGroupId === groupId) {
-              return {
-                ...n,
+              const nextSiblingLinkedEvent =
+                patchedStartTime !== undefined && n.linkedEvent
+                  ? {
+                      ...n.linkedEvent,
+                      startTime: patchedStartTime || n.linkedEvent.startTime,
+                      endTime: patchedEndTime ?? '',
+                    }
+                  : n.linkedEvent;
+              const siblingPatch: Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>> = {
                 ...mirroredContent,
-                updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
               };
+              if (patchedStartTime !== undefined && n.linkedEvent) {
+                siblingPatch.linkedEvent = nextSiblingLinkedEvent;
+              }
+              if (Object.keys(siblingPatch).length > 0) {
+                extraBackendPatches.push({ id: n.id, patch: siblingPatch });
+                return {
+                  ...n,
+                  ...siblingPatch,
+                  updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
+                };
+              }
             }
             if (hasSyncedDateBlock(n.contentHtml, groupId)) {
               const nextHtml = updateSyncedDateBlockInHtml(n.contentHtml, groupId, {
                 title: mirroredContent.title,
                 innerHtml: mirroredContent.contentHtml,
+                startTime: patchedStartTime,
+                endTime: patchedEndTime,
               });
               if (nextHtml !== null) {
                 extraBackendPatches.push({ id: n.id, patch: { contentHtml: nextHtml } });
@@ -674,15 +707,30 @@ export const App: React.FC = () => {
               if (n.syncGroupId === blk.syncGroupId) {
                 const titleChanged = n.title !== blk.title;
                 const bodyChanged = n.contentHtml !== blk.innerHtml;
-                if (titleChanged || bodyChanged) {
-                  extraBackendPatches.push({
-                    id: n.id,
-                    patch: { title: blk.title, contentHtml: blk.innerHtml },
-                  });
-                  return {
-                    ...n,
+                const timeChanged =
+                  Boolean(n.linkedEvent && blk.startTime) &&
+                  (n.linkedEvent!.startTime !== blk.startTime ||
+                    (n.linkedEvent!.endTime || '') !== (blk.endTime || ''));
+                if (titleChanged || bodyChanged || timeChanged) {
+                  const nextLinkedEvent =
+                    timeChanged && n.linkedEvent
+                      ? {
+                          ...n.linkedEvent,
+                          startTime: blk.startTime || n.linkedEvent.startTime,
+                          endTime: blk.endTime || '',
+                        }
+                      : n.linkedEvent;
+                  const backPatch: Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>> = {
                     title: blk.title,
                     contentHtml: blk.innerHtml,
+                  };
+                  if (timeChanged) {
+                    backPatch.linkedEvent = nextLinkedEvent;
+                  }
+                  extraBackendPatches.push({ id: n.id, patch: backPatch });
+                  return {
+                    ...n,
+                    ...backPatch,
                     updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
                   };
                 }
@@ -690,6 +738,8 @@ export const App: React.FC = () => {
                 const nextHtml = updateSyncedDateBlockInHtml(n.contentHtml, blk.syncGroupId, {
                   title: blk.title,
                   innerHtml: blk.innerHtml,
+                  startTime: blk.startTime ?? '',
+                  endTime: blk.endTime ?? '',
                 });
                 if (nextHtml !== null) {
                   extraBackendPatches.push({ id: n.id, patch: { contentHtml: nextHtml } });
@@ -767,6 +817,8 @@ export const App: React.FC = () => {
         title: blockTitle,
         innerHtml: sourceNote.contentHtml,
         syncGroupId: sourceNote.syncGroupId || null,
+        startTime: sourceNote.linkedEvent?.startTime || null,
+        endTime: sourceNote.linkedEvent?.endTime || null,
       });
 
       setAllNotes((prev) =>
@@ -876,6 +928,8 @@ export const App: React.FC = () => {
         title: blockTitle,
         innerHtml: sourceNote.contentHtml,
         syncGroupId: groupId,
+        startTime: sourceNote.linkedEvent?.startTime || null,
+        endTime: sourceNote.linkedEvent?.endTime || null,
       });
 
       setAllNotes((prev) =>
@@ -988,6 +1042,8 @@ export const App: React.FC = () => {
                   dateIso: detail.dateIso,
                   title: detail.title,
                   syncGroupId: detail.syncGroupId,
+                  startTime: detail.startTime || null,
+                  endTime: detail.endTime || null,
                 },
                 detail.contentHtml || ''
               )
@@ -1011,6 +1067,33 @@ export const App: React.FC = () => {
       });
     };
 
+    const resolveBlockLinkedEvent = (detail: DateBlockActionEventDetail): CalendarEvent | null => {
+      if (!detail.startTime) return null;
+      const siblingWithEvent = detail.syncGroupId
+        ? allNotesRef.current.find(
+            (n) => !n.deleted && n.syncGroupId === detail.syncGroupId && n.linkedEvent
+          )
+        : undefined;
+      if (siblingWithEvent?.linkedEvent) {
+        return {
+          ...siblingWithEvent.linkedEvent,
+          title: detail.title.trim() || siblingWithEvent.linkedEvent.title,
+          dateIso: detail.dateIso,
+          startTime: detail.startTime,
+          endTime: detail.endTime || '',
+        };
+      }
+      return {
+        id: createId('ev'),
+        provider: 'google',
+        title: detail.title.trim() || 'Appuntamento',
+        dateIso: detail.dateIso,
+        startTime: detail.startTime,
+        endTime: detail.endTime || '',
+        attendees: [],
+      };
+    };
+
     const onDateBlockAction = async (ev: Event) => {
       const detail = (ev as CustomEvent<DateBlockActionEventDetail>).detail;
       if (!detail) return;
@@ -1027,7 +1110,7 @@ export const App: React.FC = () => {
           dateIso: detail.dateIso,
           title: detail.title,
           contentHtml: detail.contentHtml || '',
-          linkedEvent: null,
+          linkedEvent: resolveBlockLinkedEvent(detail),
           syncGroupId: detail.syncGroupId || null,
           createdAt: now,
           updatedAt: now,
@@ -1056,6 +1139,8 @@ export const App: React.FC = () => {
           title: detail.title,
           innerHtml: detail.contentHtml || '',
           syncGroupId: detail.syncGroupId || null,
+          startTime: detail.startTime || null,
+          endTime: detail.endTime || null,
         });
         detail.onRemoveBlock();
         setAllNotes((prev) =>
@@ -1094,7 +1179,7 @@ export const App: React.FC = () => {
           dateIso: detail.dateIso,
           title: detail.title,
           contentHtml: detail.contentHtml || '',
-          linkedEvent: null,
+          linkedEvent: resolveBlockLinkedEvent(detail),
           syncGroupId: groupId,
           createdAt: now,
           updatedAt: now,
@@ -1126,6 +1211,8 @@ export const App: React.FC = () => {
           title: detail.title,
           innerHtml: detail.contentHtml || '',
           syncGroupId: groupId,
+          startTime: detail.startTime || null,
+          endTime: detail.endTime || null,
         });
         setAllNotes((prev) =>
           prev.map((n) =>
@@ -1395,6 +1482,8 @@ export const App: React.FC = () => {
               title: parsedBlock.meta.title,
               innerHtml: parsedBlock.innerHtml,
               syncGroupId: parsedBlock.meta.syncGroupId || null,
+              startTime: parsedBlock.meta.startTime || null,
+              endTime: parsedBlock.meta.endTime || null,
             }
           );
 

@@ -26,7 +26,6 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Clock,
   Copy,
   Download,
   FolderInput,
@@ -55,6 +54,7 @@ import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
+import { EditableTimeChip } from './EditableTimeChip';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -597,6 +597,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     }
   });
 
+  // Local-only custom start/end times for synced Google/Teams calendar events (never modifies remote calendars)
+  const [eventTimeOverrides, setEventTimeOverrides] = useState<
+    Record<string, { startTime: string; endTime: string }>
+  >(() => {
+    try {
+      const raw = localStorage.getItem('giorno_event_time_overrides');
+      return raw ? (JSON.parse(raw) as Record<string, { startTime: string; endTime: string }>) : {};
+    } catch {
+      return {};
+    }
+  });
+
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const titleInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
@@ -624,6 +636,27 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
           linkedEvent: linkedNote.linkedEvent
             ? { ...linkedNote.linkedEvent, title: effectiveTitle }
             : { ...ev, title: effectiveTitle },
+        });
+      }
+    },
+    [onPatchNote]
+  );
+
+  const handleEventTimeChange = useCallback(
+    (ev: CalendarEvent, nextStart: string, nextEnd: string, linkedNote?: Note) => {
+      setEventTimeOverrides((prev) => {
+        const updated = { ...prev, [ev.id]: { startTime: nextStart, endTime: nextEnd } };
+        try {
+          localStorage.setItem('giorno_event_time_overrides', JSON.stringify(updated));
+        } catch {
+          // ignore storage quota errors
+        }
+        return updated;
+      });
+      if (linkedNote) {
+        const baseEvent = linkedNote.linkedEvent || ev;
+        onPatchNote(linkedNote.id, {
+          linkedEvent: { ...baseEvent, startTime: nextStart, endTime: nextEnd },
         });
       }
     },
@@ -1393,6 +1426,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           : linkedNote?.title?.trim()
                             ? linkedNote.title
                             : ev.title;
+                      const timeOverride = eventTimeOverrides[ev.id];
+                      const effectiveStart =
+                        timeOverride?.startTime || linkedNote?.linkedEvent?.startTime || ev.startTime;
+                      const effectiveEnd =
+                        timeOverride !== undefined
+                          ? timeOverride.endTime
+                          : (linkedNote?.linkedEvent?.endTime ?? ev.endTime);
                       return (
                         <div
                           key={ev.id}
@@ -1450,11 +1490,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   <span className="giornata-cursor-pulse" /> Attivo
                                 </span>
                               )}
-                              <span className="meta-chip accent">
-                                <Clock size={10} />
-                                {ev.startTime}
-                                {ev.endTime ? ` – ${ev.endTime}` : ''}
-                              </span>
+                              <EditableTimeChip
+                                startTime={effectiveStart}
+                                endTime={effectiveEnd}
+                                title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
+                                onChangeTime={(nextStart, nextEnd) =>
+                                  handleEventTimeChange(ev, nextStart, nextEnd, linkedNote)
+                                }
+                              />
                               <span className={`provider-badge ${ev.provider}`}>
                                 <Video size={10} />
                                 {ev.provider === 'google' ? 'Google' : 'Teams'}
@@ -1531,6 +1574,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 const effectiveEvent: CalendarEvent = {
                                   ...ev,
                                   title: displayEventTitle.trim() || ev.title,
+                                  startTime: effectiveStart,
+                                  endTime: effectiveEnd,
                                 };
                                 if (linkedNote) {
                                   onSelectDate(dayIso);
@@ -1718,6 +1763,15 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             ? eventTitleOverrides[fsNote.linkedEvent.id]
             : fsNote.title.trim() || fsNote.linkedEvent.title
           : '';
+        const fsTimeOverride = fsNote.linkedEvent
+          ? eventTimeOverrides[fsNote.linkedEvent.id]
+          : undefined;
+        const fsStartTime =
+          fsTimeOverride?.startTime || fsNote.linkedEvent?.startTime || '';
+        const fsEndTime =
+          fsTimeOverride !== undefined
+            ? fsTimeOverride.endTime
+            : (fsNote.linkedEvent?.endTime ?? '');
         return (
           <div
             className="giornata-fullscreen-overlay"
@@ -1787,11 +1841,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               <div className="giornata-fullscreen-header">
                 {fsNote.linkedEvent && originalFsEvent ? (
                   <div className="giornata-event-head-left" style={{ marginBottom: 4 }}>
-                    <span className="meta-chip accent">
-                      <Clock size={11} />
-                      {fsNote.linkedEvent.startTime}
-                      {fsNote.linkedEvent.endTime ? ` – ${fsNote.linkedEvent.endTime}` : ''}
-                    </span>
+                    <EditableTimeChip
+                      startTime={fsStartTime}
+                      endTime={fsEndTime}
+                      title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
+                      onChangeTime={(nextStart, nextEnd) =>
+                        handleEventTimeChange(originalFsEvent, nextStart, nextEnd, fsNote)
+                      }
+                    />
                     <span className={`provider-badge ${fsNote.linkedEvent.provider}`}>
                       <Video size={11} />
                       {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}

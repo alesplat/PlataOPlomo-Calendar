@@ -1,6 +1,17 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { useEditor, EditorContent } from '@tiptap/react';
-import { format, parseISO } from 'date-fns';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subMonths,
+} from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
   Bold,
@@ -11,7 +22,6 @@ import {
   List,
   Link2,
   Trash2,
-  Clock,
   Check,
   X,
   Plus,
@@ -26,6 +36,7 @@ import {
   CalendarPlus,
   ImagePlus,
   ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
@@ -38,7 +49,10 @@ import {
 } from '../extensions/editorExtensions';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
+import { EditableTimeChip } from './EditableTimeChip';
 import type { CalendarEvent, Note, Section } from '../types';
+
+const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 export type NotePatch = Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>>;
 
@@ -100,11 +114,16 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
   const isApplyingRemoteRef = useRef<boolean>(false);
 
+  const todayIso = format(new Date(), 'yyyy-MM-dd');
   const [showEventPicker, setShowEventPicker] = useState(false);
   const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | 'dateBlock' | null>(null);
-  const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() =>
-    format(new Date(), 'yyyy-MM-dd')
-  );
+  const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() => todayIso);
+  const [dateBlockMonthDate, setDateBlockMonthDate] = useState<Date>(() => new Date());
+  const dateBlockMonthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [dateBlockMonthDate]);
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(DEFAULT_SIZE);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(DEFAULT_LINE_HEIGHT);
@@ -420,10 +439,21 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                   <X size={11} />
                 </button>
               </span>
-              <span className="meta-chip accent">
-                <Clock size={11} />
-                {note.linkedEvent.startTime} – {note.linkedEvent.endTime}
-              </span>
+              <EditableTimeChip
+                startTime={note.linkedEvent.startTime}
+                endTime={note.linkedEvent.endTime}
+                title="Clicca per modificare l’orario solo in Giorno"
+                onChangeTime={(nextStart, nextEnd) => {
+                  if (!note.linkedEvent) return;
+                  onPatchNote(lockedNoteId, {
+                    linkedEvent: {
+                      ...note.linkedEvent,
+                      startTime: nextStart,
+                      endTime: nextEnd,
+                    },
+                  });
+                }}
+              />
             </>
           )}
           <SyncedCopiesBadge
@@ -676,7 +706,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 if (openMenu === 'dateBlock') {
                   setOpenMenu(null);
                 } else {
-                  setDateBlockDraftIso(format(new Date(), 'yyyy-MM-dd'));
+                  setDateBlockDraftIso(todayIso);
+                  setDateBlockMonthDate(new Date());
                   setOpenMenu('dateBlock');
                 }
               }}
@@ -688,32 +719,90 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
             {openMenu === 'dateBlock' && (
               <div
-                className="m3-dropdown-menu date-block-popover"
+                className="m3-dropdown-menu date-block-cal-popover"
                 role="dialog"
                 aria-label="Inserisci blocco data"
               >
-                <div className="m3-dropdown-header">Aggiungi blocco data</div>
-                <div className="date-block-popover-body">
-                  <div className="date-block-input-row">
-                    <input
-                      type="date"
-                      className="date-block-picker-input"
-                      value={dateBlockDraftIso}
-                      onChange={(e) => {
-                        if (e.target.value) setDateBlockDraftIso(e.target.value);
-                      }}
-                    />
+                <div className="mini-cal-header">
+                  <div className="cal-nav-group">
                     <button
                       type="button"
-                      className="oggi-btn"
-                      onClick={() => setDateBlockDraftIso(format(new Date(), 'yyyy-MM-dd'))}
+                      className="icon-btn-sm"
+                      title="Mese precedente"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setDateBlockMonthDate((d) => subMonths(d, 1))}
                     >
-                      Oggi
+                      <ChevronLeft size={15} />
+                    </button>
+                    <span className="cal-month-title">
+                      {format(dateBlockMonthDate, 'MMMM yyyy', { locale: it })}
+                    </span>
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      title="Mese successivo"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => setDateBlockMonthDate((d) => addMonths(d, 1))}
+                    >
+                      <ChevronRight size={15} />
                     </button>
                   </div>
                   <button
                     type="button"
+                    className="oggi-btn"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setDateBlockDraftIso(todayIso);
+                      setDateBlockMonthDate(new Date());
+                    }}
+                  >
+                    Oggi
+                  </button>
+                </div>
+
+                <div className="cal-weekdays">
+                  {WEEKDAYS_IT.map((d, idx) => (
+                    <span key={idx}>{d}</span>
+                  ))}
+                </div>
+
+                <div className="cal-grid">
+                  {dateBlockMonthDays.map((day) => {
+                    const iso = format(day, 'yyyy-MM-dd');
+                    const isSelected = iso === dateBlockDraftIso;
+                    const isTodayDay = iso === todayIso;
+                    const inMonth = isSameMonth(day, dateBlockMonthDate);
+                    return (
+                      <button
+                        key={iso}
+                        type="button"
+                        className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                          isTodayDay ? 'is-today' : ''
+                        } ${isSelected ? 'selected' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          setDateBlockDraftIso(iso);
+                          if (!inMonth) setDateBlockMonthDate(day);
+                        }}
+                        onDoubleClick={() => {
+                          editor?.commands.insertDateSection(iso);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span>{format(day, 'd')}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+
+                <div className="date-block-cal-footer">
+                  <span className="date-block-cal-selected">
+                    {format(parseISO(dateBlockDraftIso), 'EEE d MMM yyyy', { locale: it })}
+                  </span>
+                  <button
+                    type="button"
                     className="pill-btn primary date-block-insert-btn"
+                    onMouseDown={(e) => e.preventDefault()}
                     onClick={() => {
                       editor?.commands.insertDateSection(dateBlockDraftIso);
                       setOpenMenu(null);

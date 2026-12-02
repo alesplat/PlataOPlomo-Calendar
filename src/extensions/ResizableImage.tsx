@@ -813,20 +813,46 @@ export const ResizableImage = Node.create({
     const editorInstance = this.editor;
     return [
       new Plugin({
-        key: new PluginKey('resizableImageTrailingParagraph'),
-        // Always ensure there is a real editable paragraph after a trailing image
-        // so clicking below an image shows a crisp vertical text cursor (never a clipped GapCursor)
+        key: new PluginKey('resizableImageSpacingParagraphs'),
+        // Always ensure there is an editable paragraph:
+        // 1) before a leading image (so the user can place the cursor above the first image)
+        // 2) after a trailing image (so clicking below an image shows a crisp vertical cursor)
+        // Works identically at root doc level (Giornata / custom notes) AND inside every dateSectionBlock
         appendTransaction(_transactions, _oldState, newState) {
-          const lastChild = newState.doc.lastChild;
-          if (lastChild && lastChild.type.name === 'resizableImage') {
-            const paragraph = newState.schema.nodes.paragraph?.create();
-            if (paragraph) {
-              return newState.tr
-                .insert(newState.doc.content.size, paragraph)
-                .setMeta('addToHistory', false);
+          const paragraphType = newState.schema.nodes.paragraph;
+          if (!paragraphType) return null;
+
+          const insertPositions: number[] = [];
+
+          const checkContainer = (container: typeof newState.doc, contentStartPos: number) => {
+            if (container.childCount === 0) return;
+            if (container.firstChild?.type.name === 'resizableImage') {
+              insertPositions.push(contentStartPos);
             }
+            if (container.lastChild?.type.name === 'resizableImage') {
+              insertPositions.push(contentStartPos + container.content.size);
+            }
+          };
+
+          checkContainer(newState.doc, 0);
+
+          newState.doc.descendants((node, pos) => {
+            if (node.type.name === 'dateSectionBlock') {
+              checkContainer(node, pos + 1);
+              return false;
+            }
+            return true;
+          });
+
+          if (insertPositions.length === 0) return null;
+
+          // Sort descending and deduplicate so earlier positions stay exact during insertion
+          const uniqueDesc = Array.from(new Set(insertPositions)).sort((a, b) => b - a);
+          let tr = newState.tr;
+          for (const pos of uniqueDesc) {
+            tr = tr.insert(pos, paragraphType.create());
           }
-          return null;
+          return tr.setMeta('addToHistory', false);
         },
       }),
       new Plugin({

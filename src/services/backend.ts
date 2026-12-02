@@ -746,6 +746,7 @@ export const backend = {
       localStorage.removeItem(LS_NOTES);
       localStorage.removeItem(LS_PURGED);
       localStorage.removeItem('giorno_event_title_overrides');
+      localStorage.removeItem('giorno_event_time_overrides');
       localStorage.removeItem('giorno_offline_ok');
     } catch {
       // ignore storage errors

@@ -27,6 +27,7 @@ import {
 import { SECTION_PALETTES } from '../theme';
 import { exportSingleNoteTxt } from '../utils/exportNotes';
 import { useDateBlockContext } from '../utils/dateBlockContext';
+import { EditableTimeChip } from '../components/EditableTimeChip';
 import type { Note } from '../types';
 
 export interface DeleteDateBlockEventDetail {
@@ -34,6 +35,8 @@ export interface DeleteDateBlockEventDetail {
   dateHeading: string;
   title: string;
   syncGroupId: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
   blockIndex: number;
   contentHtml: string;
   onConfirmRemove: () => void;
@@ -47,6 +50,8 @@ export interface DateBlockActionEventDetail {
   title: string;
   contentHtml: string;
   syncGroupId: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
   onAttachSyncGroup: (groupId: string) => void;
   onRemoveBlock: () => void;
 }
@@ -82,6 +87,14 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   const syncGroupId =
     typeof node.attrs.syncGroupId === 'string' && node.attrs.syncGroupId
       ? node.attrs.syncGroupId
+      : null;
+  const startTime =
+    typeof node.attrs.startTime === 'string' && node.attrs.startTime
+      ? node.attrs.startTime
+      : null;
+  const endTime =
+    typeof node.attrs.endTime === 'string' && node.attrs.endTime
+      ? node.attrs.endTime
       : null;
 
   const isToday = dateIso === todayIsoString();
@@ -176,6 +189,8 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       dateHeading,
       title,
       syncGroupId,
+      startTime,
+      endTime,
       blockIndex,
       contentHtml: serializeInnerHtml(),
       onConfirmRemove: () => deleteNode(),
@@ -200,6 +215,8 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       title,
       contentHtml: serializeInnerHtml(),
       syncGroupId,
+      startTime,
+      endTime,
       onAttachSyncGroup: (groupId: string) => updateAttributes({ syncGroupId: groupId }),
       onRemoveBlock: () => deleteNode(),
     };
@@ -274,6 +291,8 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       data-date={dateIso}
       data-title={title || undefined}
       data-sync-group={syncGroupId || undefined}
+      data-start-time={startTime || undefined}
+      data-end-time={endTime || undefined}
     >
       {isFullscreen && (
         <div
@@ -308,6 +327,19 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                 }
               }}
             />
+
+            {startTime && (
+              <EditableTimeChip
+                startTime={startTime}
+                endTime={endTime || ''}
+                onChangeTime={(nextStart, nextEnd) =>
+                  updateAttributes({
+                    startTime: nextStart || null,
+                    endTime: nextEnd || null,
+                  })
+                }
+              />
+            )}
 
             <input
               type="text"
@@ -690,6 +722,18 @@ export const DateSectionBlock = Node.create({
         parseHTML: (element) => element.getAttribute('data-sync-group') || null,
         renderHTML: (attributes) =>
           attributes.syncGroupId ? { 'data-sync-group': attributes.syncGroupId } : {},
+      },
+      startTime: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-start-time') || null,
+        renderHTML: (attributes) =>
+          attributes.startTime ? { 'data-start-time': attributes.startTime } : {},
+      },
+      endTime: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-end-time') || null,
+        renderHTML: (attributes) =>
+          attributes.endTime ? { 'data-end-time': attributes.endTime } : {},
       },
     };
   },
