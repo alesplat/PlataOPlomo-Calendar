@@ -3,6 +3,7 @@ import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import { CalendarDays, ChevronDown, Link2, Unlink } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
+import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { Note, Section } from '../types';
 
 interface SyncedCopiesBadgeProps {
@@ -27,9 +28,18 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
 
   const otherCopies = useMemo(() => {
     if (!note.syncGroupId) return [];
-    return allNotes.filter(
-      (n) => !n.deleted && n.id !== note.id && n.syncGroupId === note.syncGroupId
-    );
+    const groupId = note.syncGroupId;
+    return allNotes
+      .filter(
+        (n) =>
+          !n.deleted &&
+          n.id !== note.id &&
+          (n.syncGroupId === groupId || hasSyncedDateBlock(n.contentHtml, groupId))
+      )
+      .map((n) => ({
+        note: n,
+        isEmbeddedBlock: n.syncGroupId !== groupId,
+      }));
   }, [allNotes, note.id, note.syncGroupId]);
 
   const sectionMap = useMemo(() => {
@@ -98,7 +108,7 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
             Altre copie sincronizzate ({otherCopies.length})
           </div>
           <div className="m3-dropdown-scroll">
-            {otherCopies.map((copy) => {
+            {otherCopies.map(({ note: copy, isEmbeddedBlock }) => {
               const sec = sectionMap.get(copy.sectionId);
               const isPinned = Boolean(sec && (sec.isDefault || sec.id === 'giornata'));
               const pal = sec ? SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate : SECTION_PALETTES.slate;
@@ -129,11 +139,15 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
                         textOverflow: 'ellipsis',
                       }}
                     >
-                      {sec?.name || 'Sezione'}
+                      {isEmbeddedBlock
+                        ? `${sec?.name || 'Sezione'} › ${copy.title.trim() || 'Nota senza titolo'}`
+                        : sec?.name || 'Sezione'}
                     </span>
                   </span>
                   <span className="m3-dropdown-badge" style={{ textTransform: 'capitalize' }}>
-                    {format(parseISO(copy.dateIso), 'd MMM', { locale: it })}
+                    {isEmbeddedBlock
+                      ? 'Box data'
+                      : format(parseISO(copy.dateIso), 'd MMM', { locale: it })}
                   </span>
                 </button>
               );

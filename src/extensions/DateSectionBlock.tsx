@@ -7,9 +7,18 @@ import {
   type NodeViewProps,
 } from '@tiptap/react';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
+import { DOMSerializer } from '@tiptap/pm/model';
 import { format, isValid, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
-import { CalendarDays, Trash2 } from 'lucide-react';
+import { CalendarDays, Link2, Trash2, Unlink } from 'lucide-react';
+
+export interface DeleteDateBlockEventDetail {
+  dateIso: string;
+  dateHeading: string;
+  title: string;
+  contentHtml: string;
+  onConfirmRemove: () => void;
+}
 
 function todayIsoString(): string {
   return format(new Date(), 'yyyy-MM-dd');
@@ -27,6 +36,7 @@ function formatDateHeadingIt(iso: string): string {
 
 const DateSectionNodeView: React.FC<NodeViewProps> = ({
   node,
+  editor,
   updateAttributes,
   deleteNode,
 }) => {
@@ -34,7 +44,14 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     typeof node.attrs.dateIso === 'string' && node.attrs.dateIso
       ? node.attrs.dateIso
       : todayIsoString();
+  const title = typeof node.attrs.title === 'string' ? node.attrs.title : '';
+  const syncGroupId =
+    typeof node.attrs.syncGroupId === 'string' && node.attrs.syncGroupId
+      ? node.attrs.syncGroupId
+      : null;
+
   const isToday = dateIso === todayIsoString();
+  const dateHeading = formatDateHeadingIt(dateIso);
   const dateInputRef = useRef<HTMLInputElement | null>(null);
 
   const openDatePicker = (e: React.MouseEvent) => {
@@ -54,11 +71,59 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     input.click();
   };
 
+  const handleRequestDelete = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+
+    let innerHtml = '';
+    try {
+      const serializer = DOMSerializer.fromSchema(editor.schema);
+      const frag = serializer.serializeFragment(node.content);
+      const wrap = document.createElement('div');
+      wrap.appendChild(frag);
+      innerHtml = wrap.innerHTML;
+    } catch {
+      innerHtml = '';
+    }
+
+    const detail: DeleteDateBlockEventDetail = {
+      dateIso,
+      dateHeading,
+      title,
+      contentHtml: innerHtml,
+      onConfirmRemove: () => deleteNode(),
+    };
+    window.dispatchEvent(new CustomEvent<DeleteDateBlockEventDetail>('giorno:delete-date-block', { detail }));
+  };
+
+  const handleUnlinkBlock = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const prevGroup = syncGroupId;
+    updateAttributes({ syncGroupId: null });
+    if (prevGroup) {
+      window.dispatchEvent(
+        new CustomEvent('giorno:date-block-unlinked', { detail: { syncGroupId: prevGroup } })
+      );
+    }
+  };
+
+  const handleJumpToSyncedSource = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    if (!syncGroupId) return;
+    window.dispatchEvent(
+      new CustomEvent('giorno:jump-sync-group', { detail: { syncGroupId } })
+    );
+  };
+
   return (
     <NodeViewWrapper
       className={`note-date-block ${isToday ? 'is-today' : ''}`}
       data-type="date-section"
       data-date={dateIso}
+      data-title={title || undefined}
+      data-sync-group={syncGroupId || undefined}
     >
       <div className="note-date-block-header" contentEditable={false}>
         <div className="note-date-block-left">
@@ -70,7 +135,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
           >
             {isToday && <span className="note-date-today-chip">Oggi</span>}
             <CalendarDays size={13} className="note-date-block-icon" />
-            <span className="note-date-block-heading">{formatDateHeadingIt(dateIso)}</span>
+            <span className="note-date-block-heading">{dateHeading}</span>
           </button>
           <input
             ref={dateInputRef}
@@ -84,22 +149,61 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               }
             }}
           />
+
+          <input
+            type="text"
+            className="note-date-title-input"
+            value={title}
+            placeholder="Titolo..."
+            onClick={(e) => e.stopPropagation()}
+            onKeyDown={(e) => {
+              e.stopPropagation();
+              if (e.key === 'Enter') {
+                e.preventDefault();
+                editor.commands.focus();
+              }
+            }}
+            onChange={(e) => updateAttributes({ title: e.target.value })}
+          />
         </div>
 
-        <button
-          type="button"
-          className="note-date-block-delete"
-          title="Rimuovi blocco data"
-          aria-label="Rimuovi blocco data"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.preventDefault();
-            e.stopPropagation();
-            deleteNode();
-          }}
-        >
-          <Trash2 size={12} />
-        </button>
+        <div className="note-date-block-actions">
+          {syncGroupId && (
+            <div className="note-date-sync-group">
+              <button
+                type="button"
+                className="note-date-sync-pill"
+                title="Sincronizzato con Giornata — clicca per aprire la nota collegata"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleJumpToSyncedSource}
+              >
+                <Link2 size={10} />
+                <span>Sync</span>
+              </button>
+              <button
+                type="button"
+                className="note-date-unlink-btn"
+                title="Scollega questo box dalla sincronizzazione"
+                aria-label="Scollega questo box dalla sincronizzazione"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleUnlinkBlock}
+              >
+                <Unlink size={11} />
+              </button>
+            </div>
+          )}
+
+          <button
+            type="button"
+            className="note-date-block-delete"
+            title="Sposta blocco data nel Cestino"
+            aria-label="Sposta blocco data nel Cestino"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={handleRequestDelete}
+          >
+            <Trash2 size={12} />
+          </button>
+        </div>
       </div>
 
       <NodeViewContent className="note-date-block-content" />
@@ -110,7 +214,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
 declare module '@tiptap/core' {
   interface Commands<ReturnType> {
     dateSectionBlock: {
-      insertDateSection: (dateIso?: string) => ReturnType;
+      insertDateSection: (dateIso?: string, title?: string, syncGroupId?: string | null) => ReturnType;
     };
   }
 }
@@ -131,6 +235,17 @@ export const DateSectionBlock = Node.create({
         renderHTML: (attributes) => ({
           'data-date': attributes.dateIso || todayIsoString(),
         }),
+      },
+      title: {
+        default: '',
+        parseHTML: (element) => element.getAttribute('data-title') || '',
+        renderHTML: (attributes) => (attributes.title ? { 'data-title': attributes.title } : {}),
+      },
+      syncGroupId: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-sync-group') || null,
+        renderHTML: (attributes) =>
+          attributes.syncGroupId ? { 'data-sync-group': attributes.syncGroupId } : {},
       },
     };
   },
@@ -153,7 +268,7 @@ export const DateSectionBlock = Node.create({
   addCommands() {
     return {
       insertDateSection:
-        (dateIso?: string) =>
+        (dateIso?: string, title = '', syncGroupId: string | null = null) =>
         ({ editor, state }) => {
           const targetIso = dateIso || todayIsoString();
           const { $from } = state.selection;
@@ -168,7 +283,7 @@ export const DateSectionBlock = Node.create({
           const content = [
             {
               type: this.name,
-              attrs: { dateIso: targetIso },
+              attrs: { dateIso: targetIso, title, syncGroupId },
               content: [{ type: 'paragraph' }],
             },
             { type: 'paragraph' },

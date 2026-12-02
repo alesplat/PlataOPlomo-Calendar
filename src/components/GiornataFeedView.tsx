@@ -152,9 +152,11 @@ interface NoteQuickActionsProps {
   note: Note;
   section: Section;
   sections: Section[];
+  allNotes: Note[];
   onOpenFullscreen?: (note: Note) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
@@ -162,16 +164,22 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   note,
   section,
   sections,
+  allNotes,
   onOpenFullscreen,
   onMoveNoteToSection,
   onCopyNoteToSection,
+  onCopyNoteIntoNote,
   onRequestDeleteNote,
 }) => {
   const [menu, setMenu] = useState<'move' | 'copy' | null>(null);
+  const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!menu) return;
+    if (!menu) {
+      setCopySectionId(null);
+      return;
+    }
     const handleOutside = (e: MouseEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setMenu(null);
@@ -190,6 +198,14 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
 
   const otherSections = sections.filter((s) => s.id !== section.id);
   const copyTargets = [...otherSections, section];
+  const selectedCopySection = copySectionId
+    ? sections.find((s) => s.id === copySectionId) || null
+    : null;
+  const notesInSelectedCopySection = selectedCopySection
+    ? allNotes.filter(
+        (n) => !n.deleted && n.sectionId === selectedCopySection.id && n.id !== note.id
+      )
+    : [];
 
   return (
     <div className="giornata-card-actions" ref={wrapRef}>
@@ -256,46 +272,126 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         <button
           type="button"
           className={`icon-btn-sm ${menu === 'copy' ? 'active-tonal' : ''}`}
-          title="Copia in un'altra sezione"
-          onClick={() => setMenu((m) => (m === 'copy' ? null : 'copy'))}
+          title="Copia in un'altra sezione o dentro una nota esistente"
+          onClick={() => {
+            setCopySectionId(null);
+            setMenu((m) => (m === 'copy' ? null : 'copy'));
+          }}
         >
           <Copy size={12} />
         </button>
         {menu === 'copy' && (
           <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-            <div className="m3-dropdown-header">Copia nota in...</div>
-            <div className="m3-dropdown-scroll">
-              {copyTargets.map((sec) => {
-                const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
-                const isPinned = sec.isDefault || sec.id === 'giornata';
-                const isCurrent = sec.id === section.id;
-                return (
-                  <button
-                    key={sec.id}
-                    type="button"
-                    role="menuitem"
-                    className="m3-dropdown-item"
-                    onClick={() => {
-                      setMenu(null);
-                      onCopyNoteToSection(note.id, sec.id);
-                    }}
-                  >
-                    <span className="m3-dropdown-item-main">
-                      {isPinned ? (
-                        <CalendarDays size={12} style={{ flexShrink: 0 }} />
-                      ) : (
-                        <span
-                          className="section-dot"
-                          style={{ background: secPal.dot, width: 8, height: 8 }}
-                        />
-                      )}
-                      <span>{sec.name}</span>
-                      {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
-                    </span>
-                  </button>
-                );
-              })}
-            </div>
+            {selectedCopySection ? (
+              <>
+                <button
+                  type="button"
+                  className="m3-dropdown-item copy-back-item"
+                  onClick={() => setCopySectionId(null)}
+                >
+                  <span className="m3-dropdown-item-main">
+                    <ChevronLeft size={12} />
+                    <span>{selectedCopySection.name}</span>
+                  </span>
+                </button>
+                <div className="sync-copies-divider" />
+                <button
+                  type="button"
+                  role="menuitem"
+                  className="m3-dropdown-item"
+                  onClick={() => {
+                    setMenu(null);
+                    setCopySectionId(null);
+                    onCopyNoteToSection(note.id, selectedCopySection.id);
+                  }}
+                >
+                  <span className="m3-dropdown-item-main">
+                    <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                    <span style={{ fontWeight: 600 }}>Nuova nota in «{selectedCopySection.name}»</span>
+                  </span>
+                </button>
+
+                {onCopyNoteIntoNote && notesInSelectedCopySection.length > 0 && (
+                  <>
+                    <div className="sync-copies-divider" />
+                    <div className="m3-dropdown-header">Inserisci come box data in:</div>
+                    <div className="m3-dropdown-scroll">
+                      {notesInSelectedCopySection.map((target) => (
+                        <button
+                          key={target.id}
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            setMenu(null);
+                            setCopySectionId(null);
+                            onCopyNoteIntoNote(note.id, target.id);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                            <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                            <span
+                              style={{
+                                whiteSpace: 'nowrap',
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                              }}
+                            >
+                              {target.title.trim() || 'Nota senza titolo'}
+                            </span>
+                          </span>
+                        </button>
+                      ))}
+                    </div>
+                  </>
+                )}
+              </>
+            ) : (
+              <>
+                <div className="m3-dropdown-header">Copia nota in...</div>
+                <div className="m3-dropdown-scroll">
+                  {copyTargets.map((sec) => {
+                    const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                    const isPinned = sec.isDefault || sec.id === 'giornata';
+                    const isCurrent = sec.id === section.id;
+                    const secNotesCount = allNotes.filter(
+                      (n) => !n.deleted && n.sectionId === sec.id && n.id !== note.id
+                    ).length;
+                    const canDrillIn = !isPinned && Boolean(onCopyNoteIntoNote) && secNotesCount > 0;
+                    return (
+                      <button
+                        key={sec.id}
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() => {
+                          if (canDrillIn) {
+                            setCopySectionId(sec.id);
+                          } else {
+                            setMenu(null);
+                            onCopyNoteToSection(note.id, sec.id);
+                          }
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          {isPinned ? (
+                            <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                          ) : (
+                            <span
+                              className="section-dot"
+                              style={{ background: secPal.dot, width: 8, height: 8 }}
+                            />
+                          )}
+                          <span>{sec.name}</span>
+                          {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
+                        </span>
+                        {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </>
+            )}
           </div>
         )}
       </div>
@@ -335,6 +431,7 @@ interface GiornataFeedViewProps {
   onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
+  onCopyNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -357,6 +454,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onCreateNoteForDate,
   onMoveNoteToSection,
   onCopyNoteToSection,
+  onCopyNoteIntoNote,
   onJumpToNote,
   onUnlinkSyncedCopy,
   onRequestDeleteNote,
@@ -1299,6 +1397,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 note={linkedNote}
                                 section={section}
                                 sections={sections}
+                                allNotes={allNotes}
                                 onOpenFullscreen={(n) => {
                                   setFullscreenNoteId(n.id);
                                   setEditingEventNoteId(n.id);
@@ -1307,6 +1406,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
+                                onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             )}
@@ -1449,6 +1549,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 note={note}
                                 section={section}
                                 sections={sections}
+                                allNotes={allNotes}
                                 onOpenFullscreen={(n) => {
                                   setFullscreenNoteId(n.id);
                                   setFocusedNoteId(n.id);
@@ -1456,6 +1557,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
+                                onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             </div>
@@ -1549,11 +1651,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     note={fsNote}
                     section={section}
                     sections={sections}
+                    allNotes={allNotes}
                     onMoveNoteToSection={(id, targetSec) => {
                       closeFullscreen();
                       onMoveNoteToSection(id, targetSec);
                     }}
                     onCopyNoteToSection={onCopyNoteToSection}
+                    onCopyNoteIntoNote={(srcId, targetId) => {
+                      closeFullscreen();
+                      onCopyNoteIntoNote(srcId, targetId);
+                    }}
                     onRequestDeleteNote={(n) => {
                       closeFullscreen();
                       onRequestDeleteNote(n);
