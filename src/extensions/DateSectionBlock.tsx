@@ -38,10 +38,7 @@ import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { EditableTimeChip } from '../components/EditableTimeChip';
 import type { Note, Section } from '../types';
 
-const DATE_BLOCK_DRAG_MIME = 'application/x-giorno-date-block';
 const dateBlockDragPluginKey = new PluginKey<{ dropPos: number | null }>('dateBlockDragReorder');
-let activeDraggedBlockPos: number | null = null;
-let activeDropTargetPos: number | null = null;
 
 export interface DeleteDateBlockEventDetail {
   dateIso: string;
@@ -361,30 +358,104 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
             {!isGiornataSection && !isFullscreen && (
               <span
                 className="note-date-drag-handle"
-                draggable
-                title="Trascina per spostare il box sopra o sotto il testo"
+                role="button"
+                tabIndex={-1}
+                title="Tieni premuto e trascina per spostare il box sopra o sotto il testo"
                 aria-label="Trascina blocco data"
-                onDragStart={(e) => {
+                onMouseDown={(e) => e.stopPropagation()}
+                onPointerDown={(e) => {
+                  if (e.button !== 0) return;
+                  e.preventDefault();
                   e.stopPropagation();
-                  if (typeof getPos !== 'function') return;
-                  const pos = getPos();
-                  if (typeof pos !== 'number') return;
-                  activeDraggedBlockPos = pos;
-                  activeDropTargetPos = null;
+                  if (typeof getPos !== 'function' || editor.isDestroyed) return;
+                  const fromPos = getPos();
+                  if (typeof fromPos !== 'number') return;
+
+                  setMenu(null);
                   setIsDragging(true);
-                  e.dataTransfer.effectAllowed = 'move';
-                  e.dataTransfer.setData(DATE_BLOCK_DRAG_MIME, String(pos));
-                  e.dataTransfer.setData('text/plain', title || dateHeading);
-                }}
-                onDragEnd={() => {
-                  activeDraggedBlockPos = null;
-                  activeDropTargetPos = null;
-                  setIsDragging(false);
-                  if (!editor.isDestroyed) {
-                    editor.view.dispatch(
-                      editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null })
-                    );
-                  }
+                  const prevCursor = document.body.style.cursor;
+                  const prevUserSelect = document.body.style.userSelect;
+                  document.body.style.cursor = 'grabbing';
+                  document.body.style.userSelect = 'none';
+
+                  let currentDropPos: number | null = null;
+
+                  const computeDropPos = (clientY: number): number => {
+                    const doc = editor.state.doc;
+                    let offset = 0;
+                    for (let i = 0; i < doc.childCount; i++) {
+                      const child = doc.child(i);
+                      const dom = editor.view.nodeDOM(offset);
+                      if (dom instanceof HTMLElement) {
+                        const rect = dom.getBoundingClientRect();
+                        if (clientY < rect.top + rect.height / 2) {
+                          return offset;
+                        }
+                      }
+                      offset += child.nodeSize;
+                    }
+                    return doc.content.size;
+                  };
+
+                  const onPointerMove = (moveEv: PointerEvent) => {
+                    if (editor.isDestroyed) return;
+                    const nextDropPos = computeDropPos(moveEv.clientY);
+                    if (nextDropPos !== currentDropPos) {
+                      currentDropPos = nextDropPos;
+                      editor.view.dispatch(
+                        editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: nextDropPos })
+                      );
+                    }
+                  };
+
+                  const cleanup = () => {
+                    window.removeEventListener('pointermove', onPointerMove);
+                    window.removeEventListener('pointerup', onPointerUp);
+                    window.removeEventListener('pointercancel', onPointerCancel);
+                    document.body.style.cursor = prevCursor;
+                    document.body.style.userSelect = prevUserSelect;
+                    setIsDragging(false);
+                  };
+
+                  const onPointerCancel = () => {
+                    cleanup();
+                    if (!editor.isDestroyed) {
+                      editor.view.dispatch(
+                        editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null })
+                      );
+                    }
+                  };
+
+                  const onPointerUp = (upEv: PointerEvent) => {
+                    cleanup();
+                    if (editor.isDestroyed) return;
+                    const finalDropPos = currentDropPos ?? computeDropPos(upEv.clientY);
+                    const doc = editor.state.doc;
+                    const draggedNode =
+                      fromPos >= 0 && fromPos < doc.content.size ? doc.nodeAt(fromPos) : null;
+
+                    if (
+                      !draggedNode ||
+                      draggedNode.type.name !== 'dateSectionBlock' ||
+                      finalDropPos === fromPos ||
+                      finalDropPos === fromPos + draggedNode.nodeSize
+                    ) {
+                      editor.view.dispatch(
+                        editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null })
+                      );
+                      return;
+                    }
+
+                    let tr = editor.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null });
+                    tr = tr.delete(fromPos, fromPos + draggedNode.nodeSize);
+                    const mappedTarget = tr.mapping.map(finalDropPos);
+                    tr = tr.insert(mappedTarget, draggedNode);
+                    editor.view.dispatch(tr.scrollIntoView());
+                  };
+
+                  window.addEventListener('pointermove', onPointerMove);
+                  window.addEventListener('pointerup', onPointerUp);
+                  window.addEventListener('pointercancel', onPointerCancel);
                 }}
               >
                 <GripVertical size={13} />
@@ -1087,73 +1158,6 @@ export const DateSectionBlock = Node.create({
               { side: -1 }
             );
             return DecorationSet.create(state.doc, [deco]);
-          },
-          handleDOMEvents: {
-            dragover(view, event) {
-              if (activeDraggedBlockPos === null) return false;
-              event.preventDefault();
-              if (event.dataTransfer) {
-                event.dataTransfer.dropEffect = 'move';
-              }
-
-              const doc = view.state.doc;
-              let targetPos = doc.content.size;
-              let offset = 0;
-
-              for (let i = 0; i < doc.childCount; i++) {
-                const child = doc.child(i);
-                const dom = view.nodeDOM(offset);
-                if (dom instanceof HTMLElement) {
-                  const rect = dom.getBoundingClientRect();
-                  const midpoint = rect.top + rect.height / 2;
-                  if (event.clientY < midpoint) {
-                    targetPos = offset;
-                    break;
-                  }
-                }
-                offset += child.nodeSize;
-              }
-
-              if (targetPos !== activeDropTargetPos) {
-                activeDropTargetPos = targetPos;
-                view.dispatch(
-                  view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: targetPos })
-                );
-              }
-              return true;
-            },
-            drop(view, event) {
-              if (activeDraggedBlockPos === null) return false;
-              event.preventDefault();
-              event.stopPropagation();
-
-              const fromPos = activeDraggedBlockPos;
-              const targetPos = activeDropTargetPos;
-              activeDraggedBlockPos = null;
-              activeDropTargetPos = null;
-
-              const doc = view.state.doc;
-              const draggedNode =
-                fromPos >= 0 && fromPos < doc.content.size ? doc.nodeAt(fromPos) : null;
-
-              if (
-                !draggedNode ||
-                draggedNode.type.name !== 'dateSectionBlock' ||
-                targetPos === null ||
-                targetPos === fromPos ||
-                targetPos === fromPos + draggedNode.nodeSize
-              ) {
-                view.dispatch(view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null }));
-                return true;
-              }
-
-              let tr = view.state.tr.setMeta(dateBlockDragPluginKey, { dropPos: null });
-              tr = tr.delete(fromPos, fromPos + draggedNode.nodeSize);
-              const mappedTarget = tr.mapping.map(targetPos);
-              tr = tr.insert(mappedTarget, draggedNode);
-              view.dispatch(tr.scrollIntoView());
-              return true;
-            },
           },
         },
       }),

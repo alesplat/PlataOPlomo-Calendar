@@ -2974,6 +2974,7 @@ body.is-resizing-pane * {
   cursor: grab;
   flex-shrink: 0;
   opacity: 0.5;
+  touch-action: none;
   transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
 }
 
