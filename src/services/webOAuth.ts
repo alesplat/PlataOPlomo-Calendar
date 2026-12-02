@@ -1,8 +1,20 @@
-import type { CalendarEvent, Note, Section, SyncResult } from '../types';
+import type { CalendarEvent, Note, Section, SyncResult, UiSettings } from '../types';
 
 const LS_GOOGLE_TOKEN = 'giorno_web_google_token_v1';
 const LS_MS_TOKEN = 'giorno_web_ms_token_v1';
 const DRIVE_SYNC_FILENAME = 'giorno-sync.json';
+const DEMO_SEED_IDS = new Set(['progetto-alpha', 'clienti', 'note-welcome-teams']);
+
+export const AUTH_EXPIRED_PREFIX = 'GIORNO_AUTH_EXPIRED:';
+
+export function createAuthExpiredError(message: string): Error {
+  return new Error(`${AUTH_EXPIRED_PREFIX} ${message}`);
+}
+
+export function isAuthExpiredError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err || '');
+  return msg.includes(AUTH_EXPIRED_PREFIX);
+}
 
 const GOOGLE_SCOPES =
   'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.readonly';
@@ -59,6 +71,10 @@ function loadGisScript(): Promise<void> {
       'script[src="https://accounts.google.com/gsi/client"]'
     );
     if (existing) {
+      if (window.google?.accounts?.oauth2) {
+        resolve();
+        return;
+      }
       existing.addEventListener('load', () => resolve(), { once: true });
       existing.addEventListener('error', () => reject(new Error('GIS script failed')), {
         once: true,
@@ -78,6 +94,11 @@ function loadGisScript(): Promise<void> {
   });
 
   return gisScriptPromise;
+}
+
+export function preloadGoogleIdentityServices(): void {
+  if (typeof window === 'undefined') return;
+  loadGisScript().catch(() => {});
 }
 
 export function getWebRedirectUri(): string {
@@ -189,6 +210,12 @@ export function getStoredWebToken(provider: 'google' | 'microsoft'): WebToken | 
   return parsed;
 }
 
+export function isGoogleTokenNearExpiry(bufferMs = 20 * 60 * 1000): boolean {
+  const session = getStoredWebSession('google');
+  if (!session) return false;
+  return Date.now() >= session.expiresAt - bufferMs;
+}
+
 export function clearStoredWebToken(provider: 'google' | 'microsoft'): void {
   localStorage.removeItem(provider === 'google' ? LS_GOOGLE_TOKEN : LS_MS_TOKEN);
 }
@@ -204,8 +231,8 @@ export async function ensureFreshGoogleToken(
   const session = getStoredWebSession('google');
   if (!session) return null;
 
-  // Still valid with >= 3 minutes of buffer
-  if (!forceRefresh && Date.now() < session.expiresAt - 3 * 60 * 1000) {
+  // Still valid with >= 12 minutes of buffer
+  if (!forceRefresh && Date.now() < session.expiresAt - 12 * 60 * 1000) {
     return session;
   }
 
@@ -231,7 +258,7 @@ export async function ensureFreshGoogleToken(
               settled = true;
               resolve(null);
             }
-          }, 12000);
+          }, 9000);
 
           const finish = (val: { accessToken: string; expiresIn: number } | null) => {
             if (settled) return;
@@ -294,7 +321,7 @@ export async function ensureFreshMicrosoftToken(
   const session = getStoredWebSession('microsoft');
   if (!session) return null;
 
-  if (!forceRefresh && Date.now() < session.expiresAt - 3 * 60 * 1000) {
+  if (!forceRefresh && Date.now() < session.expiresAt - 5 * 60 * 1000) {
     return session;
   }
 
@@ -340,13 +367,18 @@ export async function ensureFreshMicrosoftToken(
   return msRefreshInFlight;
 }
 
-export async function webLoginGoogle(clientId: string): Promise<WebToken> {
+export async function webLoginGoogle(
+  clientId: string,
+  opts?: { forceAccountSelect?: boolean; loginHint?: string | null }
+): Promise<WebToken> {
   if (!clientId.trim()) {
     throw new Error(
       'Inserisci il tuo Google OAuth Client ID (tipo Applicazione Web) nelle Impostazioni OAuth.'
     );
   }
   const existingSession = getStoredWebSession('google');
+  const hint = opts?.loginHint ?? existingSession?.email ?? null;
+  const forceSelect = opts?.forceAccountSelect ?? true;
   const state = randomBase64Url(16);
   const redirectUri = getWebRedirectUri();
   const params = new URLSearchParams({
@@ -354,14 +386,14 @@ export async function webLoginGoogle(clientId: string): Promise<WebToken> {
     redirect_uri: redirectUri,
     response_type: 'token',
     scope: GOOGLE_SCOPES,
-    prompt: existingSession?.email ? 'none' : 'select_account',
     state,
   });
-  if (existingSession?.email) {
-    params.set('login_hint', existingSession.email);
+  if (hint) {
+    params.set('login_hint', hint);
   }
-  // Always use select_account for explicit user-initiated login so switching accounts works
-  params.set('prompt', 'select_account');
+  if (forceSelect || !hint) {
+    params.set('prompt', 'select_account');
+  }
 
   const popup = openCenteredPopup(
     `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
@@ -399,6 +431,7 @@ export async function webLoginGoogle(clientId: string): Promise<WebToken> {
   try {
     const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
       headers: { Authorization: `Bearer ${callbackData.accessToken}` },
+      cache: 'no-store',
     });
     if (res.ok) profile = await res.json();
   } catch {
@@ -408,12 +441,77 @@ export async function webLoginGoogle(clientId: string): Promise<WebToken> {
   const token: WebToken = {
     accessToken: callbackData.accessToken,
     expiresAt: Date.now() + (callbackData.expiresIn - 60) * 1000,
-    email: profile.email || null,
-    name: profile.name || null,
-    avatarUrl: profile.picture || null,
+    email: profile.email || hint || null,
+    name: profile.name || existingSession?.name || null,
+    avatarUrl: profile.picture || existingSession?.avatarUrl || null,
   };
   localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(token));
   return token;
+}
+
+/**
+ * Invoked directly from a user click/tap when a previous Google session expired.
+ * Uses GIS synchronously when already loaded for instant 1-tap renewal without account chooser,
+ * falling back cleanly to the OAuth popup with login_hint.
+ */
+export async function webReconnectGoogleInteractive(clientId: string): Promise<WebToken> {
+  const session = getStoredWebSession('google');
+  const oauth2 = window.google?.accounts?.oauth2;
+
+  if (oauth2 && clientId.trim() && session?.email) {
+    const gisResult = await new Promise<{ accessToken: string; expiresIn: number } | null>(
+      (resolve) => {
+        let settled = false;
+        const timeoutId = window.setTimeout(() => {
+          if (!settled) {
+            settled = true;
+            resolve(null);
+          }
+        }, 15000);
+        const finish = (val: { accessToken: string; expiresIn: number } | null) => {
+          if (settled) return;
+          settled = true;
+          window.clearTimeout(timeoutId);
+          resolve(val);
+        };
+        const tokenClient = oauth2.initTokenClient({
+          client_id: clientId.trim(),
+          scope: GOOGLE_SCOPES,
+          hint: session.email || undefined,
+          callback: (resp) => {
+            if (resp && resp.access_token && !resp.error) {
+              finish({
+                accessToken: resp.access_token,
+                expiresIn: Number(resp.expires_in || 3600),
+              });
+            } else {
+              finish(null);
+            }
+          },
+          error_callback: () => finish(null),
+        });
+        tokenClient.requestAccessToken({
+          prompt: '',
+          hint: session.email || undefined,
+        });
+      }
+    );
+
+    if (gisResult) {
+      const nextToken: WebToken = {
+        ...session,
+        accessToken: gisResult.accessToken,
+        expiresAt: Date.now() + Math.max(60, gisResult.expiresIn - 60) * 1000,
+      };
+      localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
+      return nextToken;
+    }
+  }
+
+  return webLoginGoogle(clientId, {
+    forceAccountSelect: false,
+    loginHint: session?.email || null,
+  });
 }
 
 export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
@@ -543,19 +641,66 @@ export function mergeByUpdatedAt<T extends { id: string; updatedAt: string }>(
 
 export interface LocalSyncSnapshotInput {
   revision: number;
+  hasSyncedBefore: boolean;
+  dirtySectionIds: string[];
+  dirtyNoteIds: string[];
+  dirtyPurgedSectionIds: string[];
+  dirtyPurgedNoteIds: string[];
+  uiSettingsDirty: boolean;
   sections: Section[];
   notes: Note[];
   purgedSectionIds: string[];
   purgedNoteIds: string[];
+  uiSettings: UiSettings;
 }
 
 export interface WebDriveSyncOutcome {
   result: SyncResult;
+  remoteModifiedTime: string | null;
+  uploadedRevision: number;
   sections: Section[];
   notes: Note[];
   purgedSectionIds: string[];
   purgedNoteIds: string[];
+  uiSettings: UiSettings;
   dirtyDuringUpload: boolean;
+}
+
+export async function webCheckRemoteDriveModifiedTime(
+  googleClientId = ''
+): Promise<{ fileId: string | null; modifiedTime: string | null }> {
+  let token = await ensureFreshGoogleToken(googleClientId, false);
+  if (!token) {
+    throw createAuthExpiredError('Sessione Google scaduta. Riconnetti Google Drive.');
+  }
+  const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
+  const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,modifiedTime)&q=${q}`;
+  let res = await fetch(listUrl, {
+    headers: { Authorization: `Bearer ${token.accessToken}` },
+    cache: 'no-store',
+  });
+  if (res.status === 401 && googleClientId) {
+    const renewed = await ensureFreshGoogleToken(googleClientId, true);
+    if (renewed) {
+      token = renewed;
+      res = await fetch(listUrl, {
+        headers: { Authorization: `Bearer ${token.accessToken}` },
+        cache: 'no-store',
+      });
+    }
+  }
+  if (res.status === 401 || res.status === 403) {
+    throw createAuthExpiredError('Sessione Google scaduta o non autorizzata.');
+  }
+  if (!res.ok) {
+    throw new Error(`Controllo Google Drive fallito (${res.status})`);
+  }
+  const data = (await res.json()) as { files?: { id: string; modifiedTime?: string }[] };
+  const primary = data.files?.[0];
+  return {
+    fileId: primary?.id || null,
+    modifiedTime: primary?.modifiedTime || null,
+  };
 }
 
 export async function webSyncGoogleDrive(
@@ -564,21 +709,28 @@ export async function webSyncGoogleDrive(
 ): Promise<WebDriveSyncOutcome> {
   let token = await ensureFreshGoogleToken(googleClientId, false);
   if (!token) {
-    throw new Error('Sessione Google scaduta o non connessa. Clicca Drive per rinnovare la sessione.');
+    throw createAuthExpiredError(
+      'Sessione Google scaduta. Riconnetti Google Drive per caricare e salvare i dati online.'
+    );
   }
   let headers = { Authorization: `Bearer ${token.accessToken}` };
 
-  // 1. Find all giorno-sync.json files in appDataFolder (ordered newest first)
+  // 1. Find all giorno-sync.json files in appDataFolder (ordered newest first, bypassing HTTP cache)
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
   const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`;
-  let listRes = await fetch(listUrl, { headers });
+  let listRes = await fetch(listUrl, { headers, cache: 'no-store' });
   if (listRes.status === 401 && googleClientId) {
     const renewed = await ensureFreshGoogleToken(googleClientId, true);
     if (renewed) {
       token = renewed;
       headers = { Authorization: `Bearer ${token.accessToken}` };
-      listRes = await fetch(listUrl, { headers });
+      listRes = await fetch(listUrl, { headers, cache: 'no-store' });
     }
+  }
+  if (listRes.status === 401) {
+    throw createAuthExpiredError(
+      'Sessione Google scaduta. Riconnetti Google Drive per sincronizzare i dati.'
+    );
   }
   if (!listRes.ok) {
     throw new Error(`Errore Google Drive (${listRes.status}): ${await listRes.text()}`);
@@ -586,164 +738,316 @@ export async function webSyncGoogleDrive(
   const listData = (await listRes.json()) as { files?: { id: string; modifiedTime?: string }[] };
   const files = listData.files || [];
   let fileId = files[0]?.id;
+  let latestModifiedTime: string | null = files[0]?.modifiedTime || null;
   const duplicateFileIds = files.slice(1).map((f) => f.id);
 
-  // 2. Download remote snapshot(s) first (merging all if duplicates ever existed so zero data is lost)
+  // 2. Download remote snapshot(s) first (bypassing browser HTTP cache completely)
   let remoteSections: Section[] = [];
   let remoteNotes: Note[] = [];
+  let remoteUiSettings: UiSettings | null = null;
+  let remoteMaxSyncedAt = '';
   const remotePurgedSecSet = new Set<string>();
   const remotePurgedNoteSet = new Set<string>();
 
   for (const fileEntry of files) {
+    const dlRes = await fetch(
+      `https://www.googleapis.com/drive/v3/files/${fileEntry.id}?alt=media`,
+      { headers, cache: 'no-store' }
+    );
+    if (dlRes.status === 401) {
+      throw createAuthExpiredError('Sessione Google scaduta durante il download da Drive.');
+    }
+    if (!dlRes.ok) {
+      throw new Error(`Download Google Drive fallito (${dlRes.status}): ${await dlRes.text()}`);
+    }
     try {
-      const dlRes = await fetch(
-        `https://www.googleapis.com/drive/v3/files/${fileEntry.id}?alt=media`,
-        { headers }
-      );
-      if (dlRes.ok) {
-        const remote = (await dlRes.json()) as {
-          sections?: Section[];
-          notes?: Note[];
-          purgedSectionIds?: string[];
-          purgedNoteIds?: string[];
-        };
-        if (Array.isArray(remote.sections)) {
-          remoteSections = mergeByUpdatedAt(remoteSections, remote.sections);
+      const remote = (await dlRes.json()) as {
+        syncedAt?: string;
+        sections?: Section[];
+        notes?: Note[];
+        purgedSectionIds?: string[];
+        purgedNoteIds?: string[];
+        uiSettings?: UiSettings;
+      };
+      if (typeof remote.syncedAt === 'string' && remote.syncedAt > remoteMaxSyncedAt) {
+        remoteMaxSyncedAt = remote.syncedAt;
+      }
+      if (Array.isArray(remote.sections)) {
+        remoteSections = mergeByUpdatedAt(remoteSections, remote.sections);
+      }
+      if (Array.isArray(remote.notes)) {
+        remoteNotes = mergeByUpdatedAt(remoteNotes, remote.notes);
+      }
+      if (Array.isArray(remote.purgedSectionIds)) {
+        for (const id of remote.purgedSectionIds) {
+          if (id && id !== 'giornata') remotePurgedSecSet.add(id);
         }
-        if (Array.isArray(remote.notes)) {
-          remoteNotes = mergeByUpdatedAt(remoteNotes, remote.notes);
+      }
+      if (Array.isArray(remote.purgedNoteIds)) {
+        for (const id of remote.purgedNoteIds) {
+          if (id) remotePurgedNoteSet.add(id);
         }
-        if (Array.isArray(remote.purgedSectionIds)) {
-          for (const id of remote.purgedSectionIds) {
-            if (id && id !== 'giornata') remotePurgedSecSet.add(id);
-          }
-        }
-        if (Array.isArray(remote.purgedNoteIds)) {
-          for (const id of remote.purgedNoteIds) {
-            if (id) remotePurgedNoteSet.add(id);
-          }
+      }
+      if (remote.uiSettings && typeof remote.uiSettings === 'object') {
+        if (
+          !remoteUiSettings ||
+          (remote.uiSettings.updatedAt || '') > (remoteUiSettings.updatedAt || '')
+        ) {
+          remoteUiSettings = remote.uiSettings;
         }
       }
     } catch {
-      // ignore malformed remote file
+      // ignore malformed historical duplicate file
     }
   }
 
-  // 3. Re-read FRESH local state AFTER network download so recent edits & trash purges are never overwritten
+  // 3. Read fresh local state & determine strictly dirty local items vs authoritative online state
   const freshBeforeUpload = getFreshLocal();
+  const isFirstCloudInit = files.length === 0;
+
+  const dirtySecSet = new Set<string>(freshBeforeUpload.dirtySectionIds);
+  const dirtyNoteSet = new Set<string>(freshBeforeUpload.dirtyNoteIds);
+
+  if (isFirstCloudInit) {
+    for (const s of freshBeforeUpload.sections) {
+      if (!DEMO_SEED_IDS.has(s.id)) dirtySecSet.add(s.id);
+    }
+    for (const n of freshBeforeUpload.notes) {
+      if (!DEMO_SEED_IDS.has(n.id) && !DEMO_SEED_IDS.has(n.sectionId)) dirtyNoteSet.add(n.id);
+    }
+  } else if (!freshBeforeUpload.hasSyncedBefore && remoteMaxSyncedAt) {
+    // One-time migration safety: rescue ONLY genuine local edits created AFTER Drive's last syncedAt
+    for (const s of freshBeforeUpload.sections) {
+      if (!DEMO_SEED_IDS.has(s.id) && s.updatedAt > remoteMaxSyncedAt) {
+        dirtySecSet.add(s.id);
+      }
+    }
+    for (const n of freshBeforeUpload.notes) {
+      if (
+        !DEMO_SEED_IDS.has(n.id) &&
+        !DEMO_SEED_IDS.has(n.sectionId) &&
+        n.updatedAt > remoteMaxSyncedAt
+      ) {
+        dirtyNoteSet.add(n.id);
+      }
+    }
+  }
+
   const purgedSecSetBefore = new Set<string>([
     ...remotePurgedSecSet,
-    ...freshBeforeUpload.purgedSectionIds.filter((id) => id !== 'giornata'),
+    ...freshBeforeUpload.dirtyPurgedSectionIds.filter((id) => id !== 'giornata'),
   ]);
   const purgedNoteSetBefore = new Set<string>([
     ...remotePurgedNoteSet,
-    ...freshBeforeUpload.purgedNoteIds,
+    ...freshBeforeUpload.dirtyPurgedNoteIds,
   ]);
 
-  const mergedForUploadSections = mergeByUpdatedAt(
-    remoteSections.filter((s) => !purgedSecSetBefore.has(s.id)),
-    freshBeforeUpload.sections.filter((s) => !purgedSecSetBefore.has(s.id))
-  ).map((s) =>
-    s.isDefault || s.id === 'giornata' ? { ...s, isDefault: true, deleted: false, deletedAt: null } : s
+  // Online is 100% authoritative for non-dirty items; dirty local edits overlay onto online state
+  const dirtyLocalSections = freshBeforeUpload.sections.filter(
+    (s) => dirtySecSet.has(s.id) && !purgedSecSetBefore.has(s.id)
+  );
+  const dirtyLocalNotes = freshBeforeUpload.notes.filter(
+    (n) =>
+      dirtyNoteSet.has(n.id) &&
+      !purgedNoteSetBefore.has(n.id) &&
+      !purgedSecSetBefore.has(n.sectionId)
   );
 
-  const mergedForUploadNotes = mergeByUpdatedAt(
-    remoteNotes.filter((n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId)),
-    freshBeforeUpload.notes.filter(
-      (n) => !purgedNoteSetBefore.has(n.id) && !purgedSecSetBefore.has(n.sectionId)
-    )
-  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  // Dirty local items explicitly edited on this device win over stale remote versions
+  const secById = new Map<string, Section>();
+  for (const rs of remoteSections) {
+    if (!purgedSecSetBefore.has(rs.id)) secById.set(rs.id, rs);
+  }
+  for (const ls of dirtyLocalSections) {
+    const existingRemote = secById.get(ls.id);
+    if (!existingRemote || ls.updatedAt >= existingRemote.updatedAt || freshBeforeUpload.hasSyncedBefore) {
+      secById.set(ls.id, ls);
+    }
+  }
+  const mergedForUploadSections = Array.from(secById.values()).map((s) =>
+    s.isDefault || s.id === 'giornata'
+      ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+      : s
+  );
+
+  const noteById = new Map<string, Note>();
+  for (const rn of remoteNotes) {
+    if (!purgedNoteSetBefore.has(rn.id) && !purgedSecSetBefore.has(rn.sectionId)) {
+      noteById.set(rn.id, rn);
+    }
+  }
+  for (const ln of dirtyLocalNotes) {
+    const existingRemote = noteById.get(ln.id);
+    if (!existingRemote || ln.updatedAt >= existingRemote.updatedAt || freshBeforeUpload.hasSyncedBefore) {
+      noteById.set(ln.id, ln);
+    }
+  }
+  const mergedForUploadNotes = Array.from(noteById.values()).sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+  );
+
+  // Merge UI settings: online wins unless modified locally on this device
+  let mergedUiSettings: UiSettings;
+  let uiSettingsChangedForUpload = false;
+  if (!remoteUiSettings) {
+    mergedUiSettings = freshBeforeUpload.uiSettings;
+    uiSettingsChangedForUpload = true;
+  } else if (freshBeforeUpload.uiSettingsDirty) {
+    if (
+      freshBeforeUpload.hasSyncedBefore ||
+      (freshBeforeUpload.uiSettings.updatedAt || '') >= (remoteUiSettings.updatedAt || '')
+    ) {
+      mergedUiSettings = freshBeforeUpload.uiSettings;
+      uiSettingsChangedForUpload = true;
+    } else {
+      mergedUiSettings = remoteUiSettings;
+    }
+  } else {
+    mergedUiSettings = remoteUiSettings;
+  }
+
+  const needsUpload =
+    !fileId ||
+    duplicateFileIds.length > 0 ||
+    dirtySecSet.size > 0 ||
+    dirtyNoteSet.size > 0 ||
+    freshBeforeUpload.dirtyPurgedSectionIds.length > 0 ||
+    freshBeforeUpload.dirtyPurgedNoteIds.length > 0 ||
+    uiSettingsChangedForUpload;
 
   const syncedAt = new Date().toISOString();
-  const snapshot = JSON.stringify({
-    version: 2,
-    syncedAt,
-    sections: mergedForUploadSections,
-    notes: mergedForUploadNotes,
-    purgedSectionIds: Array.from(purgedSecSetBefore),
-    purgedNoteIds: Array.from(purgedNoteSetBefore),
-  });
 
-  // 4. Create or update primary file in Drive
-  if (!fileId) {
-    const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
-      method: 'POST',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name: DRIVE_SYNC_FILENAME,
-        parents: ['appDataFolder'],
-        mimeType: 'application/json',
-      }),
+  // 4. Only write back to Google Drive when there are actual local mutations (or initial creation)
+  if (needsUpload) {
+    const snapshot = JSON.stringify({
+      version: 3,
+      syncedAt,
+      sections: mergedForUploadSections,
+      notes: mergedForUploadNotes,
+      purgedSectionIds: Array.from(purgedSecSetBefore),
+      purgedNoteIds: Array.from(purgedNoteSetBefore),
+      uiSettings: mergedUiSettings,
     });
-    if (!createRes.ok) {
-      throw new Error(`Creazione file Drive fallita: ${await createRes.text()}`);
+
+    if (!fileId) {
+      const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+        method: 'POST',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          name: DRIVE_SYNC_FILENAME,
+          parents: ['appDataFolder'],
+          mimeType: 'application/json',
+        }),
+      });
+      if (createRes.status === 401) {
+        throw createAuthExpiredError('Sessione Google scaduta durante la creazione su Drive.');
+      }
+      if (!createRes.ok) {
+        throw new Error(`Creazione file Drive fallita: ${await createRes.text()}`);
+      }
+      const created = (await createRes.json()) as { id: string; modifiedTime?: string };
+      fileId = created.id;
     }
-    const created = (await createRes.json()) as { id: string };
-    fileId = created.id;
+
+    const upRes = await fetch(
+      `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,modifiedTime`,
+      {
+        method: 'PATCH',
+        headers: { ...headers, 'Content-Type': 'application/json' },
+        body: snapshot,
+        keepalive: snapshot.length < 60000,
+      }
+    );
+    if (upRes.status === 401) {
+      throw createAuthExpiredError('Sessione Google scaduta durante il salvataggio su Drive.');
+    }
+    if (!upRes.ok) {
+      throw new Error(`Caricamento Drive fallito: ${await upRes.text()}`);
+    }
+    try {
+      const upMeta = (await upRes.json()) as { id?: string; modifiedTime?: string };
+      if (upMeta.modifiedTime) latestModifiedTime = upMeta.modifiedTime;
+    } catch {
+      // ignore metadata parse error
+    }
+
+    // Clean up any historical duplicate sync files in appDataFolder
+    if (duplicateFileIds.length > 0) {
+      for (const dupId of duplicateFileIds) {
+        fetch(`https://www.googleapis.com/drive/v3/files/${dupId}`, {
+          method: 'DELETE',
+          headers,
+        }).catch(() => {});
+      }
+    }
   }
 
-  const upRes = await fetch(
-    `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media`,
-    {
-      method: 'PATCH',
-      headers: { ...headers, 'Content-Type': 'application/json' },
-      body: snapshot,
-    }
-  );
-  if (!upRes.ok) {
-    throw new Error(`Caricamento Drive fallito: ${await upRes.text()}`);
-  }
-
-  // Clean up any historical duplicate sync files in appDataFolder (best-effort, after safe upload)
-  if (duplicateFileIds.length > 0) {
-    for (const dupId of duplicateFileIds) {
-      fetch(`https://www.googleapis.com/drive/v3/files/${dupId}`, {
-        method: 'DELETE',
-        headers,
-      }).catch(() => {});
-    }
-  }
-
-  // 5. Final merge against ultra-fresh local state (in case user typed/moved/created DURING upload!)
+  // 5. Check if user typed/edited while the network request was in flight
   const freshAfterUpload = getFreshLocal();
   const dirtyDuringUpload = freshAfterUpload.revision !== freshBeforeUpload.revision;
 
   const finalPurgedSecSet = new Set<string>([
     ...purgedSecSetBefore,
-    ...freshAfterUpload.purgedSectionIds.filter((id) => id !== 'giornata'),
+    ...freshAfterUpload.dirtyPurgedSectionIds.filter((id) => id !== 'giornata'),
   ]);
   const finalPurgedNoteSet = new Set<string>([
     ...purgedNoteSetBefore,
-    ...freshAfterUpload.purgedNoteIds,
+    ...freshAfterUpload.dirtyPurgedNoteIds,
   ]);
 
-  const finalSections = mergeByUpdatedAt(
-    mergedForUploadSections.filter((s) => !finalPurgedSecSet.has(s.id)),
-    freshAfterUpload.sections.filter((s) => !finalPurgedSecSet.has(s.id))
-  ).map((s) =>
-    s.isDefault || s.id === 'giornata' ? { ...s, isDefault: true, deleted: false, deletedAt: null } : s
+  let finalSections = mergedForUploadSections.filter((s) => !finalPurgedSecSet.has(s.id));
+  let finalNotes = mergedForUploadNotes.filter(
+    (n) => !finalPurgedNoteSet.has(n.id) && !finalPurgedSecSet.has(n.sectionId)
   );
+  let finalUiSettings = mergedUiSettings;
 
-  const finalNotes = mergeByUpdatedAt(
-    mergedForUploadNotes.filter(
-      (n) => !finalPurgedNoteSet.has(n.id) && !finalPurgedSecSet.has(n.sectionId)
-    ),
-    freshAfterUpload.notes.filter(
-      (n) => !finalPurgedNoteSet.has(n.id) && !finalPurgedSecSet.has(n.sectionId)
-    )
-  ).sort((a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id));
+  if (dirtyDuringUpload) {
+    const newDirtySecSet = new Set(freshAfterUpload.dirtySectionIds);
+    const newDirtyNoteSet = new Set(freshAfterUpload.dirtyNoteIds);
+    finalSections = mergeByUpdatedAt(
+      finalSections,
+      freshAfterUpload.sections.filter((s) => newDirtySecSet.has(s.id) && !finalPurgedSecSet.has(s.id))
+    );
+    finalNotes = mergeByUpdatedAt(
+      finalNotes,
+      freshAfterUpload.notes.filter(
+        (n) =>
+          newDirtyNoteSet.has(n.id) &&
+          !finalPurgedNoteSet.has(n.id) &&
+          !finalPurgedSecSet.has(n.sectionId)
+      )
+    );
+    if (
+      freshAfterUpload.uiSettingsDirty &&
+      (freshAfterUpload.uiSettings.updatedAt || '') > (mergedUiSettings.updatedAt || '')
+    ) {
+      finalUiSettings = freshAfterUpload.uiSettings;
+    }
+  }
+
+  finalSections = finalSections.map((s) =>
+    s.isDefault || s.id === 'giornata'
+      ? { ...s, isDefault: true, deleted: false, deletedAt: null }
+      : s
+  );
+  finalNotes = finalNotes.sort(
+    (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
+  );
 
   return {
     result: {
-      syncedAt,
+      syncedAt: remoteMaxSyncedAt && !needsUpload ? remoteMaxSyncedAt : syncedAt,
       sectionsCount: finalSections.filter((s) => !s.deleted).length,
       notesCount: finalNotes.filter((n) => !n.deleted).length,
-      driveFileId: fileId,
+      driveFileId: fileId || '',
     },
+    remoteModifiedTime: latestModifiedTime,
+    uploadedRevision: freshBeforeUpload.revision,
     sections: finalSections,
     notes: finalNotes,
     purgedSectionIds: Array.from(finalPurgedSecSet),
     purgedNoteIds: Array.from(finalPurgedNoteSet),
+    uiSettings: finalUiSettings,
     dirtyDuringUpload,
   };
 }
@@ -756,7 +1060,7 @@ export async function webFetchCalendarEvents(
 ): Promise<CalendarEvent[]> {
   const all: CalendarEvent[] = [];
 
-  const gTok = await ensureFreshGoogleToken(googleClientId, false);
+  let gTok = await ensureFreshGoogleToken(googleClientId, false);
   if (gTok) {
     try {
       const params = new URLSearchParams({
@@ -766,10 +1070,21 @@ export async function webFetchCalendarEvents(
         orderBy: 'startTime',
         maxResults: '250',
       });
-      const res = await fetch(
-        `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`,
-        { headers: { Authorization: `Bearer ${gTok.accessToken}` } }
-      );
+      const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`;
+      let res = await fetch(gcalUrl, {
+        headers: { Authorization: `Bearer ${gTok.accessToken}` },
+        cache: 'no-store',
+      });
+      if (res.status === 401 && googleClientId) {
+        const renewed = await ensureFreshGoogleToken(googleClientId, true);
+        if (renewed) {
+          gTok = renewed;
+          res = await fetch(gcalUrl, {
+            headers: { Authorization: `Bearer ${gTok.accessToken}` },
+            cache: 'no-store',
+          });
+        }
+      }
       if (res.ok) {
         const data = await res.json();
         for (const item of data.items || []) {
@@ -812,6 +1127,7 @@ export async function webFetchCalendarEvents(
             Authorization: `Bearer ${mTok.accessToken}`,
             Prefer: 'outlook.timezone="Europe/Rome"',
           },
+          cache: 'no-store',
         }
       );
       if (res.ok) {

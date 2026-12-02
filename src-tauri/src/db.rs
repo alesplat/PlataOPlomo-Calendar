@@ -619,22 +619,52 @@ impl Database {
         })
     }
 
+    pub fn load_ui_settings(&self) -> Result<Option<serde_json::Value>, String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let raw: Option<String> = conn
+            .query_row(
+                "SELECT value FROM oauth_config WHERE key = 'ui_settings_json'",
+                [],
+                |r| r.get(0),
+            )
+            .optional()
+            .map_err(|e| e.to_string())?;
+        match raw {
+            Some(s) => Ok(serde_json::from_str(&s).ok()),
+            None => Ok(None),
+        }
+    }
+
+    pub fn save_ui_settings(&self, settings: &serde_json::Value) -> Result<(), String> {
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        let raw = serde_json::to_string(settings).map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO oauth_config (key, value) VALUES ('ui_settings_json', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![raw],
+        )
+        .map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
     pub fn build_snapshot(&self) -> Result<SyncSnapshot, String> {
         let sections = self.list_sections()?;
         let notes = self.list_notes(true)?;
         let (purged_section_ids, purged_note_ids) = self.list_purged_ids()?;
+        let ui_settings = self.load_ui_settings().ok().flatten();
         Ok(SyncSnapshot {
-            version: 2,
+            version: 3,
             synced_at: Utc::now().to_rfc3339(),
             sections,
             notes,
             purged_section_ids,
             purged_note_ids,
+            ui_settings,
         })
     }
 
     /// Merges remote Google Drive snapshot(s) into local SQLite using last-write-wins by updated_at
-    /// while respecting permanent deletion tombstones.
+    /// while respecting permanent deletion tombstones and UI settings.
     pub fn merge_remote_snapshot(&self, remote: &SyncSnapshot) -> Result<SyncSnapshot, String> {
         {
             let conn = self.conn.lock().map_err(|e| e.to_string())?;
@@ -709,6 +739,22 @@ impl Database {
                     self.upsert_note(r_note)?;
                     note_map.insert(r_note.id.clone(), r_note.clone());
                 }
+            }
+        }
+
+        if let Some(ref r_ui) = remote.ui_settings {
+            let r_updated = r_ui
+                .get("updatedAt")
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            let local_ui = self.load_ui_settings().ok().flatten();
+            let l_updated = local_ui
+                .as_ref()
+                .and_then(|v| v.get("updatedAt"))
+                .and_then(|v| v.as_str())
+                .unwrap_or("");
+            if local_ui.is_none() || r_updated >= l_updated {
+                let _ = self.save_ui_settings(r_ui);
             }
         }
 

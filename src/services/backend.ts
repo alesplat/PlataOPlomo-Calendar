@@ -1,16 +1,34 @@
 import { invoke } from '@tauri-apps/api/core';
 import { format } from 'date-fns';
-import type { AuthStatus, CalendarEvent, Note, OAuthConfig, Section, SyncResult } from '../types';
+import type {
+  AuthStatus,
+  CalendarEvent,
+  EventTimeOverride,
+  Note,
+  NoteSortMode,
+  OAuthConfig,
+  Section,
+  SectionSortMode,
+  SyncResult,
+  ThemeMode,
+  UiSettings,
+} from '../types';
 import {
   clearStoredWebToken,
   ensureFreshGoogleToken,
   getStoredWebSession,
-  mergeByUpdatedAt,
+  isAuthExpiredError,
+  isGoogleTokenNearExpiry,
+  preloadGoogleIdentityServices,
+  webCheckRemoteDriveModifiedTime,
   webFetchCalendarEvents,
   webLoginGoogle,
   webLoginMicrosoft,
+  webReconnectGoogleInteractive,
   webSyncGoogleDrive,
 } from './webOAuth';
+
+export { isAuthExpiredError, preloadGoogleIdentityServices };
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
@@ -20,6 +38,9 @@ const LS_SECTIONS = 'giorno_sections_v1';
 const LS_NOTES = 'giorno_notes_v1';
 const LS_OAUTH_CFG = 'giorno_oauth_cfg_v1';
 const LS_PURGED = 'giorno_purged_ids_v1';
+const LS_UI_SETTINGS = 'giorno_ui_settings_v1';
+const LS_DIRTY_SYNC = 'giorno_dirty_sync_v1';
+const LS_LAST_SYNCED_AT = 'giorno_last_synced_at_v1';
 
 let lastIssuedTimestampMs = 0;
 
@@ -44,6 +65,24 @@ export function nextUpdatedAt(...previousIsos: Array<string | null | undefined>)
 export interface PurgedIdsStore {
   sections: string[];
   notes: string[];
+}
+
+interface DirtyRevisionsStore {
+  sections: Record<string, number>;
+  notes: Record<string, number>;
+  purgedSections: Record<string, number>;
+  purgedNotes: Record<string, number>;
+  uiSettingsRev: number;
+}
+
+function emptyDirtyStore(): DirtyRevisionsStore {
+  return {
+    sections: {},
+    notes: {},
+    purgedSections: {},
+    purgedNotes: {},
+    uiSettingsRev: 0,
+  };
 }
 
 function todayIso(): string {
@@ -101,12 +140,104 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
   return { sections, notes };
 }
 
+function buildDefaultUiSettings(): UiSettings {
+  let theme: ThemeMode = 'light';
+  let sectionSortMode: SectionSortMode = 'manual';
+  let noteSortModesBySection: Record<string, NoteSortMode> = {};
+  let sidebarWidth = 196;
+  let notesColWidth = 266;
+  let eventTitleOverrides: Record<string, string> = {};
+  let eventTimeOverrides: Record<string, EventTimeOverride> = {};
+
+  if (typeof window !== 'undefined') {
+    if (localStorage.getItem('giorno_theme') === 'dark') theme = 'dark';
+    const savedSecSort = localStorage.getItem('giorno_section_sort_mode');
+    if (
+      savedSecSort === 'name-asc' ||
+      savedSecSort === 'name-desc' ||
+      savedSecSort === 'created-asc' ||
+      savedSecSort === 'created-desc'
+    ) {
+      sectionSortMode = savedSecSort;
+    }
+    try {
+      const rawNoteSorts = localStorage.getItem('giorno_note_sort_modes_v1');
+      if (rawNoteSorts) noteSortModesBySection = JSON.parse(rawNoteSorts);
+    } catch {
+      // ignore
+    }
+    const sw = Number(localStorage.getItem('giorno_sidebar_width'));
+    if (Number.isFinite(sw) && sw >= 150 && sw <= 360) sidebarWidth = sw;
+    const nw = Number(localStorage.getItem('giorno_notes_col_width'));
+    if (Number.isFinite(nw) && nw >= 200 && nw <= 480) notesColWidth = nw;
+    try {
+      const rawTitles = localStorage.getItem('giorno_event_title_overrides');
+      if (rawTitles) eventTitleOverrides = JSON.parse(rawTitles);
+    } catch {
+      // ignore
+    }
+    try {
+      const rawTimes = localStorage.getItem('giorno_event_time_overrides');
+      if (rawTimes) eventTimeOverrides = JSON.parse(rawTimes);
+    } catch {
+      // ignore
+    }
+  }
+
+  return {
+    updatedAt: DEFAULT_SEED_EPOCH,
+    theme,
+    sectionSortMode,
+    noteSortModesBySection,
+    sidebarWidth,
+    notesColWidth,
+    eventTitleOverrides,
+    eventTimeOverrides,
+  };
+}
+
+function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSettings {
+  const base = buildDefaultUiSettings();
+  if (!raw || typeof raw !== 'object') return base;
+  const sw = Number(raw.sidebarWidth);
+  const nw = Number(raw.notesColWidth);
+  return {
+    updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : base.updatedAt,
+    theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : base.theme,
+    sectionSortMode:
+      raw.sectionSortMode === 'manual' ||
+      raw.sectionSortMode === 'name-asc' ||
+      raw.sectionSortMode === 'name-desc' ||
+      raw.sectionSortMode === 'created-asc' ||
+      raw.sectionSortMode === 'created-desc'
+        ? raw.sectionSortMode
+        : base.sectionSortMode,
+    noteSortModesBySection:
+      raw.noteSortModesBySection && typeof raw.noteSortModesBySection === 'object'
+        ? { ...raw.noteSortModesBySection }
+        : base.noteSortModesBySection,
+    sidebarWidth: Number.isFinite(sw) && sw >= 150 && sw <= 360 ? sw : base.sidebarWidth,
+    notesColWidth: Number.isFinite(nw) && nw >= 200 && nw <= 480 ? nw : base.notesColWidth,
+    eventTitleOverrides:
+      raw.eventTitleOverrides && typeof raw.eventTitleOverrides === 'object'
+        ? { ...raw.eventTitleOverrides }
+        : base.eventTitleOverrides,
+    eventTimeOverrides:
+      raw.eventTimeOverrides && typeof raw.eventTimeOverrides === 'object'
+        ? { ...raw.eventTimeOverrides }
+        : base.eventTimeOverrides,
+  };
+}
+
 /* ==================== AUTHORITATIVE WEB STORE ==================== */
 let memHydrated = false;
 let memSections: Section[] = [];
 let memNotes: Note[] = [];
 let memPurged: PurgedIdsStore = { sections: [], notes: [] };
-let localRevision = 0;
+let memUiSettings: UiSettings = buildDefaultUiSettings();
+let memDirty: DirtyRevisionsStore = emptyDirtyStore();
+let localRevision = 1;
+let lastKnownDriveModifiedTime: string | null = null;
 
 const storageListeners = new Set<() => void>();
 
@@ -139,6 +270,28 @@ function parsePurgedStore(raw: string | null): PurgedIdsStore {
     };
   } catch {
     return { sections: [], notes: [] };
+  }
+}
+
+function parseDirtyStore(raw: string | null): DirtyRevisionsStore {
+  if (!raw) return emptyDirtyStore();
+  try {
+    const parsed = JSON.parse(raw) as Partial<DirtyRevisionsStore>;
+    return {
+      sections: parsed.sections && typeof parsed.sections === 'object' ? { ...parsed.sections } : {},
+      notes: parsed.notes && typeof parsed.notes === 'object' ? { ...parsed.notes } : {},
+      purgedSections:
+        parsed.purgedSections && typeof parsed.purgedSections === 'object'
+          ? { ...parsed.purgedSections }
+          : {},
+      purgedNotes:
+        parsed.purgedNotes && typeof parsed.purgedNotes === 'object'
+          ? { ...parsed.purgedNotes }
+          : {},
+      uiSettingsRev: typeof parsed.uiSettingsRev === 'number' ? parsed.uiSettingsRev : 0,
+    };
+  } catch {
+    return emptyDirtyStore();
   }
 }
 
@@ -177,73 +330,135 @@ function sortNotesStable(list: Note[]): Note[] {
   );
 }
 
+function persistUiSettingsMirrors(settings: UiSettings): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LS_UI_SETTINGS, JSON.stringify(settings));
+    localStorage.setItem('giorno_theme', settings.theme);
+    localStorage.setItem('giorno_section_sort_mode', settings.sectionSortMode);
+    localStorage.setItem(
+      'giorno_note_sort_modes_v1',
+      JSON.stringify(settings.noteSortModesBySection)
+    );
+    localStorage.setItem('giorno_sidebar_width', String(settings.sidebarWidth));
+    localStorage.setItem('giorno_notes_col_width', String(settings.notesColWidth));
+    localStorage.setItem(
+      'giorno_event_title_overrides',
+      JSON.stringify(settings.eventTitleOverrides)
+    );
+    localStorage.setItem(
+      'giorno_event_time_overrides',
+      JSON.stringify(settings.eventTimeOverrides)
+    );
+  } catch {
+    // ignore storage quota errors
+  }
+}
+
+function persistDirtyStore(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    localStorage.setItem(LS_DIRTY_SYNC, JSON.stringify(memDirty));
+  } catch {
+    // ignore
+  }
+}
+
+function bumpRevision(): number {
+  localRevision += 1;
+  return localRevision;
+}
+
+function markSectionsDirty(ids: string[]): void {
+  const rev = bumpRevision();
+  for (const id of ids) {
+    if (id) memDirty.sections[id] = rev;
+  }
+  persistDirtyStore();
+}
+
+function markNotesDirty(ids: string[]): void {
+  const rev = bumpRevision();
+  for (const id of ids) {
+    if (id) memDirty.notes[id] = rev;
+  }
+  persistDirtyStore();
+}
+
+function markUiSettingsDirty(): void {
+  memDirty.uiSettingsRev = bumpRevision();
+  persistDirtyStore();
+}
+
 function hydrateWebStoreIfNeeded(): void {
   if (memHydrated || typeof window === 'undefined' || isTauriRuntime()) return;
   memHydrated = true;
 
   memPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
+  memDirty = parseDirtyStore(localStorage.getItem(LS_DIRTY_SYNC));
+
+  // Ensure localRevision starts strictly above any persisted dirty revision
+  let maxPersistedRev = memDirty.uiSettingsRev || 0;
+  for (const r of Object.values(memDirty.sections)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.notes)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.purgedSections)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.purgedNotes)) if (r > maxPersistedRev) maxPersistedRev = r;
+  localRevision = maxPersistedRev + 1;
+
+  try {
+    const rawUi = localStorage.getItem(LS_UI_SETTINGS);
+    memUiSettings = normalizeUiSettings(rawUi ? JSON.parse(rawUi) : null);
+  } catch {
+    memUiSettings = buildDefaultUiSettings();
+  }
 
   const storedSections = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
   const storedNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
 
-  if (storedSections === null && storedNotes === null) {
-    const seed = getDefaultBrowserSeed();
-    memSections = ensureDefaultGiornata(seed.sections);
-    memNotes = sortNotesStable(seed.notes);
-    localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
-    localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
-  } else {
-    memSections = ensureDefaultGiornata(storedSections || []);
-    memNotes = sortNotesStable(storedNotes || []);
-    if (storedSections === null) {
-      localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
-    }
-    if (storedNotes === null) {
-      localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
-    }
-  }
+  // Do NOT auto-seed demo notes/sections here so a fresh device never pollutes Google Drive!
+  memSections = ensureDefaultGiornata(storedSections || []);
+  memNotes = sortNotesStable(storedNotes || []);
 
-  // Keep multiple tabs/windows seamlessly synchronized without clobbering edits
+  // Keep multiple tabs/windows synchronized without clobbering edits
   window.addEventListener('storage', (ev) => {
-    if (ev.key !== LS_SECTIONS && ev.key !== LS_NOTES && ev.key !== LS_PURGED) return;
-    const incomingPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
-    memPurged = {
-      sections: Array.from(new Set([...memPurged.sections, ...incomingPurged.sections])),
-      notes: Array.from(new Set([...memPurged.notes, ...incomingPurged.notes])),
-    };
-    const purgedSec = new Set(memPurged.sections);
-    const purgedNotes = new Set(memPurged.notes);
+    if (
+      ev.key !== LS_SECTIONS &&
+      ev.key !== LS_NOTES &&
+      ev.key !== LS_PURGED &&
+      ev.key !== LS_UI_SETTINGS
+    ) {
+      return;
+    }
+    memPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
+    memDirty = parseDirtyStore(localStorage.getItem(LS_DIRTY_SYNC));
 
     const extSecs = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
     if (extSecs) {
-      memSections = ensureDefaultGiornata(
-        mergeByUpdatedAt(memSections, extSecs).filter((s) => !purgedSec.has(s.id))
-      );
+      memSections = ensureDefaultGiornata(extSecs);
     }
     const extNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
     if (extNotes) {
-      memNotes = sortNotesStable(
-        mergeByUpdatedAt(memNotes, extNotes).filter(
-          (n) => !purgedNotes.has(n.id) && !purgedSec.has(n.sectionId)
-        )
-      );
+      memNotes = sortNotesStable(extNotes);
+    }
+    try {
+      const rawUi = localStorage.getItem(LS_UI_SETTINGS);
+      if (rawUi) memUiSettings = normalizeUiSettings(JSON.parse(rawUi));
+    } catch {
+      // ignore
     }
     storageListeners.forEach((cb) => cb());
   });
 }
 
 function flushSectionsToStorage(): void {
-  localRevision += 1;
   localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
 }
 
 function flushNotesToStorage(): void {
-  localRevision += 1;
   localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
 }
 
 function flushPurgedToStorage(): void {
-  localRevision += 1;
   localStorage.setItem(LS_PURGED, JSON.stringify(memPurged));
 }
 
@@ -251,6 +466,16 @@ function recordPurgedIds(sectionIds: string[], noteIds: string[]): void {
   const validSecs = sectionIds.filter((id) => id && id !== 'giornata');
   const validNotes = noteIds.filter(Boolean);
   if (validSecs.length === 0 && validNotes.length === 0) return;
+  const rev = bumpRevision();
+  for (const sId of validSecs) {
+    delete memDirty.sections[sId];
+    memDirty.purgedSections[sId] = rev;
+  }
+  for (const nId of validNotes) {
+    delete memDirty.notes[nId];
+    memDirty.purgedNotes[nId] = rev;
+  }
+  persistDirtyStore();
   memPurged = {
     sections: Array.from(new Set([...memPurged.sections, ...validSecs])),
     notes: Array.from(new Set([...memPurged.notes, ...validNotes])),
@@ -273,6 +498,7 @@ function isExpiredTrashItem(item: {
 
 export interface ExtendedSyncResult extends SyncResult {
   dirtyDuringUpload?: boolean;
+  uiSettings?: UiSettings;
 }
 
 export const backend = {
@@ -282,6 +508,51 @@ export const backend = {
       sections: [...memPurged.sections],
       notes: [...memPurged.notes],
     };
+  },
+
+  hasDirtyChanges(): boolean {
+    if (isTauriRuntime()) return false;
+    hydrateWebStoreIfNeeded();
+    return (
+      memDirty.uiSettingsRev > 0 ||
+      Object.keys(memDirty.sections).length > 0 ||
+      Object.keys(memDirty.notes).length > 0 ||
+      Object.keys(memDirty.purgedSections).length > 0 ||
+      Object.keys(memDirty.purgedNotes).length > 0
+    );
+  },
+
+  getUiSettings(): UiSettings {
+    hydrateWebStoreIfNeeded();
+    return normalizeUiSettings(memUiSettings);
+  },
+
+  patchUiSettings(patch: Partial<Omit<UiSettings, 'updatedAt'>>): UiSettings {
+    hydrateWebStoreIfNeeded();
+    const updated: UiSettings = normalizeUiSettings({
+      ...memUiSettings,
+      ...patch,
+      updatedAt: nextUpdatedAt(memUiSettings.updatedAt),
+    });
+    memUiSettings = updated;
+    persistUiSettingsMirrors(updated);
+    markUiSettingsDirty();
+    if (isTauriRuntime()) {
+      invoke('save_ui_settings', { settings: updated }).catch(() => {});
+    }
+    return updated;
+  },
+
+  seedOfflineDemoIfEmpty(): void {
+    if (isTauriRuntime()) return;
+    hydrateWebStoreIfNeeded();
+    if (memNotes.length === 0 && memSections.length <= 1) {
+      const seed = getDefaultBrowserSeed();
+      memSections = ensureDefaultGiornata(seed.sections);
+      memNotes = sortNotesStable(seed.notes);
+      flushSectionsToStorage();
+      flushNotesToStorage();
+    }
   },
 
   async purgeExpiredTrash(): Promise<boolean> {
@@ -358,6 +629,7 @@ export const backend = {
       memSections = [...memSections, updated];
     }
     memSections = ensureDefaultGiornata(memSections);
+    markSectionsDirty([updated.id]);
     flushSectionsToStorage();
     return updated;
   },
@@ -371,16 +643,19 @@ export const backend = {
     }
     hydrateWebStoreIfNeeded();
     const updatedById = new Map(orderedSections.map((s) => [s.id, s]));
+    const touchedIds: string[] = [];
     memSections = ensureDefaultGiornata(
       memSections.map((s) => {
         const incoming = updatedById.get(s.id);
         if (!incoming) return s;
+        touchedIds.push(s.id);
         return {
           ...incoming,
           updatedAt: nextUpdatedAt(s.updatedAt, incoming.updatedAt),
         };
       })
     );
+    markSectionsDirty(touchedIds);
     flushSectionsToStorage();
   },
 
@@ -391,6 +666,7 @@ export const backend = {
     }
     hydrateWebStoreIfNeeded();
     const now = nextUpdatedAt();
+    const touchedNoteIds: string[] = [];
     memSections = memSections.map((s) =>
       s.id === sectionId && !s.isDefault
         ? {
@@ -401,16 +677,20 @@ export const backend = {
           }
         : s
     );
-    memNotes = memNotes.map((n) =>
-      n.sectionId === sectionId && !n.deleted
-        ? {
-            ...n,
-            deleted: true,
-            deletedAt: now,
-            updatedAt: nextUpdatedAt(n.updatedAt, now),
-          }
-        : n
-    );
+    memNotes = memNotes.map((n) => {
+      if (n.sectionId === sectionId && !n.deleted) {
+        touchedNoteIds.push(n.id);
+        return {
+          ...n,
+          deleted: true,
+          deletedAt: now,
+          updatedAt: nextUpdatedAt(n.updatedAt, now),
+        };
+      }
+      return n;
+    });
+    markSectionsDirty([sectionId]);
+    if (touchedNoteIds.length > 0) markNotesDirty(touchedNoteIds);
     flushSectionsToStorage();
     flushNotesToStorage();
   },
@@ -423,6 +703,7 @@ export const backend = {
     const targetSec = memSections.find((s) => s.id === sectionId);
     const targetDeletedAt = targetSec?.deletedAt;
     const now = nextUpdatedAt(targetSec?.updatedAt);
+    const touchedNoteIds: string[] = [];
 
     memSections = memSections.map((s) =>
       s.id === sectionId
@@ -434,18 +715,24 @@ export const backend = {
           }
         : s
     );
-    memNotes = memNotes.map((n) =>
-      n.sectionId === sectionId &&
-      n.deleted &&
-      (!targetDeletedAt || n.deletedAt === targetDeletedAt)
-        ? {
-            ...n,
-            deleted: false,
-            deletedAt: null,
-            updatedAt: nextUpdatedAt(n.updatedAt, now),
-          }
-        : n
-    );
+    memNotes = memNotes.map((n) => {
+      if (
+        n.sectionId === sectionId &&
+        n.deleted &&
+        (!targetDeletedAt || n.deletedAt === targetDeletedAt)
+      ) {
+        touchedNoteIds.push(n.id);
+        return {
+          ...n,
+          deleted: false,
+          deletedAt: null,
+          updatedAt: nextUpdatedAt(n.updatedAt, now),
+        };
+      }
+      return n;
+    });
+    markSectionsDirty([sectionId]);
+    if (touchedNoteIds.length > 0) markNotesDirty(touchedNoteIds);
     flushSectionsToStorage();
     flushNotesToStorage();
   },
@@ -500,6 +787,7 @@ export const backend = {
     } else {
       memNotes = sortNotesStable([safeNote, ...memNotes]);
     }
+    markNotesDirty([safeNote.id]);
     flushNotesToStorage();
     return safeNote;
   },
@@ -560,10 +848,12 @@ export const backend = {
       updatedAt: nextUpdatedAt(cur.updatedAt, patch.updatedAt),
     };
     const groupId = merged.syncGroupId;
+    const touchedIds: string[] = [noteId];
 
     memNotes = memNotes.map((n, i) => {
       if (i === idx) return merged;
       if (groupId && hasMirroredChange && !n.deleted && n.syncGroupId === groupId) {
+        touchedIds.push(n.id);
         return {
           ...n,
           ...mirroredContentPatch,
@@ -572,6 +862,7 @@ export const backend = {
       }
       return n;
     });
+    markNotesDirty(touchedIds);
     flushNotesToStorage();
     return merged;
   },
@@ -583,15 +874,18 @@ export const backend = {
     }
     hydrateWebStoreIfNeeded();
     const updatedById = new Map(orderedNotes.map((n) => [n.id, n]));
+    const touchedIds: string[] = [];
     memNotes = memNotes.map((n) => {
       const incoming = updatedById.get(n.id);
       if (!incoming) return n;
+      touchedIds.push(n.id);
       return {
         ...n,
         sortOrder: incoming.sortOrder,
         updatedAt: nextUpdatedAt(n.updatedAt, incoming.updatedAt),
       };
     });
+    markNotesDirty(touchedIds);
     flushNotesToStorage();
   },
 
@@ -611,6 +905,7 @@ export const backend = {
           }
         : n
     );
+    markNotesDirty([noteId]);
     flushNotesToStorage();
   },
 
@@ -632,6 +927,7 @@ export const backend = {
         updatedAt: nextUpdatedAt(n.updatedAt, now),
       };
     });
+    markNotesDirty([noteId]);
     flushNotesToStorage();
   },
 
@@ -735,16 +1031,38 @@ export const backend = {
     return Boolean(tok);
   },
 
+  proactiveRefreshOnUserGesture(): void {
+    if (isTauriRuntime()) return;
+    if (!isGoogleTokenNearExpiry(20 * 60 * 1000)) return;
+    this.getOAuthConfig()
+      .then((cfg) => ensureFreshGoogleToken(cfg.googleClientId, true))
+      .catch(() => {});
+  },
+
+  async hasRemoteDriveChanged(): Promise<boolean> {
+    if (isTauriRuntime()) return false;
+    const cfg = await this.getOAuthConfig();
+    const meta = await webCheckRemoteDriveModifiedTime(cfg.googleClientId);
+    if (!meta.modifiedTime) return false;
+    if (!lastKnownDriveModifiedTime) return true;
+    return meta.modifiedTime !== lastKnownDriveModifiedTime;
+  },
+
   clearLocalAccountData(): void {
     memSections = ensureDefaultGiornata([]);
     memNotes = [];
     memPurged = { sections: [], notes: [] };
+    memDirty = emptyDirtyStore();
+    lastKnownDriveModifiedTime = null;
     memHydrated = true;
     localRevision += 1;
     try {
       localStorage.removeItem(LS_SECTIONS);
       localStorage.removeItem(LS_NOTES);
       localStorage.removeItem(LS_PURGED);
+      localStorage.removeItem(LS_DIRTY_SYNC);
+      localStorage.removeItem(LS_LAST_SYNCED_AT);
+      localStorage.removeItem(LS_UI_SETTINGS);
       localStorage.removeItem('giorno_event_title_overrides');
       localStorage.removeItem('giorno_event_time_overrides');
       localStorage.removeItem('giorno_offline_ok');
@@ -758,7 +1076,16 @@ export const backend = {
       return invoke<AuthStatus>('login_google');
     }
     const cfg = await this.getOAuthConfig();
-    await webLoginGoogle(cfg.googleClientId);
+    await webLoginGoogle(cfg.googleClientId, { forceAccountSelect: true });
+    return this.getAuthStatus();
+  },
+
+  async reconnectGoogleInteractive(): Promise<AuthStatus> {
+    if (isTauriRuntime()) {
+      return invoke<AuthStatus>('login_google');
+    }
+    const cfg = await this.getOAuthConfig();
+    await webReconnectGoogleInteractive(cfg.googleClientId);
     return this.getAuthStatus();
   },
 
@@ -784,46 +1111,81 @@ export const backend = {
 
   async syncGoogleDrive(): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
-      return invoke<SyncResult>('sync_google_drive');
+      const res = await invoke<SyncResult>('sync_google_drive');
+      try {
+        const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
+        if (remoteUi) {
+          memUiSettings = normalizeUiSettings(remoteUi);
+          persistUiSettingsMirrors(memUiSettings);
+        }
+      } catch {
+        // ignore if older tauri binary
+      }
+      return { ...res, uiSettings: memUiSettings };
     }
+
     hydrateWebStoreIfNeeded();
     const cfg = await this.getOAuthConfig();
+    const hasSyncedBefore = Boolean(localStorage.getItem(LS_LAST_SYNCED_AT));
+
     const readFresh = () => ({
       revision: localRevision,
+      hasSyncedBefore,
+      dirtySectionIds: Object.keys(memDirty.sections),
+      dirtyNoteIds: Object.keys(memDirty.notes),
+      dirtyPurgedSectionIds: Object.keys(memDirty.purgedSections),
+      dirtyPurgedNoteIds: Object.keys(memDirty.purgedNotes),
+      uiSettingsDirty: memDirty.uiSettingsRev > 0,
       sections: memSections.map((s) => ({ ...s })),
       notes: memNotes.map((n) => ({ ...n })),
       purgedSectionIds: [...memPurged.sections],
       purgedNoteIds: [...memPurged.notes],
+      uiSettings: normalizeUiSettings(memUiSettings),
     });
 
     const outcome = await webSyncGoogleDrive(readFresh, cfg.googleClientId);
 
-    // Merge directly into the live authoritative store so zero concurrent local edits can ever be lost
+    // Clear all dirty entries whose revision was included in this sync, preserving any edits typed mid-flight
+    const upRev = outcome.uploadedRevision;
+    for (const [id, rev] of Object.entries(memDirty.sections)) {
+      if (rev <= upRev) delete memDirty.sections[id];
+    }
+    for (const [id, rev] of Object.entries(memDirty.notes)) {
+      if (rev <= upRev) delete memDirty.notes[id];
+    }
+    for (const [id, rev] of Object.entries(memDirty.purgedSections)) {
+      if (rev <= upRev) delete memDirty.purgedSections[id];
+    }
+    for (const [id, rev] of Object.entries(memDirty.purgedNotes)) {
+      if (rev <= upRev) delete memDirty.purgedNotes[id];
+    }
+    if (memDirty.uiSettingsRev <= upRev) {
+      memDirty.uiSettingsRev = 0;
+    }
+    persistDirtyStore();
+
+    // Authoritative replacement from Google Drive (plus any mid-flight dirty edits already merged in outcome)
     memPurged = {
-      sections: Array.from(
-        new Set([...memPurged.sections, ...outcome.purgedSectionIds.filter((id) => id !== 'giornata')])
-      ),
-      notes: Array.from(new Set([...memPurged.notes, ...outcome.purgedNoteIds])),
+      sections: outcome.purgedSectionIds.filter((id) => id !== 'giornata'),
+      notes: outcome.purgedNoteIds,
     };
-    const purgedSecSet = new Set(memPurged.sections);
-    const purgedNoteSet = new Set(memPurged.notes);
+    memSections = ensureDefaultGiornata(outcome.sections);
+    memNotes = sortNotesStable(outcome.notes);
+    memUiSettings = normalizeUiSettings(outcome.uiSettings);
+    if (outcome.remoteModifiedTime) {
+      lastKnownDriveModifiedTime = outcome.remoteModifiedTime;
+    }
 
-    memSections = ensureDefaultGiornata(
-      mergeByUpdatedAt(outcome.sections, memSections).filter((s) => !purgedSecSet.has(s.id))
-    );
-    memNotes = sortNotesStable(
-      mergeByUpdatedAt(outcome.notes, memNotes).filter(
-        (n) => !purgedNoteSet.has(n.id) && !purgedSecSet.has(n.sectionId)
-      )
-    );
-
+    localStorage.setItem(LS_LAST_SYNCED_AT, outcome.result.syncedAt);
     localStorage.setItem(LS_PURGED, JSON.stringify(memPurged));
     localStorage.setItem(LS_SECTIONS, JSON.stringify(memSections));
     localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
+    persistUiSettingsMirrors(memUiSettings);
 
     return {
       ...outcome.result,
       dirtyDuringUpload: outcome.dirtyDuringUpload,
+      uiSettings: memUiSettings,
     };
   },
 

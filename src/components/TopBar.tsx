@@ -65,20 +65,35 @@ export const TopBar: React.FC<TopBarProps> = ({
       <div className="top-actions">
         {auth.google.connected ? (
           <button
-            className="pill-btn top-sync-btn"
+            className={`pill-btn top-sync-btn ${syncState === 'error' ? 'tonal' : ''}`}
             onClick={onSyncNow}
-            title={lastSyncedLabel ? `Ultimo sync: ${lastSyncedLabel}` : 'Sincronizza ora su Google Drive'}
+            title={
+              syncState === 'error'
+                ? 'Sincronizzazione sospesa — clicca per riconnettere e sincronizzare ora'
+                : lastSyncedLabel
+                  ? `Ultimo sync: ${lastSyncedLabel}`
+                  : 'Sincronizza ora su Google Drive'
+            }
             type="button"
           >
             <span
               className={`status-dot ${
-                syncState === 'syncing' ? 'syncing' : syncState === 'error' ? '' : 'online'
+                syncState === 'syncing'
+                  ? 'syncing'
+                  : syncState === 'error'
+                    ? 'error'
+                    : 'online'
               }`}
             />
             {syncState === 'syncing' ? (
               <>
                 <RefreshCw size={12} className="spin" />
                 <span className="sync-label">Sincronizzazione...</span>
+              </>
+            ) : syncState === 'error' ? (
+              <>
+                <Cloud size={13} />
+                <span className="sync-label">Riconnetti Drive</span>
               </>
             ) : (
               <>

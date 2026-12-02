@@ -88,6 +88,16 @@ fn save_oauth_config(state: State<'_, AppState>, config: OAuthConfig) -> Result<
 }
 
 #[tauri::command]
+fn get_ui_settings(state: State<'_, AppState>) -> Result<Option<serde_json::Value>, String> {
+    state.db.load_ui_settings()
+}
+
+#[tauri::command]
+fn save_ui_settings(state: State<'_, AppState>, settings: serde_json::Value) -> Result<(), String> {
+    state.db.save_ui_settings(&settings)
+}
+
+#[tauri::command]
 fn get_auth_status(state: State<'_, AppState>) -> Result<AuthStatus, String> {
     state.db.get_auth_status()
 }
@@ -163,6 +173,8 @@ pub fn run() {
             purge_expired_trash,
             get_oauth_config,
             save_oauth_config,
+            get_ui_settings,
+            save_ui_settings,
             get_auth_status,
             login_google,
             login_microsoft,

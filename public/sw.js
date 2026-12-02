@@ -1,4 +1,4 @@
-const CACHE_NAME = 'giorno-pwa-v4';
+const CACHE_NAME = 'giorno-pwa-v5';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();
@@ -22,11 +22,19 @@ self.addEventListener('fetch', (event) => {
   if (url.origin !== self.location.origin || event.request.method !== 'GET') {
     return;
   }
+
+  const isHtmlNav =
+    event.request.mode === 'navigate' ||
+    url.pathname.endsWith('/') ||
+    url.pathname.endsWith('/index.html');
+
   event.respondWith(
-    fetch(event.request)
+    fetch(event.request, isHtmlNav ? { cache: 'no-cache' } : undefined)
       .then((res) => {
-        const clone = res.clone();
-        caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        if (res && res.ok) {
+          const clone = res.clone();
+          caches.open(CACHE_NAME).then((cache) => cache.put(event.request, clone));
+        }
         return res;
       })
       .catch(() => caches.match(event.request))

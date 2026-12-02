@@ -285,6 +285,10 @@ button {
   animation: pulse 1.1s infinite;
 }
 
+.status-dot.error {
+  background: var(--danger);
+}
+
 @keyframes pulse {
   0%, 100% { opacity: 1; }
   50% { opacity: 0.35; }
@@ -3572,4 +3576,121 @@ body.is-resizing-pane * {
     justify-content: space-between;
   }
 }
+
+/* ==================== CLOUD-FIRST BOOT GATE & REAUTH BANNER ==================== */
+.cloud-gate-screen {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 100vh;
+  min-height: 100dvh;
+  padding: 20px;
+  background: var(--surface);
+  color: var(--text-primary);
+}
+
+.cloud-gate-card {
+  width: min(440px, 94vw);
+  padding: 28px 26px;
+  border-radius: 24px;
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline-subtle);
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 12px;
+}
+
+.cloud-gate-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 16px;
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cloud-gate-icon.warning {
+  background: var(--danger-bg);
+  color: var(--danger);
+}
+
+.cloud-gate-title {
+  margin: 2px 0 0;
+  font-family: var(--font-display);
+  font-size: 19px;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.cloud-gate-desc {
+  margin: 0;
+  font-size: 13.5px;
+  line-height: 1.5;
+  color: var(--text-secondary);
+}
+
+.cloud-gate-notice {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--accent-subtle);
+  color: var(--text-primary);
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.cloud-gate-error {
+  width: 100%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  font-size: 12px;
+  word-break: break-word;
+}
+
+.cloud-gate-actions {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.cloud-gate-primary-btn {
+  width: 100%;
+  height: 38px;
+  justify-content: center;
+  font-size: 13.5px;
+  font-weight: 700;
+}
+
+.sync-reauth-banner {
+  margin: 0 12px 6px;
+  padding: 8px 14px;
+  border-radius: 14px;
+  background: var(--danger-bg);
+  color: var(--danger);
+  border: 1px solid color-mix(in srgb, var(--danger) 30%, transparent);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  flex-shrink: 0;
+}
+
+.sync-reauth-banner-text {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
 

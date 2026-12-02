@@ -1,6 +1,13 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addMonths, endOfMonth, format, parseISO, startOfMonth, subMonths } from 'date-fns';
-import { backend, nextUpdatedAt, onExternalStorageChange } from './services/backend';
+import { RefreshCw, AlertTriangle, Cloud, LogOut } from 'lucide-react';
+import {
+  backend,
+  isAuthExpiredError,
+  nextUpdatedAt,
+  onExternalStorageChange,
+  preloadGoogleIdentityServices,
+} from './services/backend';
 import { SECTION_PALETTES } from './theme';
 import {
   appendDateBlockToHtml,
@@ -32,6 +39,7 @@ import {
 import type {
   AuthStatus,
   CalendarEvent,
+  EventTimeOverride,
   Note,
   NoteSortMode,
   OAuthConfig,
@@ -39,6 +47,7 @@ import type {
   SectionColorKey,
   SectionSortMode,
   ThemeMode,
+  UiSettings,
 } from './types';
 
 function isPinnedSection(section: Section): boolean {
@@ -72,13 +81,15 @@ interface ToastBannerState {
   onAction?: () => void;
 }
 
-export const App: React.FC = () => {
-  const [theme, setTheme] = useState<ThemeMode>(() => {
-    const saved = localStorage.getItem('giorno_theme');
-    return saved === 'dark' ? 'dark' : 'light';
-  });
+type CloudBootStage = 'booting' | 'syncing' | 'reauth' | 'network-error' | 'ready';
 
-  const [booting, setBooting] = useState(true);
+export const App: React.FC = () => {
+  const initialUi = useMemo(() => backend.getUiSettings(), []);
+
+  const [theme, setTheme] = useState<ThemeMode>(initialUi.theme);
+  const [cloudBootStage, setCloudBootStage] = useState<CloudBootStage>('booting');
+  const [cloudBootError, setCloudBootError] = useState<string | null>(null);
+  const [googleSessionExpired, setGoogleSessionExpired] = useState<boolean>(false);
   const [offlineBypass, setOfflineBypass] = useState<boolean>(
     () => localStorage.getItem('giorno_offline_ok') === '1'
   );
@@ -115,81 +126,25 @@ export const App: React.FC = () => {
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
   const [lastSyncedLabel, setLastSyncedLabel] = useState<string | null>(null);
 
-  const [sectionSortMode, setSectionSortMode] = useState<SectionSortMode>(() => {
-    const saved = localStorage.getItem('giorno_section_sort_mode');
-    if (
-      saved === 'name-asc' ||
-      saved === 'name-desc' ||
-      saved === 'created-asc' ||
-      saved === 'created-desc'
-    ) {
-      return saved;
-    }
-    return 'manual';
-  });
-
-  const [noteSortModesBySection, setNoteSortModesBySection] = useState<Record<string, NoteSortMode>>(
-    () => {
-      try {
-        const raw = localStorage.getItem('giorno_note_sort_modes_v1');
-        if (raw) return JSON.parse(raw) as Record<string, NoteSortMode>;
-      } catch {
-        // ignore
-      }
-      return {};
-    }
+  const [sectionSortMode, setSectionSortMode] = useState<SectionSortMode>(
+    initialUi.sectionSortMode
+  );
+  const [noteSortModesBySection, setNoteSortModesBySection] = useState<
+    Record<string, NoteSortMode>
+  >(initialUi.noteSortModesBySection);
+  const [sidebarWidth, setSidebarWidth] = useState<number>(initialUi.sidebarWidth);
+  const [notesColWidth, setNotesColWidth] = useState<number>(initialUi.notesColWidth);
+  const [eventTitleOverrides, setEventTitleOverrides] = useState<Record<string, string>>(
+    initialUi.eventTitleOverrides
+  );
+  const [eventTimeOverrides, setEventTimeOverrides] = useState<Record<string, EventTimeOverride>>(
+    initialUi.eventTimeOverrides
   );
 
-  const [sidebarWidth, setSidebarWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('giorno_sidebar_width'));
-    return Number.isFinite(saved) && saved >= 150 && saved <= 360 ? saved : 196;
-  });
-  const [notesColWidth, setNotesColWidth] = useState<number>(() => {
-    const saved = Number(localStorage.getItem('giorno_notes_col_width'));
-    return Number.isFinite(saved) && saved >= 200 && saved <= 480 ? saved : 266;
-  });
   const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
   const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
-
-  const startPaneResize = useCallback(
-    (pane: 'sidebar' | 'notes', e: React.PointerEvent<HTMLDivElement>) => {
-      e.preventDefault();
-      const startX = e.clientX;
-      const startWidth = pane === 'sidebar' ? sidebarWidth : notesColWidth;
-      const minW = pane === 'sidebar' ? 150 : 200;
-      const maxW = pane === 'sidebar' ? 360 : 480;
-      let latestWidth = startWidth;
-
-      setResizingPane(pane);
-      document.body.classList.add('is-resizing-pane');
-
-      const onMove = (ev: PointerEvent) => {
-        const next = Math.round(Math.min(maxW, Math.max(minW, startWidth + (ev.clientX - startX))));
-        latestWidth = next;
-        if (pane === 'sidebar') setSidebarWidth(next);
-        else setNotesColWidth(next);
-      };
-
-      const onUp = () => {
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
-        window.removeEventListener('pointercancel', onUp);
-        document.body.classList.remove('is-resizing-pane');
-        setResizingPane(null);
-        localStorage.setItem(
-          pane === 'sidebar' ? 'giorno_sidebar_width' : 'giorno_notes_col_width',
-          String(latestWidth)
-        );
-      };
-
-      window.addEventListener('pointermove', onMove);
-      window.addEventListener('pointerup', onUp);
-      window.addEventListener('pointercancel', onUp);
-    },
-    [sidebarWidth, notesColWidth]
-  );
 
   const driveSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -202,6 +157,16 @@ export const App: React.FC = () => {
   allNotesRef.current = allNotes;
   const allSectionsRef = useRef<Section[]>(allSections);
   allSectionsRef.current = allSections;
+
+  const applyUiSettingsToState = useCallback((ui: UiSettings) => {
+    setTheme(ui.theme);
+    setSectionSortMode(ui.sectionSortMode);
+    setNoteSortModesBySection(ui.noteSortModesBySection);
+    setSidebarWidth(ui.sidebarWidth);
+    setNotesColWidth(ui.notesColWidth);
+    setEventTitleOverrides(ui.eventTitleOverrides);
+    setEventTimeOverrides(ui.eventTimeOverrides);
+  }, []);
 
   const showToast = useCallback(
     (message: string, actionLabel?: string, onAction?: () => void) => {
@@ -234,10 +199,136 @@ export const App: React.FC = () => {
   // Apply light/dark theme attribute
   useEffect(() => {
     document.documentElement.setAttribute('data-theme', theme);
-    localStorage.setItem('giorno_theme', theme);
   }, [theme]);
 
-  // Initial load + automatic 30-day Trash purge
+  // Preload Google Identity Services script eagerly so user-gesture token renewal is synchronous
+  useEffect(() => {
+    preloadGoogleIdentityServices();
+  }, []);
+
+  // Single-flight race-free Google Drive sync (100% online-authoritative)
+  const runGoogleDriveSync = useCallback(
+    async (opts?: { force?: boolean }): Promise<boolean> => {
+      if (!auth.google.connected && !opts?.force) return false;
+      if (isSyncingRef.current) {
+        syncQueuedRef.current = true;
+        return false;
+      }
+      isSyncingRef.current = true;
+      setSyncState('syncing');
+      try {
+        await backend.purgeExpiredTrash();
+        const res = await backend.syncGoogleDrive();
+        lastSyncCompletedMsRef.current = Date.now();
+        setSyncState('synced');
+        setGoogleSessionExpired(false);
+        setAuthError(null);
+        setCloudBootError(null);
+        setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+        if (res.dirtyDuringUpload) {
+          syncQueuedRef.current = true;
+        }
+
+        const [secList, noteList] = await Promise.all([
+          backend.listAllSections(),
+          backend.listAllNotes(),
+        ]);
+
+        setAllSections(secList);
+        setAllNotes(sortNotesDeterministic(noteList));
+        if (res.uiSettings) {
+          applyUiSettingsToState(res.uiSettings);
+        }
+        setActiveSectionId((prevId) => {
+          const activeSecs = secList.filter((s) => !s.deleted);
+          if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === prevId)) {
+            return activeSecs[0].id;
+          }
+          return prevId;
+        });
+        return true;
+      } catch (err) {
+        setSyncState('error');
+        const msg = err instanceof Error ? err.message : String(err);
+        if (isAuthExpiredError(err)) {
+          setGoogleSessionExpired(true);
+          setAuthError('Sessione Google scaduta. Riconnetti Google Drive per sincronizzare i dati.');
+        } else {
+          setAuthError(msg);
+        }
+        throw err;
+      } finally {
+        isSyncingRef.current = false;
+        if (syncQueuedRef.current) {
+          syncQueuedRef.current = false;
+          driveSyncTimerRef.current = window.setTimeout(() => {
+            runGoogleDriveSync().catch(() => {});
+          }, 400);
+        }
+      }
+    },
+    [auth.google.connected, applyUiSettingsToState]
+  );
+
+  const scheduleDriveSync = useCallback(() => {
+    if (!auth.google.connected) return;
+    if (driveSyncTimerRef.current) window.clearTimeout(driveSyncTimerRef.current);
+    if (isSyncingRef.current) {
+      syncQueuedRef.current = true;
+      return;
+    }
+    driveSyncTimerRef.current = window.setTimeout(() => {
+      runGoogleDriveSync().catch(() => {});
+    }, 400);
+  }, [auth.google.connected, runGoogleDriveSync]);
+
+  const handleToggleTheme = useCallback(
+    (nextTheme: ThemeMode) => {
+      setTheme(nextTheme);
+      backend.patchUiSettings({ theme: nextTheme });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const startPaneResize = useCallback(
+    (pane: 'sidebar' | 'notes', e: React.PointerEvent<HTMLDivElement>) => {
+      e.preventDefault();
+      const startX = e.clientX;
+      const startWidth = pane === 'sidebar' ? sidebarWidth : notesColWidth;
+      const minW = pane === 'sidebar' ? 150 : 200;
+      const maxW = pane === 'sidebar' ? 360 : 480;
+      let latestWidth = startWidth;
+
+      setResizingPane(pane);
+      document.body.classList.add('is-resizing-pane');
+
+      const onMove = (ev: PointerEvent) => {
+        const next = Math.round(Math.min(maxW, Math.max(minW, startWidth + (ev.clientX - startX))));
+        latestWidth = next;
+        if (pane === 'sidebar') setSidebarWidth(next);
+        else setNotesColWidth(next);
+      };
+
+      const onUp = () => {
+        window.removeEventListener('pointermove', onMove);
+        window.removeEventListener('pointerup', onUp);
+        window.removeEventListener('pointercancel', onUp);
+        document.body.classList.remove('is-resizing-pane');
+        setResizingPane(null);
+        backend.patchUiSettings(
+          pane === 'sidebar' ? { sidebarWidth: latestWidth } : { notesColWidth: latestWidth }
+        );
+        scheduleDriveSync();
+      };
+
+      window.addEventListener('pointermove', onMove);
+      window.addEventListener('pointerup', onUp);
+      window.addEventListener('pointercancel', onUp);
+    },
+    [sidebarWidth, notesColWidth, scheduleDriveSync]
+  );
+
   const reloadLocalData = useCallback(async () => {
     await backend.purgeExpiredTrash();
     const [secList, noteList, cfg, authSt] = await Promise.all([
@@ -246,14 +337,12 @@ export const App: React.FC = () => {
       backend.getOAuthConfig(),
       backend.getAuthStatus(),
     ]);
+    const ui = backend.getUiSettings();
     setAllSections(secList);
     setAllNotes(sortNotesDeterministic(noteList));
+    applyUiSettingsToState(ui);
     setOAuthConfig(cfg);
     setAuth(authSt);
-    if (authSt.google.connected) {
-      localStorage.setItem('giorno_offline_ok', '1');
-      setOfflineBypass(true);
-    }
     setActiveSectionId((prevId) => {
       const activeSecs = secList.filter((s) => !s.deleted);
       if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === prevId)) {
@@ -261,11 +350,77 @@ export const App: React.FC = () => {
       }
       return prevId;
     });
-  }, []);
+  }, [applyUiSettingsToState]);
 
+  // Cloud-first boot: when connected to Google, NEVER display stale local cache before syncing online!
   useEffect(() => {
-    reloadLocalData().finally(() => setBooting(false));
-  }, [reloadLocalData]);
+    let cancelled = false;
+    (async () => {
+      try {
+        const [cfg, authSt] = await Promise.all([
+          backend.getOAuthConfig(),
+          backend.getAuthStatus(),
+        ]);
+        if (cancelled) return;
+        setOAuthConfig(cfg);
+        setAuth(authSt);
+
+        if (authSt.google.connected) {
+          localStorage.removeItem('giorno_offline_ok');
+          setOfflineBypass(false);
+          setCloudBootStage('syncing');
+          try {
+            await backend.purgeExpiredTrash();
+            const res = await backend.syncGoogleDrive();
+            if (cancelled) return;
+            lastSyncCompletedMsRef.current = Date.now();
+            setSyncState('synced');
+            setGoogleSessionExpired(false);
+            setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
+
+            const [secList, noteList] = await Promise.all([
+              backend.listAllSections(),
+              backend.listAllNotes(),
+            ]);
+            if (cancelled) return;
+            setAllSections(secList);
+            setAllNotes(sortNotesDeterministic(noteList));
+            if (res.uiSettings) applyUiSettingsToState(res.uiSettings);
+            setActiveSectionId((prevId) => {
+              const activeSecs = secList.filter((s) => !s.deleted);
+              if (activeSecs.length > 0 && !activeSecs.some((s) => s.id === prevId)) {
+                return activeSecs[0].id;
+              }
+              return prevId;
+            });
+            setCloudBootStage('ready');
+          } catch (err) {
+            if (cancelled) return;
+            if (isAuthExpiredError(err)) {
+              setGoogleSessionExpired(true);
+              setCloudBootStage('reauth');
+            } else {
+              setCloudBootError(err instanceof Error ? err.message : String(err));
+              setCloudBootStage('network-error');
+            }
+          }
+        } else {
+          if (localStorage.getItem('giorno_offline_ok') === '1') {
+            await reloadLocalData();
+          }
+          if (!cancelled) setCloudBootStage('ready');
+        }
+      } catch (err) {
+        if (!cancelled) {
+          setCloudBootError(String(err));
+          setCloudBootStage('ready');
+        }
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [applyUiSettingsToState, reloadLocalData]);
 
   // Cross-tab storage synchronization so multiple open windows never diverge
   useEffect(() => {
@@ -276,12 +431,14 @@ export const App: React.FC = () => {
       ]);
       setAllSections(secList);
       setAllNotes(sortNotesDeterministic(noteList));
+      applyUiSettingsToState(backend.getUiSettings());
     });
-  }, []);
+  }, [applyUiSettingsToState]);
 
-  // Fetch calendar events for previous, current, and next month so continuous scrolling has events ready
+  // Fetch calendar events for previous, current, and next month
   const currentMonthKey = selectedDateIso.slice(0, 7);
   useEffect(() => {
+    if (cloudBootStage !== 'ready') return;
     const d = parseISO(`${currentMonthKey}-01`);
     const startIso = format(startOfMonth(subMonths(d, 1)), 'yyyy-MM-dd');
     const endIso = format(endOfMonth(addMonths(d, 1)), 'yyyy-MM-dd');
@@ -289,113 +446,113 @@ export const App: React.FC = () => {
       .fetchCalendarEvents(startIso, endIso)
       .then((list) => setEvents(list))
       .catch(() => {});
-  }, [currentMonthKey, auth.google.connected, auth.microsoft.connected]);
+  }, [cloudBootStage, currentMonthKey, auth.google.connected, auth.microsoft.connected]);
 
-  // Single-flight race-free Google Drive sync
-  const runGoogleDriveSync = useCallback(async () => {
-    if (!auth.google.connected) return;
-    if (isSyncingRef.current) {
-      syncQueuedRef.current = true;
-      return;
-    }
-    isSyncingRef.current = true;
-    setSyncState('syncing');
-    try {
-      await backend.purgeExpiredTrash();
-      const res = await backend.syncGoogleDrive();
-      lastSyncCompletedMsRef.current = Date.now();
-      setSyncState('synced');
-      setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
-      if (res.dirtyDuringUpload) {
-        syncQueuedRef.current = true;
-      }
-
-      // Non-destructive merge: keep any brand-new or newer local items, adopt newer remote items,
-      // and never resurrect items that were permanently purged from the Trash.
-      const [secList, noteList] = await Promise.all([
-        backend.listAllSections(),
-        backend.listAllNotes(),
-      ]);
-      const purged = backend.getPurgedIds();
-      const purgedSecSet = new Set(purged.sections);
-      const purgedNoteSet = new Set(purged.notes);
-
-      setAllSections((prev) => {
-        const byId = new Map(secList.filter((s) => !purgedSecSet.has(s.id)).map((s) => [s.id, s]));
-        for (const p of prev) {
-          if (purgedSecSet.has(p.id)) continue;
-          const incoming = byId.get(p.id);
-          if (!incoming || p.updatedAt > incoming.updatedAt) {
-            byId.set(p.id, p);
-          }
-        }
-        return Array.from(byId.values());
-      });
-      setAllNotes((prev) => {
-        const byId = new Map(
-          noteList
-            .filter((n) => !purgedNoteSet.has(n.id) && !purgedSecSet.has(n.sectionId))
-            .map((n) => [n.id, n])
-        );
-        for (const p of prev) {
-          if (purgedNoteSet.has(p.id) || purgedSecSet.has(p.sectionId)) continue;
-          const incoming = byId.get(p.id);
-          if (!incoming || p.updatedAt > incoming.updatedAt) {
-            byId.set(p.id, p);
-          }
-        }
-        return sortNotesDeterministic(Array.from(byId.values()));
-      });
-    } catch (err) {
-      setSyncState('error');
-      setAuthError(String(err));
-      // Refresh auth status in case the web OAuth token expired
-      backend
-        .getAuthStatus()
-        .then((st) => setAuth(st))
-        .catch(() => {});
-    } finally {
-      isSyncingRef.current = false;
-      if (syncQueuedRef.current) {
-        syncQueuedRef.current = false;
-        driveSyncTimerRef.current = window.setTimeout(() => {
-          runGoogleDriveSync();
-        }, 900);
-      }
-    }
-  }, [auth.google.connected]);
-
-  const scheduleDriveSync = useCallback(() => {
-    if (!auth.google.connected) return;
-    if (driveSyncTimerRef.current) window.clearTimeout(driveSyncTimerRef.current);
-    if (isSyncingRef.current) {
-      syncQueuedRef.current = true;
-      return;
-    }
-    driveSyncTimerRef.current = window.setTimeout(() => {
-      runGoogleDriveSync();
-    }, 1000);
-  }, [auth.google.connected, runGoogleDriveSync]);
-
-  // Automatically sync with Google Drive on startup and when returning to the app window
+  // Continuous live cloud sync: focus, visibility, online, 15s remote watcher, hidden/unload flush, and user-gesture token keepalive
   useEffect(() => {
-    if (booting || !auth.google.connected) return;
-    runGoogleDriveSync();
+    if (cloudBootStage !== 'ready' || !auth.google.connected) return;
 
-    const maybeSyncOnFocus = () => {
+    const syncImmediatelyOnReturn = () => {
       if (document.visibilityState === 'visible') {
-        if (Date.now() - lastSyncCompletedMsRef.current >= 12000) {
-          runGoogleDriveSync();
+        if (Date.now() - lastSyncCompletedMsRef.current >= 1500) {
+          runGoogleDriveSync().catch(() => {});
         }
       }
     };
-    window.addEventListener('focus', maybeSyncOnFocus);
-    document.addEventListener('visibilitychange', maybeSyncOnFocus);
-    return () => {
-      window.removeEventListener('focus', maybeSyncOnFocus);
-      document.removeEventListener('visibilitychange', maybeSyncOnFocus);
+
+    const flushOnHide = () => {
+      if (document.visibilityState === 'hidden' && backend.hasDirtyChanges()) {
+        if (driveSyncTimerRef.current) {
+          window.clearTimeout(driveSyncTimerRef.current);
+          driveSyncTimerRef.current = null;
+        }
+        runGoogleDriveSync().catch(() => {});
+      }
     };
-  }, [booting, auth.google.connected, runGoogleDriveSync]);
+
+    const onPageHide = () => {
+      if (backend.hasDirtyChanges()) {
+        if (driveSyncTimerRef.current) {
+          window.clearTimeout(driveSyncTimerRef.current);
+          driveSyncTimerRef.current = null;
+        }
+        runGoogleDriveSync().catch(() => {});
+      }
+    };
+
+    const onBeforeUnload = (e: BeforeUnloadEvent) => {
+      if (backend.hasDirtyChanges()) {
+        if (driveSyncTimerRef.current) {
+          window.clearTimeout(driveSyncTimerRef.current);
+          driveSyncTimerRef.current = null;
+        }
+        runGoogleDriveSync().catch(() => {});
+        e.preventDefault();
+        e.returnValue = '';
+      }
+    };
+
+    const onOnline = () => {
+      runGoogleDriveSync().catch(() => {});
+    };
+
+    const onUserGestureKeepAlive = () => {
+      backend.proactiveRefreshOnUserGesture();
+    };
+
+    // Lightweight 15-second watcher: checks remote modifiedTime (no-store) and pulls immediately if changed on another device
+    const pollInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || isSyncingRef.current || googleSessionExpired) {
+        return;
+      }
+      if (backend.hasDirtyChanges()) {
+        runGoogleDriveSync().catch(() => {});
+        return;
+      }
+      backend
+        .hasRemoteDriveChanged()
+        .then((changed) => {
+          if (changed) {
+            runGoogleDriveSync().catch(() => {});
+          }
+        })
+        .catch((err) => {
+          if (isAuthExpiredError(err)) {
+            setGoogleSessionExpired(true);
+            setSyncState('error');
+          }
+        });
+    }, 15000);
+
+    // Background token renewal every 25 minutes
+    const tokenInterval = window.setInterval(() => {
+      backend.refreshGoogleSessionIfNeeded().catch(() => {});
+    }, 25 * 60 * 1000);
+
+    window.addEventListener('focus', syncImmediatelyOnReturn);
+    window.addEventListener('pageshow', syncImmediatelyOnReturn);
+    window.addEventListener('online', onOnline);
+    window.addEventListener('pagehide', onPageHide);
+    window.addEventListener('beforeunload', onBeforeUnload);
+    window.addEventListener('pointerdown', onUserGestureKeepAlive, { passive: true });
+    window.addEventListener('keydown', onUserGestureKeepAlive, { passive: true });
+    document.addEventListener('visibilitychange', syncImmediatelyOnReturn);
+    document.addEventListener('visibilitychange', flushOnHide);
+
+    return () => {
+      window.clearInterval(pollInterval);
+      window.clearInterval(tokenInterval);
+      window.removeEventListener('focus', syncImmediatelyOnReturn);
+      window.removeEventListener('pageshow', syncImmediatelyOnReturn);
+      window.removeEventListener('online', onOnline);
+      window.removeEventListener('pagehide', onPageHide);
+      window.removeEventListener('beforeunload', onBeforeUnload);
+      window.removeEventListener('pointerdown', onUserGestureKeepAlive);
+      window.removeEventListener('keydown', onUserGestureKeepAlive);
+      document.removeEventListener('visibilitychange', syncImmediatelyOnReturn);
+      document.removeEventListener('visibilitychange', flushOnHide);
+    };
+  }, [cloudBootStage, auth.google.connected, googleSessionExpired, runGoogleDriveSync]);
 
   // Global keyboard shortcuts (Ctrl+K for search)
   useEffect(() => {
@@ -486,13 +643,17 @@ export const App: React.FC = () => {
 
   const activeNoteSortMode: NoteSortMode = noteSortModesBySection[activeSection.id] || 'manual';
 
-  const setActiveSectionNoteSortMode = useCallback((sectionId: string, mode: NoteSortMode) => {
-    setNoteSortModesBySection((prev) => {
-      const next = { ...prev, [sectionId]: mode };
-      localStorage.setItem('giorno_note_sort_modes_v1', JSON.stringify(next));
-      return next;
-    });
-  }, []);
+  const setActiveSectionNoteSortMode = useCallback(
+    (sectionId: string, mode: NoteSortMode) => {
+      setNoteSortModesBySection((prev) => {
+        const next = { ...prev, [sectionId]: mode };
+        backend.patchUiSettings({ noteSortModesBySection: next });
+        return next;
+      });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
 
   // Handlers
   const handleCreateNote = useCallback(
@@ -1381,7 +1542,7 @@ export const App: React.FC = () => {
       const updatedById = new Map(updatedSections.map((s) => [s.id, s]));
       setAllSections((prev) => prev.map((s) => updatedById.get(s.id) || s));
       setSectionSortMode(mode);
-      localStorage.setItem('giorno_section_sort_mode', mode);
+      backend.patchUiSettings({ sectionSortMode: mode });
       await backend.saveSectionsOrder(updatedSections);
       scheduleDriveSync();
     },
@@ -1418,7 +1579,7 @@ export const App: React.FC = () => {
       const updatedById = new Map(updatedSections.map((s) => [s.id, s]));
       setAllSections((prev) => prev.map((s) => updatedById.get(s.id) || s));
       setSectionSortMode('manual');
-      localStorage.setItem('giorno_section_sort_mode', 'manual');
+      backend.patchUiSettings({ sectionSortMode: 'manual' });
       await backend.saveSectionsOrder(updatedSections);
       scheduleDriveSync();
     },
@@ -1599,55 +1760,75 @@ export const App: React.FC = () => {
 
   const handleLoginGoogle = useCallback(async () => {
     setAuthError(null);
+    setCloudBootError(null);
     setAuthLoading('google');
     try {
       const st = await backend.loginGoogle();
       setAuth(st);
-      // Google Drive mode is separate from offline-only mode
       localStorage.removeItem('giorno_offline_ok');
       setOfflineBypass(false);
-      const syncRes = await backend.syncGoogleDrive();
-      lastSyncCompletedMsRef.current = Date.now();
-      setSyncState('synced');
-      setLastSyncedLabel(format(parseISO(syncRes.syncedAt), 'HH:mm:ss'));
-      await reloadLocalData();
+      setCloudBootStage('syncing');
+      await runGoogleDriveSync({ force: true });
+      setCloudBootStage('ready');
     } catch (err) {
-      setAuthError(String(err));
+      setAuthError(err instanceof Error ? err.message : String(err));
+      setCloudBootStage('ready');
     } finally {
       setAuthLoading(null);
     }
-  }, [reloadLocalData]);
+  }, [runGoogleDriveSync]);
 
-  // Proactive background keep-alive for Google OAuth session (every 40m + on tab return)
-  useEffect(() => {
-    if (!auth.google.connected) return;
-    let cancelled = false;
+  const handleReconnectGoogle = useCallback(async () => {
+    setAuthError(null);
+    setCloudBootError(null);
+    setAuthLoading('google');
+    try {
+      const st = await backend.reconnectGoogleInteractive();
+      setAuth(st);
+      setGoogleSessionExpired(false);
+      await runGoogleDriveSync({ force: true });
+      setCloudBootStage('ready');
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setAuthLoading(null);
+    }
+  }, [runGoogleDriveSync]);
 
-    const keepAlive = async (alsoSync: boolean) => {
-      if (cancelled) return;
-      const ok = await backend.refreshGoogleSessionIfNeeded();
-      if (!cancelled && ok && alsoSync) {
-        runGoogleDriveSync();
+  const handleRetryInitialSync = useCallback(async () => {
+    setCloudBootError(null);
+    setCloudBootStage('syncing');
+    try {
+      await runGoogleDriveSync({ force: true });
+      setCloudBootStage('ready');
+    } catch (err) {
+      if (isAuthExpiredError(err)) {
+        setGoogleSessionExpired(true);
+        setCloudBootStage('reauth');
+      } else {
+        setCloudBootError(err instanceof Error ? err.message : String(err));
+        setCloudBootStage('network-error');
       }
-    };
+    }
+  }, [runGoogleDriveSync]);
 
-    const intervalId = window.setInterval(() => {
-      void keepAlive(false);
-    }, 40 * 60 * 1000);
+  const handleUpdateEventTitleOverrides = useCallback(
+    (next: Record<string, string>) => {
+      setEventTitleOverrides(next);
+      backend.patchUiSettings({ eventTitleOverrides: next });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
 
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') {
-        void keepAlive(true);
-      }
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-
-    return () => {
-      cancelled = true;
-      window.clearInterval(intervalId);
-      document.removeEventListener('visibilitychange', onVisibility);
-    };
-  }, [auth.google.connected, runGoogleDriveSync]);
+  const handleUpdateEventTimeOverrides = useCallback(
+    (next: Record<string, EventTimeOverride>) => {
+      setEventTimeOverrides(next);
+      backend.patchUiSettings({ eventTimeOverrides: next });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
 
   const handleLoginMicrosoft = useCallback(async () => {
     setAuthError(null);
@@ -1675,13 +1856,105 @@ export const App: React.FC = () => {
       setIsTrashView(false);
       setShowSettings(false);
       setOfflineBypass(false);
+      setGoogleSessionExpired(false);
+      setCloudBootError(null);
+      setCloudBootStage('ready');
       setSyncState('idle');
       setLastSyncedLabel(null);
     }
   }, []);
 
-  if (booting) {
-    return null;
+  if (cloudBootStage === 'booting' || cloudBootStage === 'syncing') {
+    return (
+      <div className="cloud-gate-screen" style={accentVars}>
+        <div className="cloud-gate-card">
+          <div className="cloud-gate-icon">
+            <RefreshCw size={22} className="spin" />
+          </div>
+          <h2 className="cloud-gate-title">Sincronizzazione con Google Drive</h2>
+          <p className="cloud-gate-desc">
+            Caricamento della versione aggiornata online di note, sezioni e impostazioni...
+          </p>
+        </div>
+      </div>
+    );
+  }
+
+  if (cloudBootStage === 'reauth') {
+    const hasPendingLocal = backend.hasDirtyChanges();
+    return (
+      <div className="cloud-gate-screen" style={accentVars}>
+        <div className="cloud-gate-card">
+          <div className="cloud-gate-icon warning">
+            <Cloud size={22} />
+          </div>
+          <h2 className="cloud-gate-title">Sessione Google scaduta</h2>
+          <p className="cloud-gate-desc">
+            Per garantirti sempre la versione online aggiornata (senza mostrare copie in cache
+            obsolete), riconnetti il tuo account Google{auth.google.email ? ` (${auth.google.email})` : ''}.
+          </p>
+          {hasPendingLocal && (
+            <div className="cloud-gate-notice">
+              Hai modifiche recenti su questo dispositivo pronte per essere salvate online appena
+              riconnetti.
+            </div>
+          )}
+          {authError && <div className="cloud-gate-error">{authError}</div>}
+          <div className="cloud-gate-actions">
+            <button
+              type="button"
+              className="pill-btn primary cloud-gate-primary-btn"
+              disabled={authLoading === 'google'}
+              onClick={handleReconnectGoogle}
+            >
+              {authLoading === 'google' ? (
+                <>
+                  <RefreshCw size={14} className="spin" /> Connessione in corso...
+                </>
+              ) : (
+                <>
+                  <Cloud size={14} /> Riconnetti Google Drive
+                </>
+              )}
+            </button>
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={() => handleLogout('google')}
+            >
+              <LogOut size={13} /> Disconnetti o cambia account
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  if (cloudBootStage === 'network-error') {
+    return (
+      <div className="cloud-gate-screen" style={accentVars}>
+        <div className="cloud-gate-card">
+          <div className="cloud-gate-icon warning">
+            <AlertTriangle size={22} />
+          </div>
+          <h2 className="cloud-gate-title">Impossibile contattare Google Drive</h2>
+          <p className="cloud-gate-desc">
+            Verifica la connessione internet per caricare la versione aggiornata online dei tuoi
+            dati.
+          </p>
+          {cloudBootError && <div className="cloud-gate-error">{cloudBootError}</div>}
+          <div className="cloud-gate-actions">
+            <button
+              type="button"
+              className="pill-btn primary cloud-gate-primary-btn"
+              onClick={handleRetryInitialSync}
+            >
+              <RefreshCw size={14} /> Riprova sincronizzazione
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
 
   if (!auth.google.connected && !offlineBypass) {
@@ -1691,9 +1964,11 @@ export const App: React.FC = () => {
           oauthConfig={oauthConfig}
           onSaveOAuthConfig={handleSaveOAuthConfig}
           onGoogleLogin={handleLoginGoogle}
-          onContinueOffline={() => {
+          onContinueOffline={async () => {
+            backend.seedOfflineDemoIfEmpty();
             localStorage.setItem('giorno_offline_ok', '1');
             setOfflineBypass(true);
+            await reloadLocalData();
           }}
           loading={authLoading === 'google'}
           error={authError}
@@ -1706,16 +1981,20 @@ export const App: React.FC = () => {
     <div className="app-shell" style={accentVars}>
       <TopBar
         theme={theme}
-        onToggleTheme={setTheme}
+        onToggleTheme={handleToggleTheme}
         auth={auth}
         syncState={syncState}
         lastSyncedLabel={lastSyncedLabel}
         onSyncNow={async () => {
+          if (googleSessionExpired) {
+            await handleReconnectGoogle();
+            return;
+          }
           const ok = await backend.refreshGoogleSessionIfNeeded();
           if (!ok) {
-            await handleLoginGoogle();
+            await handleReconnectGoogle();
           } else {
-            await runGoogleDriveSync();
+            await runGoogleDriveSync().catch(() => {});
           }
         }}
         onOpenSearch={() => setShowSearch(true)}
@@ -1727,6 +2006,26 @@ export const App: React.FC = () => {
         mobileMenuOpen={mobileNavOpen}
         onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
       />
+
+      {auth.google.connected && googleSessionExpired && (
+        <div className="sync-reauth-banner" role="alert">
+          <div className="sync-reauth-banner-text">
+            <AlertTriangle size={14} style={{ flexShrink: 0 }} />
+            <span>
+              Sessione Google Drive scaduta — riconnetti ora per salvare e sincronizzare tutte le
+              modifiche online.
+            </span>
+          </div>
+          <button
+            type="button"
+            className="pill-btn primary"
+            disabled={authLoading === 'google'}
+            onClick={handleReconnectGoogle}
+          >
+            {authLoading === 'google' ? 'Connessione...' : 'Riconnetti ora'}
+          </button>
+        </div>
+      )}
 
       <div
         className={`workspace ${
@@ -1793,7 +2092,8 @@ export const App: React.FC = () => {
           onPointerDown={(e) => startPaneResize('sidebar', e)}
           onDoubleClick={() => {
             setSidebarWidth(196);
-            localStorage.setItem('giorno_sidebar_width', '196');
+            backend.patchUiSettings({ sidebarWidth: 196 });
+            scheduleDriveSync();
           }}
         />
 
@@ -1829,6 +2129,10 @@ export const App: React.FC = () => {
             onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
             onRequestDeleteNote={handleRequestDeleteNote}
             onDiscardEmptyNote={handleDiscardEmptyNote}
+            eventTitleOverrides={eventTitleOverrides}
+            eventTimeOverrides={eventTimeOverrides}
+            onUpdateEventTitleOverrides={handleUpdateEventTitleOverrides}
+            onUpdateEventTimeOverrides={handleUpdateEventTimeOverrides}
             focusTitleNoteId={focusTitleNoteId}
             onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
           />
@@ -1858,7 +2162,8 @@ export const App: React.FC = () => {
               onPointerDown={(e) => startPaneResize('notes', e)}
               onDoubleClick={() => {
                 setNotesColWidth(266);
-                localStorage.setItem('giorno_notes_col_width', '266');
+                backend.patchUiSettings({ notesColWidth: 266 });
+                scheduleDriveSync();
               }}
             />
 
@@ -1929,7 +2234,13 @@ export const App: React.FC = () => {
           onLoginGoogle={handleLoginGoogle}
           onLoginMicrosoft={handleLoginMicrosoft}
           onLogout={handleLogout}
-          onSyncNow={runGoogleDriveSync}
+          onSyncNow={async () => {
+            if (googleSessionExpired) {
+              await handleReconnectGoogle();
+            } else {
+              await runGoogleDriveSync().catch(() => {});
+            }
+          }}
         />
       )}
 

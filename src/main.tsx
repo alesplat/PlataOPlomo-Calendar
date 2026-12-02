@@ -9,10 +9,18 @@ import './styles/m3-expressive.css';
 const isPopupCallback = handleOAuthPopupCallbackIfPresent();
 
 if (!isPopupCallback) {
-  // Register PWA Service Worker when running in browser/Edge/Chrome
+  // Register PWA Service Worker when running in browser/Edge/Chrome and keep it fresh
   if (!isTauriRuntime() && 'serviceWorker' in navigator) {
     window.addEventListener('load', () => {
-      navigator.serviceWorker.register('./sw.js').catch(() => {});
+      navigator.serviceWorker
+        .register('./sw.js', { updateViaCache: 'none' })
+        .then((reg) => {
+          reg.update().catch(() => {});
+          window.addEventListener('focus', () => {
+            reg.update().catch(() => {});
+          });
+        })
+        .catch(() => {});
     });
   }
 

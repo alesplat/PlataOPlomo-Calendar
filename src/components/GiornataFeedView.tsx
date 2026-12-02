@@ -588,6 +588,12 @@ interface GiornataFeedViewProps {
   onUnlinkSyncedCopy: (noteId: string) => void;
   onRequestDeleteNote: (note: Note) => void;
   onDiscardEmptyNote: (noteId: string) => void;
+  eventTitleOverrides: Record<string, string>;
+  eventTimeOverrides: Record<string, { startTime: string; endTime: string }>;
+  onUpdateEventTitleOverrides: (next: Record<string, string>) => void;
+  onUpdateEventTimeOverrides: (
+    next: Record<string, { startTime: string; endTime: string }>
+  ) => void;
   focusTitleNoteId?: string | null;
   onConsumeFocusTitle?: () => void;
 }
@@ -612,6 +618,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onUnlinkSyncedCopy,
   onRequestDeleteNote,
   onDiscardEmptyNote,
+  eventTitleOverrides,
+  eventTimeOverrides,
+  onUpdateEventTitleOverrides,
+  onUpdateEventTimeOverrides,
   focusTitleNoteId,
   onConsumeFocusTitle,
 }) => {
@@ -640,28 +650,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
 
-  // Local-only custom titles for synced Google/Teams calendar events (never modifies remote calendars)
-  const [eventTitleOverrides, setEventTitleOverrides] = useState<Record<string, string>>(() => {
-    try {
-      const raw = localStorage.getItem('giorno_event_title_overrides');
-      return raw ? (JSON.parse(raw) as Record<string, string>) : {};
-    } catch {
-      return {};
-    }
-  });
-
-  // Local-only custom start/end times for synced Google/Teams calendar events (never modifies remote calendars)
-  const [eventTimeOverrides, setEventTimeOverrides] = useState<
-    Record<string, { startTime: string; endTime: string }>
-  >(() => {
-    try {
-      const raw = localStorage.getItem('giorno_event_time_overrides');
-      return raw ? (JSON.parse(raw) as Record<string, { startTime: string; endTime: string }>) : {};
-    } catch {
-      return {};
-    }
-  });
-
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const titleInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
@@ -673,15 +661,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const handleEventTitleChange = useCallback(
     (ev: CalendarEvent, nextTitle: string, linkedNote?: Note) => {
-      setEventTitleOverrides((prev) => {
-        const updated = { ...prev, [ev.id]: nextTitle };
-        try {
-          localStorage.setItem('giorno_event_title_overrides', JSON.stringify(updated));
-        } catch {
-          // ignore storage quota errors
-        }
-        return updated;
-      });
+      onUpdateEventTitleOverrides({ ...eventTitleOverrides, [ev.id]: nextTitle });
       if (linkedNote) {
         const effectiveTitle = nextTitle.trim() ? nextTitle : ev.title;
         onPatchNote(linkedNote.id, {
@@ -692,19 +672,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         });
       }
     },
-    [onPatchNote]
+    [eventTitleOverrides, onUpdateEventTitleOverrides, onPatchNote]
   );
 
   const handleEventTimeChange = useCallback(
     (ev: CalendarEvent, nextStart: string, nextEnd: string, linkedNote?: Note) => {
-      setEventTimeOverrides((prev) => {
-        const updated = { ...prev, [ev.id]: { startTime: nextStart, endTime: nextEnd } };
-        try {
-          localStorage.setItem('giorno_event_time_overrides', JSON.stringify(updated));
-        } catch {
-          // ignore storage quota errors
-        }
-        return updated;
+      onUpdateEventTimeOverrides({
+        ...eventTimeOverrides,
+        [ev.id]: { startTime: nextStart, endTime: nextEnd },
       });
       if (linkedNote) {
         const baseEvent = linkedNote.linkedEvent || ev;
@@ -713,23 +688,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         });
       }
     },
-    [onPatchNote]
+    [eventTimeOverrides, onUpdateEventTimeOverrides, onPatchNote]
   );
 
   const handleEventTitleBlur = useCallback(
     (ev: CalendarEvent, currentValue: string, linkedNote?: Note) => {
       if (!currentValue.trim()) {
-        setEventTitleOverrides((prev) => {
-          if (!(ev.id in prev)) return prev;
-          const next = { ...prev };
+        if (ev.id in eventTitleOverrides) {
+          const next = { ...eventTitleOverrides };
           delete next[ev.id];
-          try {
-            localStorage.setItem('giorno_event_title_overrides', JSON.stringify(next));
-          } catch {
-            // ignore
-          }
-          return next;
-        });
+          onUpdateEventTitleOverrides(next);
+        }
         if (linkedNote) {
           onPatchNote(linkedNote.id, {
             title: ev.title,
@@ -740,7 +709,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         }
       }
     },
-    [onPatchNote]
+    [eventTitleOverrides, onUpdateEventTitleOverrides, onPatchNote]
   );
 
   const closeFullscreen = useCallback(() => {

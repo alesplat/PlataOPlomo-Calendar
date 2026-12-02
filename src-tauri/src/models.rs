@@ -97,6 +97,8 @@ pub struct SyncSnapshot {
     pub purged_section_ids: Vec<String>,
     #[serde(default)]
     pub purged_note_ids: Vec<String>,
+    #[serde(default)]
+    pub ui_settings: Option<serde_json::Value>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

@@ -82,3 +82,19 @@ export interface SyncResult {
   notesCount: number;
   driveFileId: string;
 }
+
+export interface EventTimeOverride {
+  startTime: string;
+  endTime: string;
+}
+
+export interface UiSettings {
+  updatedAt: string;
+  theme: ThemeMode;
+  sectionSortMode: SectionSortMode;
+  noteSortModesBySection: Record<string, NoteSortMode>;
+  sidebarWidth: number;
+  notesColWidth: number;
+  eventTitleOverrides: Record<string, string>;
+  eventTimeOverrides: Record<string, EventTimeOverride>;
+}
