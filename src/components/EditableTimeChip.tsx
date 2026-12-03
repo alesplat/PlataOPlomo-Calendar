@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Check, Clock } from 'lucide-react';
+import { AlertCircle, Check, Clock } from 'lucide-react';
 
 interface EditableTimeChipProps {
   startTime: string;
@@ -15,6 +15,19 @@ function normalizeTimeForInput(raw: string | undefined): string {
   return `${m[1].padStart(2, '0')}:${m[2]}`;
 }
 
+function parseMinutes(hhmm: string): number | null {
+  const m = hhmm.trim().match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  return Number(m[1]) * 60 + Number(m[2]);
+}
+
+function isStartAfterEnd(start: string, end: string): boolean {
+  const s = parseMinutes(start);
+  const e = parseMinutes(end);
+  if (s === null || e === null) return false;
+  return s > e;
+}
+
 export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
   startTime,
   endTime = '',
@@ -24,18 +37,31 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
   const [editing, setEditing] = useState(false);
   const [draftStart, setDraftStart] = useState(() => normalizeTimeForInput(startTime));
   const [draftEnd, setDraftEnd] = useState(() => normalizeTimeForInput(endTime));
+  const [timeError, setTimeError] = useState<string | null>(null);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const endInputRef = useRef<HTMLInputElement | null>(null);
 
   useEffect(() => {
     if (!editing) {
       setDraftStart(normalizeTimeForInput(startTime));
       setDraftEnd(normalizeTimeForInput(endTime));
+      setTimeError(null);
     }
   }, [startTime, endTime, editing]);
 
   const commit = () => {
     const nextStart = draftStart.trim() || startTime;
     const nextEnd = draftEnd.trim();
+    if (nextEnd && isStartAfterEnd(nextStart, nextEnd)) {
+      setTimeError(
+        "L'orario di inizio non può essere successivo a quello di fine: modifica anche l'orario di fine."
+      );
+      window.requestAnimationFrame(() => {
+        endInputRef.current?.focus();
+      });
+      return;
+    }
+    setTimeError(null);
     if (nextStart !== startTime || nextEnd !== endTime) {
       onChangeTime(nextStart, nextEnd);
     }
@@ -51,6 +77,7 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setTimeError(null);
         setEditing(false);
       } else if (e.key === 'Enter') {
         e.preventDefault();
@@ -66,38 +93,78 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
   });
 
   if (editing) {
+    const invalidOrder = Boolean(draftEnd && isStartAfterEnd(draftStart, draftEnd));
     return (
       <div
         ref={wrapRef}
-        className="editable-time-editor"
+        className="editable-time-editor-wrap"
         onClick={(e) => e.stopPropagation()}
         onMouseDown={(e) => e.stopPropagation()}
       >
-        <Clock size={10} style={{ opacity: 0.75, flexShrink: 0 }} />
-        <input
-          type="time"
-          className="editable-time-input"
-          value={draftStart}
-          autoFocus
-          aria-label="Orario inizio"
-          onChange={(e) => setDraftStart(e.target.value)}
-        />
-        <span className="editable-time-sep">–</span>
-        <input
-          type="time"
-          className="editable-time-input"
-          value={draftEnd}
-          aria-label="Orario fine"
-          onChange={(e) => setDraftEnd(e.target.value)}
-        />
-        <button
-          type="button"
-          className="editable-time-ok"
-          title="Conferma orario"
-          onClick={commit}
-        >
-          <Check size={11} />
-        </button>
+        <div className={`editable-time-editor ${invalidOrder || timeError ? 'has-error' : ''}`}>
+          <Clock size={10} style={{ opacity: 0.75, flexShrink: 0 }} />
+          <input
+            type="time"
+            className="editable-time-input"
+            value={draftStart}
+            autoFocus
+            aria-label="Orario inizio"
+            onChange={(e) => {
+              const next = e.target.value;
+              setDraftStart(next);
+              if (draftEnd && isStartAfterEnd(next, draftEnd)) {
+                setTimeError(
+                  "L'orario di inizio è successivo a quello di fine: modifica anche l'orario di fine."
+                );
+              } else {
+                setTimeError(null);
+              }
+            }}
+            onBlur={() => {
+              if (draftEnd && isStartAfterEnd(draftStart, draftEnd)) {
+                setTimeError(
+                  "L'orario di inizio è successivo a quello di fine: modifica anche l'orario di fine."
+                );
+                window.requestAnimationFrame(() => {
+                  endInputRef.current?.focus();
+                });
+              }
+            }}
+          />
+          <span className="editable-time-sep">–</span>
+          <input
+            ref={endInputRef}
+            type="time"
+            className={`editable-time-input ${invalidOrder ? 'input-invalid' : ''}`}
+            value={draftEnd}
+            aria-label="Orario fine"
+            onChange={(e) => {
+              const next = e.target.value;
+              setDraftEnd(next);
+              if (next && isStartAfterEnd(draftStart, next)) {
+                setTimeError(
+                  "L'orario di fine deve essere uguale o successivo all'orario di inizio."
+                );
+              } else {
+                setTimeError(null);
+              }
+            }}
+          />
+          <button
+            type="button"
+            className="editable-time-ok"
+            title="Conferma orario"
+            onClick={commit}
+          >
+            <Check size={11} />
+          </button>
+        </div>
+        {timeError && (
+          <div className="editable-time-error" role="alert">
+            <AlertCircle size={12} style={{ flexShrink: 0 }} />
+            <span>{timeError}</span>
+          </div>
+        )}
       </div>
     );
   }
@@ -111,6 +178,7 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
         e.stopPropagation();
         setDraftStart(normalizeTimeForInput(startTime));
         setDraftEnd(normalizeTimeForInput(endTime));
+        setTimeError(null);
         setEditing(true);
       }}
     >

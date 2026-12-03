@@ -59,6 +59,7 @@ import {
 import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
+import { TableMenuButton } from './TableMenuButton';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -66,12 +67,22 @@ const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 function isHtmlEmpty(html: string | undefined | null): boolean {
   if (!html) return true;
-  if (/<img\b/i.test(html)) return false;
+  if (/<img\b/i.test(html) || /<table\b/i.test(html)) return false;
   const text = html
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
     .trim();
   return text.length === 0;
+}
+
+function timeSortKey(raw: string | undefined | null): number {
+  if (!raw) return 99999;
+  const trimmed = raw.trim();
+  if (!trimmed) return 99999;
+  if (/tutto il giorno/i.test(trimmed)) return -1;
+  const m = trimmed.match(/^(\d{1,2}):(\d{2})/);
+  if (!m) return 99999;
+  return Number(m[1]) * 60 + Number(m[2]);
 }
 
 interface FeedNoteBodyProps {
@@ -662,6 +673,21 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const isPickingImageRef = useRef<boolean>(false);
+  const pendingImageEditorRef = useRef<Editor | null>(null);
+
+  const openImagePicker = useCallback(() => {
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    isPickingImageRef.current = true;
+    pendingImageEditorRef.current = activeEditor;
+    const onWindowFocus = () => {
+      window.setTimeout(() => {
+        isPickingImageRef.current = false;
+      }, 500);
+    };
+    window.addEventListener('focus', onWindowFocus, { once: true });
+    imageInputRef.current?.click();
+  }, [activeEditor]);
 
   const handleEventTitleChange = useCallback(
     (ev: CalendarEvent, nextTitle: string, linkedNote?: Note) => {
@@ -746,6 +772,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (fullscreenNoteId) return;
     if (!focusedNoteId && !editingEventNoteId) return;
     const handleDocMouseDown = (e: MouseEvent) => {
+      if (isPickingImageRef.current) return;
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (toolbarRef.current?.contains(target)) return;
@@ -1344,10 +1371,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               type="button"
               className="tb-btn"
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => {
-                if (!activeEditor || activeEditor.isDestroyed) return;
-                imageInputRef.current?.click();
-              }}
+              onClick={openImagePicker}
               title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
             >
               <ImagePlus size={14} />
@@ -1361,12 +1385,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               onChange={async (e) => {
                 const files = Array.from(e.target.files || []);
                 e.target.value = '';
-                if (!activeEditor || activeEditor.isDestroyed || files.length === 0) return;
+                const targetEd =
+                  pendingImageEditorRef.current && !pendingImageEditorRef.current.isDestroyed
+                    ? pendingImageEditorRef.current
+                    : activeEditor;
+                pendingImageEditorRef.current = null;
+                isPickingImageRef.current = false;
+                if (!targetEd || targetEd.isDestroyed || files.length === 0) return;
                 for (const f of files) {
-                  await insertImageFileIntoEditor(activeEditor, f);
+                  await insertImageFileIntoEditor(targetEd, f);
                 }
               }}
             />
+
+            <TableMenuButton editor={activeEditor} />
           </div>
         </div>
       </div>
@@ -1389,13 +1421,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
           {visibleDays.map((dayIso) => {
             const isToday = dayIso === todayIso;
             const isEditingDay = Boolean(focusedNoteObj && focusedNoteObj.dateIso === dayIso);
-            const dayEvents = eventsByDate.get(dayIso) || [];
+            const rawDayEvents = eventsByDate.get(dayIso) || [];
             const dayNotes = notesByDate.get(dayIso) || [];
 
             // Map synced events to at most one primary linked note so extra notes are always shown
             const eventNoteMap = new Map<string, Note>();
             const primaryEventNoteIds = new Set<string>();
-            const syncedIds = new Set(dayEvents.map((e) => e.id));
+            const syncedIds = new Set(rawDayEvents.map((e) => e.id));
             for (const n of dayNotes) {
               const evId = n.linkedEvent?.id;
               if (evId && syncedIds.has(evId) && !eventNoteMap.has(evId)) {
@@ -1403,7 +1435,45 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 primaryEventNoteIds.add(n.id);
               }
             }
-            const freeNotes = dayNotes.filter((n) => !primaryEventNoteIds.has(n.id));
+
+            // Sort appointments by effective start time (respecting user-modified overrides)
+            const dayEvents = [...rawDayEvents].sort((a, b) => {
+              const noteA = eventNoteMap.get(a.id);
+              const noteB = eventNoteMap.get(b.id);
+              const startA =
+                eventTimeOverrides[a.id]?.startTime || noteA?.linkedEvent?.startTime || a.startTime;
+              const startB =
+                eventTimeOverrides[b.id]?.startTime || noteB?.linkedEvent?.startTime || b.startTime;
+              const diffStart = timeSortKey(startA) - timeSortKey(startB);
+              if (diffStart !== 0) return diffStart;
+              const endA =
+                eventTimeOverrides[a.id]?.endTime ?? noteA?.linkedEvent?.endTime ?? a.endTime;
+              const endB =
+                eventTimeOverrides[b.id]?.endTime ?? noteB?.linkedEvent?.endTime ?? b.endTime;
+              const diffEnd = timeSortKey(endA) - timeSortKey(endB);
+              if (diffEnd !== 0) return diffEnd;
+              return a.id.localeCompare(b.id);
+            });
+
+            // Sort free notes: any note with a linkedEvent startTime sorts chronologically by startTime,
+            // followed by untimed notes in creation order
+            const freeNotes = dayNotes
+              .filter((n) => !primaryEventNoteIds.has(n.id))
+              .sort((a, b) => {
+                const keyA = timeSortKey(
+                  a.linkedEvent
+                    ? eventTimeOverrides[a.linkedEvent.id]?.startTime || a.linkedEvent.startTime
+                    : undefined
+                );
+                const keyB = timeSortKey(
+                  b.linkedEvent
+                    ? eventTimeOverrides[b.linkedEvent.id]?.startTime || b.linkedEvent.startTime
+                    : undefined
+                );
+                if (keyA !== keyB) return keyA - keyB;
+                return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
+              });
+
             const isEmptyDay = dayEvents.length === 0 && freeNotes.length === 0;
 
             return (
@@ -1498,6 +1568,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           }
                           className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
                           onBlur={(e) => {
+                            if (isPickingImageRef.current) return;
                             if (!linkedNote) return;
                             if (fullscreenNoteId === linkedNote.id) return;
                             const nextTarget = e.relatedTarget as Node | null;
@@ -1662,6 +1733,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           className={`giornata-note-card ${isFocused ? 'focused' : ''}`}
                           tabIndex={-1}
                           onBlur={(e) => {
+                            if (isPickingImageRef.current) return;
                             if (fullscreenNoteId === note.id) return;
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
@@ -2002,14 +2074,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className="tb-btn"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      if (!activeEditor || activeEditor.isDestroyed) return;
-                      imageInputRef.current?.click();
-                    }}
+                    onClick={openImagePicker}
                     title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
                   >
                     <ImagePlus size={14} />
                   </button>
+                  <TableMenuButton editor={activeEditor} />
                 </div>
               </div>
 

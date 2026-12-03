@@ -54,6 +54,7 @@ import {
 } from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
+import { TableMenuButton } from './TableMenuButton';
 import type { CalendarEvent, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
@@ -779,6 +780,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               }
             }}
           />
+
+          <TableMenuButton editor={editor} />
 
           <span className="tb-divider" />
 
