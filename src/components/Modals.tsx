@@ -299,6 +299,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
   const [microsoftClientId, setMicrosoftClientId] = useState(oauthConfig.microsoftClientId);
+  const [oauthWorkerUrl, setOauthWorkerUrl] = useState(oauthConfig.oauthWorkerUrl || '');
   const [saved, setSaved] = useState(false);
 
   const persistConfig = async () => {
@@ -306,6 +307,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       googleClientId: googleClientId.trim(),
       googleClientSecret: googleClientSecret.trim(),
       microsoftClientId: microsoftClientId.trim(),
+      oauthWorkerUrl: oauthWorkerUrl.trim().replace(/\/+$/, ''),
     });
     setSaved(true);
     setTimeout(() => setSaved(false), 1800);
@@ -692,6 +694,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 placeholder="123456789-xxxx.apps.googleusercontent.com"
                 value={googleClientId}
                 onChange={(e) => setGoogleClientId(e.target.value)}
+              />
+            </div>
+            <div className="field-group">
+              <label className="field-label">Cloudflare Worker URL (login Google permanente)</label>
+              <input
+                className="text-input"
+                placeholder="https://giorno-oauth-worker.tuo-subdominio.workers.dev"
+                value={oauthWorkerUrl}
+                onChange={(e) => setOauthWorkerUrl(e.target.value)}
               />
             </div>
             <div className="field-group">

@@ -62,6 +62,7 @@ export interface OAuthConfig {
   googleClientId: string;
   googleClientSecret: string;
   microsoftClientId: string;
+  oauthWorkerUrl?: string;
 }
 
 export interface ProviderAccount {

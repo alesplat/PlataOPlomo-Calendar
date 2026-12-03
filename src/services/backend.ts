@@ -995,6 +995,7 @@ export const backend = {
       '373246705745-6orft54279bn4n01uqvtfac5ql6qkend.apps.googleusercontent.com';
     const legacyGoogleClientId =
       '852899967093-mkg8e8c9cghp464gi7jf1uavuvqq2eh6.apps.googleusercontent.com';
+    const defaultOAuthWorkerUrl = 'https://giorno-oauth-worker.alesplat98.workers.dev';
     if (isTauriRuntime()) {
       const cfg = await invoke<OAuthConfig>('get_oauth_config');
       const resolvedClientId =
@@ -1004,6 +1005,7 @@ export const backend = {
       return {
         ...cfg,
         googleClientId: resolvedClientId,
+        oauthWorkerUrl: (cfg.oauthWorkerUrl || '').trim() || defaultOAuthWorkerUrl,
       };
     }
     const raw = localStorage.getItem(LS_OAUTH_CFG);
@@ -1011,10 +1013,12 @@ export const backend = {
       try {
         const parsed = JSON.parse(raw) as OAuthConfig;
         const storedId = (parsed.googleClientId || '').trim();
+        const resolvedWorkerUrl = (parsed.oauthWorkerUrl || '').trim() || defaultOAuthWorkerUrl;
         if (!storedId || storedId === legacyGoogleClientId) {
           const migrated: OAuthConfig = {
             ...parsed,
             googleClientId: defaultGoogleClientId,
+            oauthWorkerUrl: resolvedWorkerUrl,
           };
           localStorage.setItem(LS_OAUTH_CFG, JSON.stringify(migrated));
           if (storedId === legacyGoogleClientId) {
@@ -1026,6 +1030,7 @@ export const backend = {
         return {
           ...parsed,
           googleClientId: storedId,
+          oauthWorkerUrl: resolvedWorkerUrl,
         };
       } catch {
         // ignore invalid json
@@ -1035,6 +1040,7 @@ export const backend = {
       googleClientId: defaultGoogleClientId,
       googleClientSecret: '',
       microsoftClientId: '',
+      oauthWorkerUrl: defaultOAuthWorkerUrl,
     };
   },
 
@@ -1077,7 +1083,7 @@ export const backend = {
   async refreshGoogleSessionIfNeeded(): Promise<boolean> {
     if (isTauriRuntime()) return true;
     const cfg = await this.getOAuthConfig();
-    const tok = await ensureFreshGoogleToken(cfg.googleClientId, false);
+    const tok = await ensureFreshGoogleToken(cfg.googleClientId, false, cfg.oauthWorkerUrl || '');
     return Boolean(tok);
   },
 
@@ -1085,14 +1091,17 @@ export const backend = {
     if (isTauriRuntime()) return;
     if (!isGoogleTokenNearExpiry(20 * 60 * 1000)) return;
     this.getOAuthConfig()
-      .then((cfg) => ensureFreshGoogleToken(cfg.googleClientId, true))
+      .then((cfg) => ensureFreshGoogleToken(cfg.googleClientId, true, cfg.oauthWorkerUrl || ''))
       .catch(() => {});
   },
 
   async hasRemoteDriveChanged(): Promise<boolean> {
     if (isTauriRuntime()) return false;
     const cfg = await this.getOAuthConfig();
-    const meta = await webCheckRemoteDriveModifiedTime(cfg.googleClientId);
+    const meta = await webCheckRemoteDriveModifiedTime(
+      cfg.googleClientId,
+      cfg.oauthWorkerUrl || ''
+    );
     if (!meta.modifiedTime) return false;
     if (!lastKnownDriveModifiedTime) return true;
     return meta.modifiedTime !== lastKnownDriveModifiedTime;
@@ -1126,7 +1135,10 @@ export const backend = {
       return invoke<AuthStatus>('login_google');
     }
     const cfg = await this.getOAuthConfig();
-    await webLoginGoogle(cfg.googleClientId, { forceAccountSelect: true });
+    await webLoginGoogle(cfg.googleClientId, {
+      forceAccountSelect: true,
+      workerUrl: cfg.oauthWorkerUrl || '',
+    });
     return this.getAuthStatus();
   },
 
@@ -1135,7 +1147,7 @@ export const backend = {
       return invoke<AuthStatus>('login_google');
     }
     const cfg = await this.getOAuthConfig();
-    await webReconnectGoogleInteractive(cfg.googleClientId);
+    await webReconnectGoogleInteractive(cfg.googleClientId, cfg.oauthWorkerUrl || '');
     return this.getAuthStatus();
   },
 
@@ -1151,6 +1163,19 @@ export const backend = {
   async logoutProvider(provider: 'google' | 'microsoft'): Promise<AuthStatus> {
     if (isTauriRuntime()) {
       return invoke<AuthStatus>('logout_provider', { provider });
+    }
+    if (provider === 'google') {
+      const cfg = await this.getOAuthConfig();
+      const session = getStoredWebSession('google');
+      const workerBase = (cfg.oauthWorkerUrl || '').trim().replace(/\/+$/, '');
+      if (workerBase) {
+        fetch(`${workerBase}/oauth/logout`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          credentials: 'include',
+          body: JSON.stringify({ encrypted_session: session?.encryptedSession || undefined }),
+        }).catch(() => {});
+      }
     }
     clearStoredWebToken(provider);
     if (provider === 'google') {
@@ -1193,7 +1218,12 @@ export const backend = {
       uiSettings: normalizeUiSettings(memUiSettings),
     });
 
-    const outcome = await webSyncGoogleDrive(readFresh, cfg.googleClientId, mode);
+    const outcome = await webSyncGoogleDrive(
+      readFresh,
+      cfg.googleClientId,
+      mode,
+      cfg.oauthWorkerUrl || ''
+    );
 
     // Clear dirty entries included in this sync (or all on force-pull)
     if (mode === 'force-pull') {
@@ -1248,6 +1278,12 @@ export const backend = {
       return invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
     }
     const cfg = await this.getOAuthConfig();
-    return webFetchCalendarEvents(startIso, endIso, cfg.googleClientId, cfg.microsoftClientId);
+    return webFetchCalendarEvents(
+      startIso,
+      endIso,
+      cfg.googleClientId,
+      cfg.microsoftClientId,
+      cfg.oauthWorkerUrl || ''
+    );
   },
 };

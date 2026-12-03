@@ -22,6 +22,7 @@ const GOOGLE_SCOPES =
 export interface WebToken {
   accessToken: string;
   refreshToken?: string | null;
+  encryptedSession?: string | null;
   expiresAt: number; // unix ms
   email?: string | null;
   name?: string | null;
@@ -134,12 +135,13 @@ export function handleOAuthPopupCallbackIfPresent(): boolean {
   }
 
   if (queryParams.has('code') || queryParams.has('error')) {
+    const st = queryParams.get('state') || '';
     window.opener.postMessage(
       {
         type: 'GIORNO_OAUTH_CALLBACK',
-        provider: 'microsoft',
+        provider: st.startsWith('g_') ? 'google' : 'microsoft',
         code: queryParams.get('code'),
-        state: queryParams.get('state'),
+        state: st,
         error: queryParams.get('error_description') || queryParams.get('error'),
       },
       window.location.origin
@@ -220,13 +222,55 @@ export function clearStoredWebToken(provider: 'google' | 'microsoft'): void {
   localStorage.removeItem(provider === 'google' ? LS_GOOGLE_TOKEN : LS_MS_TOKEN);
 }
 
+function normalizeWorkerUrl(url: string | undefined): string {
+  return (url || '').trim().replace(/\/+$/, '');
+}
+
+async function refreshGoogleTokenViaWorker(
+  workerUrl: string,
+  session: WebToken
+): Promise<WebToken | null> {
+  const base = normalizeWorkerUrl(workerUrl);
+  if (!base) return null;
+  try {
+    const res = await fetch(`${base}/oauth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify({
+        encrypted_session: session.encryptedSession || undefined,
+      }),
+    });
+    if (!res.ok) return null;
+    const data = (await res.json()) as {
+      access_token?: string;
+      expires_in?: number;
+      encrypted_session?: string | null;
+    };
+    if (!data.access_token) return null;
+    const nextToken: WebToken = {
+      ...session,
+      accessToken: data.access_token,
+      expiresAt: Date.now() + Math.max(60, Number(data.expires_in || 3600) - 60) * 1000,
+      encryptedSession: data.encrypted_session ?? session.encryptedSession ?? null,
+    };
+    localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
+    return nextToken;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Silently renews the Google OAuth access token via Google Identity Services (prompt: '')
- * using the stored account email as login_hint. Never forces a logout on transient failure.
+ * Silently renews the Google OAuth access token:
+ * 1. If a Cloudflare OAuth Worker URL is configured, renews via encrypted refresh_token (permanent login).
+ * 2. Otherwise falls back to Google Identity Services (prompt: '') using login_hint.
  */
 export async function ensureFreshGoogleToken(
   clientId: string,
-  forceRefresh = false
+  forceRefresh = false,
+  workerUrl = ''
 ): Promise<WebToken | null> {
   const session = getStoredWebSession('google');
   if (!session) return null;
@@ -236,7 +280,9 @@ export async function ensureFreshGoogleToken(
     return session;
   }
 
-  if (!clientId.trim()) {
+  const normalizedWorker = normalizeWorkerUrl(workerUrl);
+
+  if (!clientId.trim() && !normalizedWorker) {
     return Date.now() < session.expiresAt ? session : null;
   }
 
@@ -246,6 +292,16 @@ export async function ensureFreshGoogleToken(
 
   googleRefreshInFlight = (async (): Promise<WebToken | null> => {
     try {
+      // 1. Permanent refresh via Cloudflare Worker (works even after days/weeks of inactivity)
+      if (normalizedWorker) {
+        const workerToken = await refreshGoogleTokenViaWorker(normalizedWorker, session);
+        if (workerToken) return workerToken;
+      }
+
+      if (!clientId.trim()) {
+        return Date.now() < session.expiresAt ? session : null;
+      }
+
       await loadGisScript();
       const oauth2 = window.google?.accounts?.oauth2;
       if (!oauth2) return Date.now() < session.expiresAt ? session : null;
@@ -369,7 +425,7 @@ export async function ensureFreshMicrosoftToken(
 
 export async function webLoginGoogle(
   clientId: string,
-  opts?: { forceAccountSelect?: boolean; loginHint?: string | null }
+  opts?: { forceAccountSelect?: boolean; loginHint?: string | null; workerUrl?: string }
 ): Promise<WebToken> {
   if (!clientId.trim()) {
     throw new Error(
@@ -379,20 +435,33 @@ export async function webLoginGoogle(
   const existingSession = getStoredWebSession('google');
   const hint = opts?.loginHint ?? existingSession?.email ?? null;
   const forceSelect = opts?.forceAccountSelect ?? true;
-  const state = randomBase64Url(16);
+  const workerBase = normalizeWorkerUrl(opts?.workerUrl);
+  const useAuthCode = Boolean(workerBase);
+  const state = useAuthCode ? `g_${randomBase64Url(16)}` : randomBase64Url(16);
   const redirectUri = getWebRedirectUri();
+
+  let codeVerifier = '';
   const params = new URLSearchParams({
     client_id: clientId.trim(),
     redirect_uri: redirectUri,
-    response_type: 'token',
+    response_type: useAuthCode ? 'code' : 'token',
     scope: GOOGLE_SCOPES,
     state,
   });
+
+  if (useAuthCode) {
+    codeVerifier = randomBase64Url(48);
+    const codeChallenge = await sha256Base64Url(codeVerifier);
+    params.set('access_type', 'offline');
+    params.set('code_challenge', codeChallenge);
+    params.set('code_challenge_method', 'S256');
+    params.set('prompt', forceSelect || !hint ? 'consent select_account' : 'consent');
+  } else if (forceSelect || !hint) {
+    params.set('prompt', 'select_account');
+  }
+
   if (hint) {
     params.set('login_hint', hint);
-  }
-  if (forceSelect || !hint) {
-    params.set('prompt', 'select_account');
   }
 
   const popup = openCenteredPopup(
@@ -400,37 +469,78 @@ export async function webLoginGoogle(
     'Accedi con Google — Giorno'
   );
 
-  const callbackData = await new Promise<{ accessToken: string; expiresIn: number }>(
-    (resolve, reject) => {
-      const timer = window.setInterval(() => {
-        if (popup.closed) {
-          cleanup();
-          reject(new Error('Finestra di accesso Google chiusa prima del completamento.'));
-        }
-      }, 500);
-
-      const onMsg = (ev: MessageEvent) => {
-        if (ev.origin !== window.location.origin) return;
-        if (ev.data?.type !== 'GIORNO_OAUTH_CALLBACK' || ev.data?.provider !== 'google') return;
+  const callbackData = await new Promise<{
+    accessToken?: string;
+    expiresIn?: number;
+    code?: string;
+  }>((resolve, reject) => {
+    const timer = window.setInterval(() => {
+      if (popup.closed) {
         cleanup();
-        if (ev.data.error) return reject(new Error(`Accesso Google negato: ${ev.data.error}`));
-        if (ev.data.state !== state) return reject(new Error('Verifica di sicurezza state fallita.'));
+        reject(new Error('Finestra di accesso Google chiusa prima del completamento.'));
+      }
+    }, 500);
+
+    const onMsg = (ev: MessageEvent) => {
+      if (ev.origin !== window.location.origin) return;
+      if (ev.data?.type !== 'GIORNO_OAUTH_CALLBACK' || ev.data?.provider !== 'google') return;
+      cleanup();
+      if (ev.data.error) return reject(new Error(`Accesso Google negato: ${ev.data.error}`));
+      if (ev.data.state !== state) return reject(new Error('Verifica di sicurezza state fallita.'));
+      if (useAuthCode) {
+        if (!ev.data.code) return reject(new Error('Nessun codice OAuth ricevuto da Google.'));
+        resolve({ code: String(ev.data.code) });
+      } else {
         if (!ev.data.accessToken) return reject(new Error('Nessun token ricevuto da Google.'));
         resolve({ accessToken: ev.data.accessToken, expiresIn: ev.data.expiresIn || 3600 });
-      };
+      }
+    };
 
-      const cleanup = () => {
-        window.clearInterval(timer);
-        window.removeEventListener('message', onMsg);
-      };
-      window.addEventListener('message', onMsg);
+    const cleanup = () => {
+      window.clearInterval(timer);
+      window.removeEventListener('message', onMsg);
+    };
+    window.addEventListener('message', onMsg);
+  });
+
+  let accessToken = callbackData.accessToken || '';
+  let expiresIn = callbackData.expiresIn || 3600;
+  let encryptedSession: string | null = existingSession?.encryptedSession ?? null;
+
+  if (useAuthCode && callbackData.code) {
+    const exRes = await fetch(`${workerBase}/oauth/exchange`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
+      cache: 'no-store',
+      body: JSON.stringify({
+        code: callbackData.code,
+        redirect_uri: redirectUri,
+        code_verifier: codeVerifier,
+      }),
+    });
+    const exData = (await exRes.json().catch(() => ({}))) as {
+      access_token?: string;
+      expires_in?: number;
+      encrypted_session?: string | null;
+      error?: string;
+    };
+    if (!exRes.ok || !exData.access_token) {
+      throw new Error(
+        exData.error || `Scambio OAuth sul Cloudflare Worker fallito (${exRes.status}).`
+      );
     }
-  );
+    accessToken = exData.access_token;
+    expiresIn = Number(exData.expires_in || 3600);
+    if (exData.encrypted_session) {
+      encryptedSession = exData.encrypted_session;
+    }
+  }
 
   let profile: { email?: string; name?: string; picture?: string } = {};
   try {
     const res = await fetch('https://www.googleapis.com/oauth2/v3/userinfo', {
-      headers: { Authorization: `Bearer ${callbackData.accessToken}` },
+      headers: { Authorization: `Bearer ${accessToken}` },
       cache: 'no-store',
     });
     if (res.ok) profile = await res.json();
@@ -439,8 +549,9 @@ export async function webLoginGoogle(
   }
 
   const token: WebToken = {
-    accessToken: callbackData.accessToken,
-    expiresAt: Date.now() + (callbackData.expiresIn - 60) * 1000,
+    accessToken,
+    encryptedSession,
+    expiresAt: Date.now() + Math.max(60, expiresIn - 60) * 1000,
     email: profile.email || hint || null,
     name: profile.name || existingSession?.name || null,
     avatarUrl: profile.picture || existingSession?.avatarUrl || null,
@@ -451,11 +562,26 @@ export async function webLoginGoogle(
 
 /**
  * Invoked directly from a user click/tap when a previous Google session expired.
- * Uses GIS synchronously when already loaded for instant 1-tap renewal without account chooser,
+ * Tries the Cloudflare Worker refresh first if configured, then GIS synchronously,
  * falling back cleanly to the OAuth popup with login_hint.
  */
-export async function webReconnectGoogleInteractive(clientId: string): Promise<WebToken> {
+export async function webReconnectGoogleInteractive(
+  clientId: string,
+  workerUrl = ''
+): Promise<WebToken> {
   const session = getStoredWebSession('google');
+  const workerBase = normalizeWorkerUrl(workerUrl);
+
+  if (workerBase && session) {
+    const renewed = await refreshGoogleTokenViaWorker(workerBase, session);
+    if (renewed) return renewed;
+    return webLoginGoogle(clientId, {
+      forceAccountSelect: false,
+      loginHint: session.email || null,
+      workerUrl: workerBase,
+    });
+  }
+
   const oauth2 = window.google?.accounts?.oauth2;
 
   if (oauth2 && clientId.trim() && session?.email) {
@@ -511,6 +637,7 @@ export async function webReconnectGoogleInteractive(clientId: string): Promise<W
   return webLoginGoogle(clientId, {
     forceAccountSelect: false,
     loginHint: session?.email || null,
+    workerUrl: workerBase,
   });
 }
 
@@ -667,9 +794,10 @@ export interface WebDriveSyncOutcome {
 }
 
 export async function webCheckRemoteDriveModifiedTime(
-  googleClientId = ''
+  googleClientId = '',
+  workerUrl = ''
 ): Promise<{ fileId: string | null; modifiedTime: string | null }> {
-  let token = await ensureFreshGoogleToken(googleClientId, false);
+  let token = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
   if (!token) {
     throw createAuthExpiredError('Sessione Google scaduta. Riconnetti Google Drive.');
   }
@@ -679,8 +807,8 @@ export async function webCheckRemoteDriveModifiedTime(
     headers: { Authorization: `Bearer ${token.accessToken}` },
     cache: 'no-store',
   });
-  if (res.status === 401 && googleClientId) {
-    const renewed = await ensureFreshGoogleToken(googleClientId, true);
+  if (res.status === 401 && (googleClientId || workerUrl)) {
+    const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
     if (renewed) {
       token = renewed;
       res = await fetch(listUrl, {
@@ -708,9 +836,10 @@ export type DriveSyncMode = 'normal' | 'force-push' | 'force-pull';
 export async function webSyncGoogleDrive(
   getFreshLocal: () => LocalSyncSnapshotInput,
   googleClientId = '',
-  mode: DriveSyncMode = 'normal'
+  mode: DriveSyncMode = 'normal',
+  workerUrl = ''
 ): Promise<WebDriveSyncOutcome> {
-  let token = await ensureFreshGoogleToken(googleClientId, false);
+  let token = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
   if (!token) {
     throw createAuthExpiredError(
       'Sessione Google scaduta. Riconnetti Google Drive per caricare e salvare i dati online.'
@@ -722,8 +851,8 @@ export async function webSyncGoogleDrive(
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
   const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`;
   let listRes = await fetch(listUrl, { headers, cache: 'no-store' });
-  if (listRes.status === 401 && googleClientId) {
-    const renewed = await ensureFreshGoogleToken(googleClientId, true);
+  if (listRes.status === 401 && (googleClientId || workerUrl)) {
+    const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
     if (renewed) {
       token = renewed;
       headers = { Authorization: `Bearer ${token.accessToken}` };
@@ -1105,11 +1234,12 @@ export async function webFetchCalendarEvents(
   startIso: string,
   endIso: string,
   googleClientId = '',
-  microsoftClientId = ''
+  microsoftClientId = '',
+  workerUrl = ''
 ): Promise<CalendarEvent[]> {
   const all: CalendarEvent[] = [];
 
-  let gTok = await ensureFreshGoogleToken(googleClientId, false);
+  let gTok = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
   if (gTok) {
     try {
       const params = new URLSearchParams({
@@ -1124,8 +1254,8 @@ export async function webFetchCalendarEvents(
         headers: { Authorization: `Bearer ${gTok.accessToken}` },
         cache: 'no-store',
       });
-      if (res.status === 401 && googleClientId) {
-        const renewed = await ensureFreshGoogleToken(googleClientId, true);
+      if (res.status === 401 && (googleClientId || workerUrl)) {
+        const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
         if (renewed) {
           gTok = renewed;
           res = await fetch(gcalUrl, {

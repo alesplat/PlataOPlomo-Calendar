@@ -27,6 +27,9 @@ export type TextBoxAlign = ImageAlign;
 
 const DEFAULT_TEXTBOX_WIDTH = 280;
 const MIN_TEXTBOX_WIDTH = 120;
+const MIN_TEXTBOX_HEIGHT = 44;
+
+type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 export function insertTextBoxIntoEditor(editor: Editor | null): void {
   if (!editor || editor.isDestroyed) return;
@@ -39,6 +42,7 @@ export function insertTextBoxIntoEditor(editor: Editor | null): void {
   const textBoxNode = tbType.create(
     {
       width: DEFAULT_TEXTBOX_WIDTH,
+      height: null,
       align: 'left',
       x: null,
       y: null,
@@ -93,6 +97,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
 }) => {
   const storedWidth =
     typeof node.attrs.width === 'number' ? node.attrs.width : DEFAULT_TEXTBOX_WIDTH;
+  const storedHeight = typeof node.attrs.height === 'number' ? node.attrs.height : null;
   const align = (node.attrs.align as TextBoxAlign) || 'left';
   const storedX = typeof node.attrs.x === 'number' ? node.attrs.x : 0;
   const storedY = typeof node.attrs.y === 'number' ? node.attrs.y : 0;
@@ -100,6 +105,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   const frameRef = useRef<HTMLDivElement | null>(null);
 
   const [liveWidth, setLiveWidth] = useState<number>(storedWidth);
+  const [liveHeight, setLiveHeight] = useState<number | null>(storedHeight);
   const [livePos, setLivePos] = useState<{ x: number; y: number }>({ x: storedX, y: storedY });
   const [isResizing, setIsResizing] = useState(false);
   const [isMovingFree, setIsMovingFree] = useState(false);
@@ -108,14 +114,15 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   useEffect(() => {
     if (!isResizing) {
       setLiveWidth(storedWidth);
+      setLiveHeight(storedHeight);
     }
-  }, [storedWidth, isResizing]);
+  }, [storedWidth, storedHeight, isResizing]);
 
   useEffect(() => {
-    if (!isMovingFree) {
+    if (!isMovingFree && !isResizing) {
       setLivePos({ x: storedX, y: storedY });
     }
-  }, [storedX, storedY, isMovingFree]);
+  }, [storedX, storedY, isMovingFree, isResizing]);
 
   // Track whether editor selection is currently inside this text box
   useEffect(() => {
@@ -133,17 +140,19 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       const end = pos + node.nodeSize;
       setIsFocusedInside(from >= pos && to <= end);
     };
+    const handleBlur = () => setIsFocusedInside(false);
     updateFocus();
     editor.on('selectionUpdate', updateFocus);
     editor.on('focus', updateFocus);
-    editor.on('blur', () => setIsFocusedInside(false));
+    editor.on('blur', handleBlur);
     return () => {
       editor.off('selectionUpdate', updateFocus);
       editor.off('focus', updateFocus);
+      editor.off('blur', handleBlur);
     };
   }, [editor, getPos, node.nodeSize]);
 
-  // Keep parent container tall enough to fit freely positioned text boxes
+  // Keep parent container tall enough and clamp free-positioned box inside container width
   useEffect(() => {
     const containerEl = getPositioningContainer(frameRef.current);
     const raf = requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
@@ -151,7 +160,14 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       cancelAnimationFrame(raf);
       requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
     };
-  }, [align, livePos.x, livePos.y, liveWidth, node.textContent]);
+  }, [align, livePos.x, livePos.y, liveWidth, liveHeight, node.textContent]);
+
+  const getContainerInnerWidth = (containerEl: HTMLElement): number => {
+    const style = window.getComputedStyle(containerEl);
+    const padL = parseFloat(style.paddingLeft) || 0;
+    const padR = parseFloat(style.paddingRight) || 0;
+    return Math.max(MIN_TEXTBOX_WIDTH, Math.floor(containerEl.clientWidth - padL - padR));
+  };
 
   const enableFreePosition = () => {
     const frameEl = frameRef.current;
@@ -162,17 +178,24 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     }
     const frameRect = frameEl.getBoundingClientRect();
     const containerRect = containerEl.getBoundingClientRect();
-    const curX = Math.max(0, Math.round(frameRect.left - containerRect.left));
+    const innerW = getContainerInnerWidth(containerEl);
+    const curW = Math.min(innerW, Math.max(MIN_TEXTBOX_WIDTH, Math.round(frameRect.width)));
+    const curX = Math.max(
+      0,
+      Math.min(innerW - curW, Math.round(frameRect.left - containerRect.left))
+    );
     const curY = Math.max(0, Math.round(frameRect.top - containerRect.top));
-    const curW = liveWidth || Math.round(frameRect.width);
     setLivePos({ x: curX, y: curY });
     setLiveWidth(curW);
     updateAttributes({ align: 'free', x: curX, y: curY, width: curW });
   };
 
-  const startFreeMove = (e: React.PointerEvent<HTMLElement>) => {
-    if (align !== 'free' || isResizing) return;
-    if (e.button !== 0) return;
+  /**
+   * Starts dragging the text box from either the toolbar handle or any of its 4 borders.
+   * If the box is not yet in `free` mode, it seamlessly converts to `free` at its exact visual position.
+   */
+  const startBorderOrFreeMove = (e: React.PointerEvent<HTMLElement>) => {
+    if (isResizing || e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
 
@@ -180,21 +203,45 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     const containerEl = getPositioningContainer(frameEl);
     if (!frameEl || !containerEl) return;
 
+    const frameRect = frameEl.getBoundingClientRect();
+    const containerRect = containerEl.getBoundingClientRect();
+    const innerW = getContainerInnerWidth(containerEl);
+    const clampedW = Math.min(innerW, Math.max(MIN_TEXTBOX_WIDTH, Math.round(frameRect.width)));
+
+    const initX =
+      align === 'free'
+        ? Math.max(0, Math.min(innerW - clampedW, livePos.x))
+        : Math.max(0, Math.min(innerW - clampedW, Math.round(frameRect.left - containerRect.left)));
+    const initY =
+      align === 'free'
+        ? Math.max(0, livePos.y)
+        : Math.max(0, Math.round(frameRect.top - containerRect.top));
+
     const startClientX = e.clientX;
     const startClientY = e.clientY;
-    const initX = livePos.x;
-    const initY = livePos.y;
-    const containerWidth = containerEl.clientWidth;
-    const frameWidth = frameEl.getBoundingClientRect().width;
-    const maxX = Math.max(0, Math.round(containerWidth - Math.min(frameWidth, containerWidth)));
+    const maxX = Math.max(0, innerW - clampedW);
 
-    setIsMovingFree(true);
+    let moved = align === 'free';
     let latestX = initX;
     let latestY = initY;
 
+    if (align === 'free') {
+      setIsMovingFree(true);
+    }
+
     const onMove = (ev: PointerEvent) => {
-      latestX = Math.round(Math.min(maxX, Math.max(0, initX + (ev.clientX - startClientX))));
-      latestY = Math.round(Math.max(0, initY + (ev.clientY - startClientY)));
+      const dx = ev.clientX - startClientX;
+      const dy = ev.clientY - startClientY;
+      if (!moved) {
+        if (Math.hypot(dx, dy) < 4) return;
+        moved = true;
+        setIsMovingFree(true);
+        setLiveWidth(clampedW);
+        setLivePos({ x: initX, y: initY });
+        updateAttributes({ align: 'free', x: initX, y: initY, width: clampedW });
+      }
+      latestX = Math.round(Math.min(maxX, Math.max(0, initX + dx)));
+      latestY = Math.round(Math.max(0, initY + dy));
       setLivePos({ x: latestX, y: latestY });
     };
 
@@ -203,7 +250,9 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setIsMovingFree(false);
-      updateAttributes({ align: 'free', x: latestX, y: latestY });
+      if (moved) {
+        updateAttributes({ align: 'free', x: latestX, y: latestY, width: clampedW });
+      }
     };
 
     window.addEventListener('pointermove', onMove);
@@ -211,24 +260,81 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     window.addEventListener('pointercancel', onUp);
   };
 
-  const startResize = (side: 'left' | 'right', e: React.PointerEvent<HTMLDivElement>) => {
+  /**
+   * 8-direction resize (horizontal, vertical, and corners) with strict container clamping
+   * so the box can never overflow outside its parent note or date block.
+   */
+  const startResize = (dir: ResizeDirection, e: React.PointerEvent<HTMLDivElement>) => {
+    if (e.button !== 0) return;
     e.preventDefault();
     e.stopPropagation();
 
     const frameEl = frameRef.current;
-    if (!frameEl) return;
-    const startX = e.clientX;
-    const startWidth = frameEl.getBoundingClientRect().width;
     const containerEl = getPositioningContainer(frameEl);
-    const maxWidth = containerEl ? Math.max(240, containerEl.clientWidth - 16) : 900;
+    if (!frameEl) return;
+
+    const rect = frameEl.getBoundingClientRect();
+    const startClientX = e.clientX;
+    const startClientY = e.clientY;
+    const initW = Math.round(rect.width);
+    const initH = Math.round(rect.height);
+    const initX = livePos.x;
+    const initY = livePos.y;
+    const innerW = containerEl ? getContainerInnerWidth(containerEl) : 800;
+
+    const resizeE = dir.includes('e');
+    const resizeW = dir.includes('w');
+    const resizeS = dir.includes('s');
+    const resizeN = dir.includes('n');
 
     setIsResizing(true);
-    let latestWidth = Math.round(startWidth);
+    let latestW = initW;
+    let latestH: number | null = liveHeight;
+    let latestX = initX;
+    let latestY = initY;
 
     const onMove = (ev: PointerEvent) => {
-      const delta = side === 'right' ? ev.clientX - startX : startX - ev.clientX;
-      latestWidth = Math.round(Math.min(maxWidth, Math.max(MIN_TEXTBOX_WIDTH, startWidth + delta)));
-      setLiveWidth(latestWidth);
+      const dx = ev.clientX - startClientX;
+      const dy = ev.clientY - startClientY;
+
+      if (resizeE) {
+        const maxW = align === 'free' ? Math.max(MIN_TEXTBOX_WIDTH, innerW - initX) : innerW;
+        latestW = Math.round(Math.min(maxW, Math.max(MIN_TEXTBOX_WIDTH, initW + dx)));
+        setLiveWidth(latestW);
+      } else if (resizeW) {
+        if (align === 'free') {
+          const rightEdge = initX + initW;
+          const nextX = Math.round(
+            Math.max(0, Math.min(rightEdge - MIN_TEXTBOX_WIDTH, initX + dx))
+          );
+          latestX = nextX;
+          latestW = Math.round(Math.min(innerW - nextX, rightEdge - nextX));
+          setLivePos((p) => ({ ...p, x: latestX }));
+          setLiveWidth(latestW);
+        } else {
+          latestW = Math.round(Math.min(innerW, Math.max(MIN_TEXTBOX_WIDTH, initW - dx)));
+          setLiveWidth(latestW);
+        }
+      }
+
+      if (resizeS) {
+        latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, initH + dy));
+        setLiveHeight(latestH);
+      } else if (resizeN) {
+        if (align === 'free') {
+          const bottomEdge = initY + initH;
+          const nextY = Math.round(
+            Math.max(0, Math.min(bottomEdge - MIN_TEXTBOX_HEIGHT, initY + dy))
+          );
+          latestY = nextY;
+          latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, bottomEdge - nextY));
+          setLivePos((p) => ({ ...p, y: latestY }));
+          setLiveHeight(latestH);
+        } else {
+          latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, initH - dy));
+          setLiveHeight(latestH);
+        }
+      }
     };
 
     const onUp = () => {
@@ -236,7 +342,13 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
       setIsResizing(false);
-      updateAttributes({ width: latestWidth });
+      const attrs: Record<string, unknown> = { width: latestW };
+      if (resizeS || resizeN) attrs.height = latestH;
+      if (align === 'free') {
+        attrs.x = latestX;
+        attrs.y = latestY;
+      }
+      updateAttributes(attrs);
     };
 
     window.addEventListener('pointermove', onMove);
@@ -254,9 +366,16 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         position: 'absolute',
         left: `${livePos.x}px`,
         top: `${livePos.y}px`,
+        maxWidth: `calc(100% - ${livePos.x}px)`,
         zIndex: isMovingFree || showControls ? 16 : 6,
       }
     : undefined;
+
+  const frameStyle: React.CSSProperties = {
+    width: `${liveWidth}px`,
+    maxWidth: '100%',
+    minHeight: liveHeight ? `${liveHeight}px` : undefined,
+  };
 
   return (
     <NodeViewWrapper
@@ -266,34 +385,46 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       style={wrapperStyle}
       data-align={align}
     >
-      <div
-        ref={frameRef}
-        className="note-textbox-frame"
-        style={{ width: `${liveWidth}px` }}
-      >
-        {/* Top handle + floating positioning toolbar (identical logic to ResizableImage) */}
+      <div ref={frameRef} className="note-textbox-frame" style={frameStyle}>
+        {/* Invisible border grab zones (cursor turns into hand/grab near the box edges) */}
+        <div
+          className="note-textbox-border-grab border-top"
+          contentEditable={false}
+          title="Trascina il box di testo"
+          onPointerDown={startBorderOrFreeMove}
+        />
+        <div
+          className="note-textbox-border-grab border-bottom"
+          contentEditable={false}
+          title="Trascina il box di testo"
+          onPointerDown={startBorderOrFreeMove}
+        />
+        <div
+          className="note-textbox-border-grab border-left"
+          contentEditable={false}
+          title="Trascina il box di testo"
+          onPointerDown={startBorderOrFreeMove}
+        />
+        <div
+          className="note-textbox-border-grab border-right"
+          contentEditable={false}
+          title="Trascina il box di testo"
+          onPointerDown={startBorderOrFreeMove}
+        />
+
+        {/* Top handle + floating positioning toolbar */}
         <div
           className={`note-textbox-toolbar note-image-toolbar ${showControls ? 'visible' : ''}`}
           contentEditable={false}
           onMouseDown={(e) => e.preventDefault()}
         >
-          {isFree ? (
-            <span
-              className="note-img-drag-handle is-free-handle"
-              title="Trascina liberamente il box di testo ovunque nella nota"
-              onPointerDown={startFreeMove}
-            >
-              <GripHorizontal size={13} />
-            </span>
-          ) : (
-            <span
-              className="note-img-drag-handle"
-              data-drag-handle=""
-              title="Trascina il box di testo sopra o sotto altri paragrafi"
-            >
-              <GripHorizontal size={13} />
-            </span>
-          )}
+          <span
+            className={`note-img-drag-handle ${isFree ? 'is-free-handle' : ''}`}
+            title="Trascina il box di testo ovunque nella nota"
+            onPointerDown={startBorderOrFreeMove}
+          >
+            <GripHorizontal size={13} />
+          </span>
 
           <span className="note-img-tb-sep" />
 
@@ -363,32 +494,56 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         {/* Editable rich text body */}
         <NodeViewContent className="note-textbox-content" />
 
-        {/* Resize handles (identical to ResizableImage) */}
+        {/* 8-direction resize handles (left, right, top, bottom + 4 corners) */}
         {showControls && (
           <>
             <div
               className="note-image-resize-handle handle-left"
-              title="Trascina per ridimensionare"
+              title="Ridimensiona larghezza"
               contentEditable={false}
-              onPointerDown={(e) => startResize('left', e)}
+              onPointerDown={(e) => startResize('w', e)}
             />
             <div
               className="note-image-resize-handle handle-right"
-              title="Trascina per ridimensionare"
+              title="Ridimensiona larghezza"
               contentEditable={false}
-              onPointerDown={(e) => startResize('right', e)}
+              onPointerDown={(e) => startResize('e', e)}
+            />
+            <div
+              className="note-textbox-resize-v handle-top"
+              title="Allunga o riduci verso l'alto"
+              contentEditable={false}
+              onPointerDown={(e) => startResize('n', e)}
+            />
+            <div
+              className="note-textbox-resize-v handle-bottom"
+              title="Allunga o riduci verso il basso"
+              contentEditable={false}
+              onPointerDown={(e) => startResize('s', e)}
+            />
+            <div
+              className="note-image-resize-corner corner-tl"
+              title="Ridimensiona"
+              contentEditable={false}
+              onPointerDown={(e) => startResize('nw', e)}
+            />
+            <div
+              className="note-image-resize-corner corner-tr"
+              title="Ridimensiona"
+              contentEditable={false}
+              onPointerDown={(e) => startResize('ne', e)}
             />
             <div
               className="note-image-resize-corner corner-bl"
-              title="Trascina per ridimensionare"
+              title="Ridimensiona"
               contentEditable={false}
-              onPointerDown={(e) => startResize('left', e)}
+              onPointerDown={(e) => startResize('sw', e)}
             />
             <div
               className="note-image-resize-corner corner-br"
-              title="Trascina per ridimensionare"
+              title="Ridimensiona"
               contentEditable={false}
-              onPointerDown={(e) => startResize('right', e)}
+              onPointerDown={(e) => startResize('se', e)}
             />
           </>
         )}
@@ -402,7 +557,7 @@ export const ResizableTextBox = Node.create({
   group: 'block',
   content: 'block+',
   defining: true,
-  draggable: true,
+  draggable: false,
   isolating: true,
 
   addAttributes() {
@@ -418,6 +573,16 @@ export const ResizableTextBox = Node.create({
         },
         renderHTML: (attributes) =>
           attributes.width ? { 'data-width': String(attributes.width) } : {},
+      },
+      height: {
+        default: null,
+        parseHTML: (element) => {
+          const raw = element.getAttribute('data-height');
+          const parsed = raw ? parseInt(raw, 10) : NaN;
+          return Number.isFinite(parsed) && parsed >= MIN_TEXTBOX_HEIGHT ? parsed : null;
+        },
+        renderHTML: (attributes) =>
+          typeof attributes.height === 'number' ? { 'data-height': String(attributes.height) } : {},
       },
       align: {
         default: 'left',

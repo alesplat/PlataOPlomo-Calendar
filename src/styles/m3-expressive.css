@@ -4064,15 +4064,16 @@ body.is-resizing-pane * {
 .note-textbox-node.align-free {
   display: block;
   margin: 0;
-  max-width: calc(100% - 8px);
+  max-width: 100%;
 }
 
 .note-textbox-frame {
   position: relative;
+  box-sizing: border-box;
   max-width: 100%;
   min-width: 120px;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 10px 14px;
   border-radius: 12px;
   background: var(--surface-sheet, var(--surface));
   border: 1.5px solid var(--outline);
@@ -4094,10 +4095,87 @@ body.is-resizing-pane * {
   opacity: 0.95;
 }
 
+/* Invisible border grab zones: cursor turns into hand near the edges to drag the box */
+.note-textbox-border-grab {
+  position: absolute;
+  z-index: 6;
+  cursor: grab;
+  touch-action: none;
+}
+
+.note-textbox-border-grab:active {
+  cursor: grabbing;
+}
+
+.note-textbox-border-grab.border-top {
+  top: -5px;
+  left: 12px;
+  right: 12px;
+  height: 11px;
+}
+
+.note-textbox-border-grab.border-bottom {
+  bottom: -5px;
+  left: 12px;
+  right: 12px;
+  height: 11px;
+}
+
+.note-textbox-border-grab.border-left {
+  left: -5px;
+  top: 12px;
+  bottom: 12px;
+  width: 11px;
+}
+
+.note-textbox-border-grab.border-right {
+  right: -5px;
+  top: 12px;
+  bottom: 12px;
+  width: 11px;
+}
+
+/* Top & Bottom vertical resize pills */
+.note-textbox-resize-v {
+  position: absolute;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 34px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent, var(--primary));
+  border: 1.5px solid var(--surface-sheet, #fff);
+  cursor: ns-resize;
+  z-index: 12;
+  touch-action: none;
+  box-shadow: var(--shadow-sm);
+}
+
+.note-textbox-resize-v.handle-top {
+  top: -4px;
+}
+
+.note-textbox-resize-v.handle-bottom {
+  bottom: -4px;
+}
+
+.note-image-resize-corner.corner-tl {
+  top: -5px;
+  left: -5px;
+  cursor: nwse-resize;
+}
+
+.note-image-resize-corner.corner-tr {
+  top: -5px;
+  right: -5px;
+  cursor: nesw-resize;
+}
+
 .note-textbox-toolbar {
   opacity: 0;
   pointer-events: none;
   transition: opacity 0.14s ease;
+  z-index: 20;
 }
 
 .note-textbox-toolbar.visible,
@@ -4110,6 +4188,8 @@ body.is-resizing-pane * {
   outline: none;
   min-height: 22px;
   user-select: text;
+  overflow-wrap: anywhere;
+  word-break: break-word;
 }
 
 .note-textbox-content > p:last-child {
