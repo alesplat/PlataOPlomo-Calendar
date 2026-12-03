@@ -2,16 +2,20 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import TableHeader from '@tiptap/extension-table-header';
-import TableCell from '@tiptap/extension-table-cell';
 import { TextSelection } from '@tiptap/pm/state';
 import { FontSize } from './FontSize';
 import { FontFamily } from './FontFamily';
 import { LineHeight } from './LineHeight';
+import { TextAlign } from './TextAlign';
 import { TextColor } from './TextColor';
 import { TextHighlight } from './TextHighlight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
-import { ResizableTable, ResizableTableRow } from './ResizableTable';
+import {
+  ResizableTable,
+  ResizableTableCell,
+  ResizableTableHeader,
+  ResizableTableRow,
+} from './ResizableTable';
 import {
   ResizableTextBox,
   insertTextBoxIntoEditor,
@@ -24,6 +28,7 @@ import {
   setFontFamilyAcrossSelections,
   setFontSizeAcrossSelections,
   setLineHeightAcrossSelections,
+  setTextAlignAcrossSelections,
   setTextColorAcrossSelections,
   setTextHighlightAcrossSelections,
   toggleMarkAcrossSelections,
@@ -40,6 +45,7 @@ export {
   setFontSizeAcrossSelections,
   setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
+  setTextAlignAcrossSelections,
   setTextColorAcrossSelections,
   setTextHighlightAcrossSelections,
 };
@@ -142,6 +148,7 @@ export const EDITOR_EXTENSIONS = [
   FontSize,
   FontFamily,
   LineHeight,
+  TextAlign,
   TextColor,
   TextHighlight,
   TaskList,
@@ -152,8 +159,8 @@ export const EDITOR_EXTENSIONS = [
     resizable: false,
   }),
   ResizableTableRow,
-  TableHeader,
-  TableCell,
+  ResizableTableHeader,
+  ResizableTableCell,
   ResizableImage,
   ResizableTextBox,
   MultiSelection,

@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
 import {
   NodeViewContent,
   NodeViewWrapper,
@@ -14,6 +16,9 @@ import {
   AlignLeft,
   AlignRight,
   AlignVerticalDistributeCenter,
+  AlignVerticalJustifyCenter,
+  AlignVerticalJustifyEnd,
+  AlignVerticalJustifyStart,
   ArrowDownToLine,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -35,6 +40,7 @@ import {
 } from './ResizableImage';
 
 export type TableAlign = ImageAlign;
+export type CellVerticalAlign = 'top' | 'middle' | 'bottom';
 
 const MIN_TABLE_WIDTH = 180;
 const MIN_TABLE_HEIGHT = 60;
@@ -779,6 +785,64 @@ const ResizableTableNodeView: React.FC<NodeViewProps> = ({
 
           <button
             type="button"
+            className={`note-img-tb-btn ${
+              isFocusedInside &&
+              (editor.getAttributes('tableCell')?.verticalAlign ||
+                editor.getAttributes('tableHeader')?.verticalAlign ||
+                'top') === 'top'
+                ? 'active'
+                : ''
+            }`}
+            title="Allinea testo in alto nella cella"
+            onClick={() =>
+              runTableCommand(() =>
+                editor.chain().focus().setCellAttribute('verticalAlign', 'top').run()
+              )
+            }
+          >
+            <AlignVerticalJustifyStart size={12} />
+          </button>
+          <button
+            type="button"
+            className={`note-img-tb-btn ${
+              isFocusedInside &&
+              (editor.getAttributes('tableCell')?.verticalAlign === 'middle' ||
+                editor.getAttributes('tableHeader')?.verticalAlign === 'middle')
+                ? 'active'
+                : ''
+            }`}
+            title="Allinea testo al centro verticalmente nella cella"
+            onClick={() =>
+              runTableCommand(() =>
+                editor.chain().focus().setCellAttribute('verticalAlign', 'middle').run()
+              )
+            }
+          >
+            <AlignVerticalJustifyCenter size={12} />
+          </button>
+          <button
+            type="button"
+            className={`note-img-tb-btn ${
+              isFocusedInside &&
+              (editor.getAttributes('tableCell')?.verticalAlign === 'bottom' ||
+                editor.getAttributes('tableHeader')?.verticalAlign === 'bottom')
+                ? 'active'
+                : ''
+            }`}
+            title="Allinea testo in basso nella cella"
+            onClick={() =>
+              runTableCommand(() =>
+                editor.chain().focus().setCellAttribute('verticalAlign', 'bottom').run()
+              )
+            }
+          >
+            <AlignVerticalJustifyEnd size={12} />
+          </button>
+
+          <span className="note-img-tb-sep" />
+
+          <button
+            type="button"
             className="note-img-tb-btn danger"
             title="Elimina riga corrente"
             onClick={() => runTableCommand(() => editor.chain().focus().deleteRow().run())}
@@ -911,6 +975,40 @@ export const ResizableTableRow = TableRow.extend({
             ? { 'data-row-height': String(attrs.height), style: `height: ${attrs.height}px` }
             : {},
       },
+    };
+  },
+});
+
+const verticalAlignAttr = {
+  default: 'top' as CellVerticalAlign,
+  parseHTML: (el: HTMLElement) => {
+    const v = el.getAttribute('data-valign') || el.style.verticalAlign;
+    if (v === 'middle' || v === 'bottom' || v === 'top') return v;
+    return 'top';
+  },
+  renderHTML: (attrs: Record<string, unknown>) => {
+    const v = attrs.verticalAlign;
+    if (v === 'middle' || v === 'bottom') {
+      return { 'data-valign': v, style: `vertical-align: ${v}` };
+    }
+    return {};
+  },
+};
+
+export const ResizableTableCell = TableCell.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      verticalAlign: verticalAlignAttr,
+    };
+  },
+});
+
+export const ResizableTableHeader = TableHeader.extend({
+  addAttributes() {
+    return {
+      ...this.parent?.(),
+      verticalAlign: verticalAlignAttr,
     };
   },
 });

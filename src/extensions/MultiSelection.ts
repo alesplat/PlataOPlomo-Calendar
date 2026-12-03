@@ -250,6 +250,35 @@ export function setLineHeightAcrossSelections(editor: Editor, lineHeight: string
   return true;
 }
 
+export function setTextAlignAcrossSelections(
+  editor: Editor,
+  alignment: 'left' | 'center' | 'right'
+): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const { state, view } = editor;
+  const ranges = getAllSelectedRanges(state);
+  if (ranges.length === 0) return false;
+
+  const visitedParagraphs = new Set<number>();
+  let tr = state.tr.setMeta(multiSelectionPluginKey, { keep: true } satisfies MultiSelectionMeta);
+
+  for (const r of ranges) {
+    state.doc.nodesBetween(r.from, r.to, (node, pos) => {
+      if (node.type.name === 'paragraph' && !visitedParagraphs.has(pos)) {
+        visitedParagraphs.add(pos);
+        tr = tr.setNodeMarkup(pos, undefined, {
+          ...node.attrs,
+          textAlign: alignment === 'left' ? null : alignment,
+        });
+      }
+    });
+  }
+
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
 function serializeRangesForClipboard(state: EditorState, ranges: TextRange[]) {
   const textParts: string[] = [];
   const htmlParts: string[] = [];

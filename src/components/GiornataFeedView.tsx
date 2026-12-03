@@ -74,6 +74,8 @@ import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
+import { TextAlignButton } from './TextAlignButton';
+import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -567,21 +569,31 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         )}
       </div>
 
-      {onOpenLinkSync && (
-        <button
-          type="button"
-          className="icon-btn-sm"
-          title="Collega e sincronizza con altre note o box data"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.stopPropagation();
-            setMenu(null);
-            onOpenLinkSync(note);
-          }}
-        >
-          <Link2 size={12} />
-        </button>
-      )}
+      {onOpenLinkSync &&
+        !(
+          note.syncGroupId &&
+          allNotes.some(
+            (n) =>
+              !n.deleted &&
+              n.id !== note.id &&
+              (n.syncGroupId === note.syncGroupId ||
+                hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
+          )
+        ) && (
+          <button
+            type="button"
+            className="icon-btn-sm"
+            title="Collega e sincronizza con un'altra nota o box data"
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMenu(null);
+              onOpenLinkSync(note);
+            }}
+          >
+            <Link2 size={12} />
+          </button>
+        )}
 
       <div className="m3-dropdown-anchor">
         <button
@@ -1555,6 +1567,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               iconSize={14}
               onApplied={() => setToolbarTick((t) => t + 1)}
             />
+            <TextAlignButton
+              editor={activeEditor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
 
             <span className="tb-divider" />
 
@@ -1900,9 +1917,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   compact
                                   onJumpToNote={onJumpToNote}
                                   onUnlinkCopy={onUnlinkSyncedCopy}
-                                  onLinkMore={
-                                    onOpenLinkSync ? () => onOpenLinkSync(linkedNote) : undefined
-                                  }
                                 />
                               )}
                             </div>
@@ -2038,7 +2052,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               compact
                               onJumpToNote={onJumpToNote}
                               onUnlinkCopy={onUnlinkSyncedCopy}
-                              onLinkMore={onOpenLinkSync ? () => onOpenLinkSync(note) : undefined}
                             />
                             <input
                               ref={(el) => {
@@ -2179,14 +2192,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       onJumpToNote(target);
                     }}
                     onUnlinkCopy={onUnlinkSyncedCopy}
-                    onLinkMore={
-                      onOpenLinkSync
-                        ? () => {
-                            closeFullscreen();
-                            onOpenLinkSync(fsNote);
-                          }
-                        : undefined
-                    }
                   />
                 </div>
 
@@ -2354,6 +2359,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     <Strikethrough size={14} />
                   </button>
                   <TextColorButtons
+                    editor={activeEditor}
+                    iconSize={14}
+                    onApplied={() => setToolbarTick((t) => t + 1)}
+                  />
+                  <TextAlignButton
                     editor={activeEditor}
                     iconSize={14}
                     onApplied={() => setToolbarTick((t) => t + 1)}

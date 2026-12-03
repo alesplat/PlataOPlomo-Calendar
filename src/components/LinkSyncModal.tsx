@@ -73,7 +73,7 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
 }) => {
   const [step, setStep] = useState<'pick' | 'compare'>('pick');
   const [query, setQuery] = useState('');
-  const [selectedKeys, setSelectedKeys] = useState<string[]>([]);
+  const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [winnerKey, setWinnerKey] = useState<string>(source.key);
   const [submitting, setSubmitting] = useState(false);
 
@@ -82,6 +82,24 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
     sections.forEach((s) => m.set(s.id, s));
     return m;
   }, [sections]);
+
+  // Count active members per syncGroupId so we can detect items already synced 1-to-1
+  const syncGroupCounts = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const n of allNotes) {
+      if (n.deleted) continue;
+      if (n.syncGroupId) {
+        counts.set(n.syncGroupId, (counts.get(n.syncGroupId) || 0) + 1);
+      }
+      const blocks = extractAllDateBlocksWithIndex(n.contentHtml);
+      for (const blk of blocks) {
+        if (blk.syncGroupId) {
+          counts.set(blk.syncGroupId, (counts.get(blk.syncGroupId) || 0) + 1);
+        }
+      }
+    }
+    return counts;
+  }, [allNotes]);
 
   // Build list of all linkable candidates (notes + embedded date blocks) across all sections
   const candidates = useMemo<SyncLinkItem[]>(() => {
@@ -162,20 +180,22 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
     });
   }, [candidates, query]);
 
-  const selectedItems = useMemo(() => {
-    const map = new Map(candidates.map((c) => [c.key, c]));
-    return selectedKeys.map((k) => map.get(k)).filter((x): x is SyncLinkItem => Boolean(x));
-  }, [candidates, selectedKeys]);
+  const selectedItem = useMemo(
+    () => (selectedKey ? candidates.find((c) => c.key === selectedKey) || null : null),
+    [candidates, selectedKey]
+  );
 
-  const allInvolved = useMemo(() => [source, ...selectedItems], [source, selectedItems]);
+  const allInvolved = useMemo(
+    () => (selectedItem ? [source, selectedItem] : [source]),
+    [source, selectedItem]
+  );
 
   const toggleSelect = (key: string) => {
-    setSelectedKeys((prev) =>
-      prev.includes(key) ? prev.filter((k) => k !== key) : [...prev, key]
-    );
+    setSelectedKey((prev) => (prev === key ? null : key));
   };
 
   const handleConfirm = async () => {
+    if (!selectedItem) return;
     const winner = allInvolved.find((i) => i.key === winnerKey) || source;
     setSubmitting(true);
     try {
@@ -253,17 +273,17 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
               ) : (
                 filteredCandidates.map((item) => {
                   const pal = SECTION_PALETTES[item.sectionColor] || SECTION_PALETTES.slate;
-                  const alreadySameGroup = Boolean(
-                    source.syncGroupId && item.syncGroupId === source.syncGroupId
+                  const alreadySynced = Boolean(
+                    item.syncGroupId && (syncGroupCounts.get(item.syncGroupId) || 0) >= 2
                   );
-                  const isChecked = selectedKeys.includes(item.key);
+                  const isChecked = selectedKey === item.key;
                   return (
                     <button
                       key={item.key}
                       type="button"
-                      disabled={alreadySameGroup}
+                      disabled={alreadySynced}
                       className={`link-sync-item ${isChecked ? 'selected' : ''} ${
-                        alreadySameGroup ? 'already-linked' : ''
+                        alreadySynced ? 'already-linked' : ''
                       }`}
                       onClick={() => toggleSelect(item.key)}
                     >
@@ -292,9 +312,9 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
                               </>
                             )}
                           </span>
-                          {alreadySameGroup && (
+                          {alreadySynced && (
                             <span className="m3-dropdown-badge" style={{ color: 'var(--accent)' }}>
-                              Già collegato
+                              Già sincronizzato
                             </span>
                           )}
                         </div>
@@ -315,11 +335,9 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
 
             <div className="link-sync-footer">
               <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                {selectedItems.length === 0
-                  ? 'Seleziona una o più note / box data da collegare'
-                  : `${selectedItems.length} ${
-                      selectedItems.length === 1 ? 'elemento selezionato' : 'elementi selezionati'
-                    }`}
+                {selectedItem
+                  ? `Selezionato: ${selectedItem.title.trim() || 'Senza titolo'}`
+                  : 'Seleziona una nota o un box data da collegare'}
               </span>
               <div style={{ display: 'flex', gap: 8 }}>
                 <button type="button" className="pill-btn" onClick={onClose}>
@@ -328,13 +346,13 @@ export const LinkSyncModal: React.FC<LinkSyncModalProps> = ({
                 <button
                   type="button"
                   className="pill-btn primary"
-                  disabled={selectedItems.length === 0}
+                  disabled={!selectedItem}
                   onClick={() => {
                     setWinnerKey(source.key);
                     setStep('compare');
                   }}
                 >
-                  Confronta versioni ({allInvolved.length})
+                  Confronta le 2 versioni
                 </button>
               </div>
             </div>

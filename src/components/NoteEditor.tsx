@@ -68,6 +68,8 @@ import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
+import { TextAlignButton } from './TextAlignButton';
+import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { CalendarEvent, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
@@ -547,20 +549,30 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 </div>
               )}
             </div>
-            {onOpenLinkSync && (
-              <button
-                type="button"
-                className="pill-btn"
-                style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
-                title="Collega e sincronizza questa nota con altre note o box data"
-                onClick={() => {
-                  setHeaderMenu(null);
-                  onOpenLinkSync(note);
-                }}
-              >
-                <Link2 size={12} /> Collega
-              </button>
-            )}
+            {onOpenLinkSync &&
+              !(
+                note.syncGroupId &&
+                allNotes.some(
+                  (n) =>
+                    !n.deleted &&
+                    n.id !== note.id &&
+                    (n.syncGroupId === note.syncGroupId ||
+                      hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
+                )
+              ) && (
+                <button
+                  type="button"
+                  className="pill-btn"
+                  style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
+                  title="Collega e sincronizza questa nota con un'altra nota o box data"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    onOpenLinkSync(note);
+                  }}
+                >
+                  <Link2 size={12} /> Collega
+                </button>
+              )}
             <button
               type="button"
               className="icon-btn-sm"
@@ -625,7 +637,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             sections={sections}
             onJumpToNote={onJumpToNote}
             onUnlinkCopy={onUnlinkSyncedCopy}
-            onLinkMore={onOpenLinkSync ? () => onOpenLinkSync(note) : undefined}
           />
           <span className="meta-chip">
             <Check size={11} /> Salvato · {format(parseISO(note.updatedAt), 'HH:mm')}
@@ -903,6 +914,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           </button>
 
           <TextColorButtons editor={editor} iconSize={15} />
+          <TextAlignButton editor={editor} iconSize={15} />
 
           <span className="tb-divider" />
 

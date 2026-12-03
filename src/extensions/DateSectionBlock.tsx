@@ -790,19 +790,6 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                     <button
                       type="button"
                       role="menuitem"
-                      className="m3-dropdown-item"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={handleOpenLinkSync}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <Link2 size={12} />
-                        <span>Collega altra nota o box data...</span>
-                      </span>
-                    </button>
-
-                    <button
-                      type="button"
-                      role="menuitem"
                       className="m3-dropdown-item sync-unlink-btn"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={(e) => {
@@ -1108,16 +1095,18 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               )}
             </div>
 
-            {/* Link & Sync with other notes or date blocks */}
-            <button
-              type="button"
-              className="icon-btn-sm"
-              title="Collega e sincronizza questo box data con altre note o box data"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={handleOpenLinkSync}
-            >
-              <Link2 size={12} />
-            </button>
+            {/* Link & Sync (shown only when not already synced) */}
+            {!(syncGroupId && otherSyncedCopies.length > 0) && (
+              <button
+                type="button"
+                className="icon-btn-sm"
+                title="Collega e sincronizza questo box data con un'altra nota o box data"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={handleOpenLinkSync}
+              >
+                <Link2 size={12} />
+              </button>
+            )}
 
             {/* Export (.doc Word, .md, .txt) */}
             <div className="m3-dropdown-anchor">

@@ -4433,7 +4433,7 @@ body.is-resizing-pane * {
   pointer-events: none;
   transition: opacity 0.14s ease;
   z-index: 40;
-  max-width: min(92vw, 600px);
+  max-width: min(94vw, 680px);
   overflow-x: auto;
   scrollbar-width: none;
 }
@@ -4446,6 +4446,17 @@ body.is-resizing-pane * {
 .note-table-frame:hover .note-table-toolbar {
   opacity: 1;
   pointer-events: auto;
+}
+
+/* ==================== TEXT ALIGN BUTTON & MENU ==================== */
+.tb-align-trigger {
+  width: auto;
+  padding: 0 6px;
+  gap: 1px;
+}
+
+.align-picker-menu {
+  min-width: 175px;
 }
 
 /* ==================== TEXT COLOR & HIGHLIGHT ==================== */
