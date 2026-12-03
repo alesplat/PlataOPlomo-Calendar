@@ -292,10 +292,12 @@ export async function ensureFreshGoogleToken(
 
   googleRefreshInFlight = (async (): Promise<WebToken | null> => {
     try {
-      // 1. Permanent refresh via Cloudflare Worker (works even after days/weeks of inactivity)
+      // 1. Permanent refresh via Cloudflare Worker (works invisibly via fetch, zero popups)
       if (normalizedWorker) {
         const workerToken = await refreshGoogleTokenViaWorker(normalizedWorker, session);
         if (workerToken) return workerToken;
+        // Never flash a surprise GIS popup when the Cloudflare Worker is configured
+        return Date.now() < session.expiresAt ? session : null;
       }
 
       if (!clientId.trim()) {
