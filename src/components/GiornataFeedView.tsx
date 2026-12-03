@@ -26,11 +26,13 @@ import {
   ChevronLeft,
   ChevronRight,
   ChevronUp,
+  Code2,
   Copy,
   Download,
   FolderInput,
   ImagePlus,
   Italic,
+  Link2,
   List,
   Maximize2,
   Minimize2,
@@ -50,9 +52,11 @@ import {
   EDITOR_EXTENSIONS,
   FONT_FAMILY_OPTIONS,
   FONT_SIZES,
+  INCONSOLATA_FONT_FAMILY,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
+  insertCodeBoxIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
@@ -182,8 +186,11 @@ interface NoteQuickActionsProps {
   onOpenFullscreen?: (note: Note) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onMoveNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
+  onMoveNoteIntoNewNoteInSection?: (sourceNoteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
+  onCopyNoteIntoNewNoteInSection?: (sourceNoteId: string, targetSectionId: string) => void;
+  onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
@@ -195,8 +202,11 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   onOpenFullscreen,
   onMoveNoteToSection,
   onMoveNoteIntoNote,
+  onMoveNoteIntoNewNoteInSection,
   onCopyNoteToSection,
   onCopyNoteIntoNote,
+  onCopyNoteIntoNewNoteInSection,
+  onOpenLinkSync,
   onRequestDeleteNote,
 }) => {
   const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
@@ -265,7 +275,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         <button
           type="button"
           className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
-          title="Sposta in un'altra sezione o dentro una nota esistente"
+          title="Sposta in un'altra sezione o dentro una nota"
           onClick={() => {
             setMoveSectionId(null);
             setMenu((m) => (m === 'move' ? null : 'move'));
@@ -306,38 +316,58 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                   </span>
                 </button>
 
-                {onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0 && (
+                {(onMoveNoteIntoNewNoteInSection ||
+                  (onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0)) && (
                   <>
                     <div className="sync-copies-divider" />
                     <div className="m3-dropdown-header">Sposta come box data in:</div>
-                    <div className="m3-dropdown-scroll">
-                      {notesInSelectedMoveSection.map((target) => (
-                        <button
-                          key={target.id}
-                          type="button"
-                          role="menuitem"
-                          className="m3-dropdown-item"
-                          onClick={() => {
-                            setMenu(null);
-                            setMoveSectionId(null);
-                            onMoveNoteIntoNote(note.id, target.id);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                            <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
-                            <span
-                              style={{
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {target.title.trim() || 'Nota senza titolo'}
+                    {onMoveNoteIntoNewNoteInSection && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() => {
+                          setMenu(null);
+                          setMoveSectionId(null);
+                          onMoveNoteIntoNewNoteInSection(note.id, selectedMoveSection.id);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                        </span>
+                      </button>
+                    )}
+                    {onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0 && (
+                      <div className="m3-dropdown-scroll">
+                        {notesInSelectedMoveSection.map((target) => (
+                          <button
+                            key={target.id}
+                            type="button"
+                            role="menuitem"
+                            className="m3-dropdown-item"
+                            onClick={() => {
+                              setMenu(null);
+                              setMoveSectionId(null);
+                              onMoveNoteIntoNote(note.id, target.id);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                              <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                              <span
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {target.title.trim() || 'Nota senza titolo'}
+                              </span>
                             </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
               </>
@@ -353,11 +383,9 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                     {otherSections.map((sec) => {
                       const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
                       const isPinned = sec.isDefault || sec.id === 'giornata';
-                      const secNotesCount = allNotes.filter(
-                        (n) => !n.deleted && n.sectionId === sec.id && n.id !== note.id
-                      ).length;
                       const canDrillIn =
-                        !isPinned && Boolean(onMoveNoteIntoNote) && secNotesCount > 0;
+                        !isPinned &&
+                        Boolean(onMoveNoteIntoNote || onMoveNoteIntoNewNoteInSection);
                       return (
                         <button
                           key={sec.id}
@@ -396,7 +424,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         <button
           type="button"
           className={`icon-btn-sm ${menu === 'copy' ? 'active-tonal' : ''}`}
-          title="Copia in un'altra sezione o dentro una nota esistente"
+          title="Copia in un'altra sezione o dentro una nota"
           onClick={() => {
             setCopySectionId(null);
             setMenu((m) => (m === 'copy' ? null : 'copy'));
@@ -435,38 +463,58 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                   </span>
                 </button>
 
-                {onCopyNoteIntoNote && notesInSelectedCopySection.length > 0 && (
+                {(onCopyNoteIntoNewNoteInSection ||
+                  (onCopyNoteIntoNote && notesInSelectedCopySection.length > 0)) && (
                   <>
                     <div className="sync-copies-divider" />
                     <div className="m3-dropdown-header">Inserisci come box data in:</div>
-                    <div className="m3-dropdown-scroll">
-                      {notesInSelectedCopySection.map((target) => (
-                        <button
-                          key={target.id}
-                          type="button"
-                          role="menuitem"
-                          className="m3-dropdown-item"
-                          onClick={() => {
-                            setMenu(null);
-                            setCopySectionId(null);
-                            onCopyNoteIntoNote(note.id, target.id);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                            <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
-                            <span
-                              style={{
-                                whiteSpace: 'nowrap',
-                                overflow: 'hidden',
-                                textOverflow: 'ellipsis',
-                              }}
-                            >
-                              {target.title.trim() || 'Nota senza titolo'}
+                    {onCopyNoteIntoNewNoteInSection && (
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() => {
+                          setMenu(null);
+                          setCopySectionId(null);
+                          onCopyNoteIntoNewNoteInSection(note.id, selectedCopySection.id);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                        </span>
+                      </button>
+                    )}
+                    {onCopyNoteIntoNote && notesInSelectedCopySection.length > 0 && (
+                      <div className="m3-dropdown-scroll">
+                        {notesInSelectedCopySection.map((target) => (
+                          <button
+                            key={target.id}
+                            type="button"
+                            role="menuitem"
+                            className="m3-dropdown-item"
+                            onClick={() => {
+                              setMenu(null);
+                              setCopySectionId(null);
+                              onCopyNoteIntoNote(note.id, target.id);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                              <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                              <span
+                                style={{
+                                  whiteSpace: 'nowrap',
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                }}
+                              >
+                                {target.title.trim() || 'Nota senza titolo'}
+                              </span>
                             </span>
-                          </span>
-                        </button>
-                      ))}
-                    </div>
+                          </button>
+                        ))}
+                      </div>
+                    )}
                   </>
                 )}
               </>
@@ -478,10 +526,8 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                     const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
                     const isPinned = sec.isDefault || sec.id === 'giornata';
                     const isCurrent = sec.id === section.id;
-                    const secNotesCount = allNotes.filter(
-                      (n) => !n.deleted && n.sectionId === sec.id && n.id !== note.id
-                    ).length;
-                    const canDrillIn = !isPinned && Boolean(onCopyNoteIntoNote) && secNotesCount > 0;
+                    const canDrillIn =
+                      !isPinned && Boolean(onCopyNoteIntoNote || onCopyNoteIntoNewNoteInSection);
                     return (
                       <button
                         key={sec.id}
@@ -519,6 +565,22 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
           </div>
         )}
       </div>
+
+      {onOpenLinkSync && (
+        <button
+          type="button"
+          className="icon-btn-sm"
+          title="Collega e sincronizza con altre note o box data"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
+            setMenu(null);
+            onOpenLinkSync(note);
+          }}
+        >
+          <Link2 size={12} />
+        </button>
+      )}
 
       <div className="m3-dropdown-anchor">
         <button
@@ -604,10 +666,13 @@ interface GiornataFeedViewProps {
   onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onMoveNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
+  onMoveNoteIntoNewNoteInSection: (sourceNoteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
+  onCopyNoteIntoNewNoteInSection: (sourceNoteId: string, targetSectionId: string) => void;
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
+  onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
   onDiscardEmptyNote: (noteId: string) => void;
   eventTitleOverrides: Record<string, string>;
@@ -637,10 +702,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onCreateNoteForDate,
   onMoveNoteToSection,
   onMoveNoteIntoNote,
+  onMoveNoteIntoNewNoteInSection,
   onCopyNoteToSection,
   onCopyNoteIntoNote,
+  onCopyNoteIntoNewNoteInSection,
   onJumpToNote,
   onUnlinkSyncedCopy,
+  onOpenLinkSync,
   onRequestDeleteNote,
   onDiscardEmptyNote,
   eventTitleOverrides,
@@ -960,7 +1028,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       setSelectionFontSize(Number.isNaN(parsed) ? defaultNoteFontSize : parsed);
 
       const ffAttrs = ed.getAttributes('fontFamily');
-      setSelectionFontFamily(ffAttrs?.family ? String(ffAttrs.family) : defaultNoteFontFamily);
+      if (ffAttrs?.family) {
+        setSelectionFontFamily(String(ffAttrs.family));
+      } else if (ed.isActive('resizableTextBox', { isCode: true })) {
+        setSelectionFontFamily(INCONSOLATA_FONT_FAMILY);
+      } else {
+        setSelectionFontFamily(defaultNoteFontFamily);
+      }
 
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
@@ -981,7 +1055,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const attrs = activeEditor.getAttributes('fontSize');
     if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
     const ffAttrs = activeEditor.getAttributes('fontFamily');
-    if (!ffAttrs?.family) setSelectionFontFamily(defaultNoteFontFamily);
+    if (!ffAttrs?.family) {
+      setSelectionFontFamily(
+        activeEditor.isActive('resizableTextBox', { isCode: true })
+          ? INCONSOLATA_FONT_FAMILY
+          : defaultNoteFontFamily
+      );
+    }
     const pAttrs = activeEditor.getAttributes('paragraph');
     if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
   }, [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight, activeEditor]);
@@ -1533,13 +1613,30 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className={`tb-btn ${
-                editorReady && activeEditor?.isActive('resizableTextBox') ? 'active' : ''
+                editorReady &&
+                activeEditor?.isActive('resizableTextBox') &&
+                !activeEditor?.isActive('resizableTextBox', { isCode: true })
+                  ? 'active'
+                  : ''
               }`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => insertTextBoxIntoEditor(activeEditor)}
               title="Inserisci box di testo posizionabile"
             >
               <SquarePen size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${
+                editorReady && activeEditor?.isActive('resizableTextBox', { isCode: true })
+                  ? 'active'
+                  : ''
+              }`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insertCodeBoxIntoEditor(activeEditor)}
+              title="Inserisci sezione di codice (Inconsolata)"
+            >
+              <Code2 size={14} />
             </button>
           </div>
         </div>
@@ -1801,6 +1898,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   compact
                                   onJumpToNote={onJumpToNote}
                                   onUnlinkCopy={onUnlinkSyncedCopy}
+                                  onLinkMore={
+                                    onOpenLinkSync ? () => onOpenLinkSync(linkedNote) : undefined
+                                  }
                                 />
                               )}
                             </div>
@@ -1819,8 +1919,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onMoveNoteIntoNote={onMoveNoteIntoNote}
+                                onMoveNoteIntoNewNoteInSection={onMoveNoteIntoNewNoteInSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
+                                onCopyNoteIntoNewNoteInSection={onCopyNoteIntoNewNoteInSection}
+                                onOpenLinkSync={onOpenLinkSync}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             )}
@@ -1933,6 +2036,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               compact
                               onJumpToNote={onJumpToNote}
                               onUnlinkCopy={onUnlinkSyncedCopy}
+                              onLinkMore={onOpenLinkSync ? () => onOpenLinkSync(note) : undefined}
                             />
                             <input
                               ref={(el) => {
@@ -1974,8 +2078,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onMoveNoteIntoNote={onMoveNoteIntoNote}
+                                onMoveNoteIntoNewNoteInSection={onMoveNoteIntoNewNoteInSection}
                                 onCopyNoteToSection={onCopyNoteToSection}
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
+                                onCopyNoteIntoNewNoteInSection={onCopyNoteIntoNewNoteInSection}
+                                onOpenLinkSync={onOpenLinkSync}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             </div>
@@ -2070,6 +2177,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       onJumpToNote(target);
                     }}
                     onUnlinkCopy={onUnlinkSyncedCopy}
+                    onLinkMore={
+                      onOpenLinkSync
+                        ? () => {
+                            closeFullscreen();
+                            onOpenLinkSync(fsNote);
+                          }
+                        : undefined
+                    }
                   />
                 </div>
 
@@ -2087,11 +2202,27 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       closeFullscreen();
                       onMoveNoteIntoNote(srcId, targetId);
                     }}
+                    onMoveNoteIntoNewNoteInSection={(srcId, targetSec) => {
+                      closeFullscreen();
+                      onMoveNoteIntoNewNoteInSection(srcId, targetSec);
+                    }}
                     onCopyNoteToSection={onCopyNoteToSection}
                     onCopyNoteIntoNote={(srcId, targetId) => {
                       closeFullscreen();
                       onCopyNoteIntoNote(srcId, targetId);
                     }}
+                    onCopyNoteIntoNewNoteInSection={(srcId, targetSec) => {
+                      closeFullscreen();
+                      onCopyNoteIntoNewNoteInSection(srcId, targetSec);
+                    }}
+                    onOpenLinkSync={
+                      onOpenLinkSync
+                        ? (n) => {
+                            closeFullscreen();
+                            onOpenLinkSync(n);
+                          }
+                        : undefined
+                    }
                     onRequestDeleteNote={(n) => {
                       closeFullscreen();
                       onRequestDeleteNote(n);
@@ -2253,13 +2384,30 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <button
                     type="button"
                     className={`tb-btn ${
-                      editorReady && activeEditor?.isActive('resizableTextBox') ? 'active' : ''
+                      editorReady &&
+                      activeEditor?.isActive('resizableTextBox') &&
+                      !activeEditor?.isActive('resizableTextBox', { isCode: true })
+                        ? 'active'
+                        : ''
                     }`}
                     onMouseDown={(e) => e.preventDefault()}
                     onClick={() => insertTextBoxIntoEditor(activeEditor)}
                     title="Inserisci box di testo posizionabile"
                   >
                     <SquarePen size={14} />
+                  </button>
+                  <button
+                    type="button"
+                    className={`tb-btn ${
+                      editorReady && activeEditor?.isActive('resizableTextBox', { isCode: true })
+                        ? 'active'
+                        : ''
+                    }`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertCodeBoxIntoEditor(activeEditor)}
+                    title="Inserisci sezione di codice (Inconsolata)"
+                  >
+                    <Code2 size={14} />
                   </button>
                 </div>
               </div>

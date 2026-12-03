@@ -36,6 +36,7 @@ import {
   CalendarPlus,
   ImagePlus,
   SquarePen,
+  Code2,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -47,9 +48,11 @@ import {
   EDITOR_EXTENSIONS,
   FONT_FAMILY_OPTIONS,
   FONT_SIZES,
+  INCONSOLATA_FONT_FAMILY,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
+  insertCodeBoxIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
@@ -76,7 +79,7 @@ interface NoteEditorProps {
   sections: Section[];
   allNotes: Note[];
   selectedDateIso: string;
-  availableEvents: CalendarEvent[];
+  availableEvents?: CalendarEvent[];
   defaultNoteFontSize?: number;
   defaultNoteFontFamily?: string;
   defaultNoteLineHeight?: string;
@@ -88,6 +91,7 @@ interface NoteEditorProps {
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
+  onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
   onCreateNote: () => void;
 }
@@ -97,7 +101,6 @@ interface ActiveNoteEditorProps {
   section: Section;
   sections: Section[];
   allNotes: Note[];
-  availableEvents: CalendarEvent[];
   defaultNoteFontSize: number;
   defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
@@ -109,6 +112,7 @@ interface ActiveNoteEditorProps {
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
+  onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
@@ -117,7 +121,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   section,
   sections,
   allNotes,
-  availableEvents,
   defaultNoteFontSize,
   defaultNoteFontFamily,
   defaultNoteLineHeight,
@@ -129,6 +132,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   onCopyNoteToSection,
   onJumpToNote,
   onUnlinkSyncedCopy,
+  onOpenLinkSync,
   onRequestDeleteNote,
 }) => {
   // Locked note ID for the entire lifecycle of this keyed instance
@@ -138,7 +142,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const isApplyingRemoteRef = useRef<boolean>(false);
 
   const todayIso = format(new Date(), 'yyyy-MM-dd');
-  const [showEventPicker, setShowEventPicker] = useState(false);
   const [openMenu, setOpenMenu] = useState<
     'fontFamily' | 'fontSize' | 'lineHeight' | 'dateBlock' | null
   >(null);
@@ -207,7 +210,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       setSelectionFontSize(Number.isNaN(parsed) ? fallbackSize : parsed);
 
       const ffAttrs = ed.getAttributes('fontFamily');
-      setSelectionFontFamily(ffAttrs?.family ? String(ffAttrs.family) : defaultFontFamilyRef.current);
+      if (ffAttrs?.family) {
+        setSelectionFontFamily(String(ffAttrs.family));
+      } else if (ed.isActive('resizableTextBox', { isCode: true })) {
+        setSelectionFontFamily(INCONSOLATA_FONT_FAMILY);
+      } else {
+        setSelectionFontFamily(defaultFontFamilyRef.current);
+      }
 
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
@@ -234,7 +243,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     const attrs = editor.getAttributes('fontSize');
     if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
     const ffAttrs = editor.getAttributes('fontFamily');
-    if (!ffAttrs?.family) setSelectionFontFamily(defaultNoteFontFamily);
+    if (!ffAttrs?.family) {
+      setSelectionFontFamily(
+        editor.isActive('resizableTextBox', { isCode: true })
+          ? INCONSOLATA_FONT_FAMILY
+          : defaultNoteFontFamily
+      );
+    }
     const pAttrs = editor.getAttributes('paragraph');
     if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
   }, [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight, editor]);
@@ -531,6 +546,20 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 </div>
               )}
             </div>
+            {onOpenLinkSync && (
+              <button
+                type="button"
+                className="pill-btn"
+                style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
+                title="Collega e sincronizza questa nota con altre note o box data"
+                onClick={() => {
+                  setHeaderMenu(null);
+                  onOpenLinkSync(note);
+                }}
+              >
+                <Link2 size={12} /> Collega
+              </button>
+            )}
             <button
               type="button"
               className="icon-btn-sm"
@@ -595,6 +624,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             sections={sections}
             onJumpToNote={onJumpToNote}
             onUnlinkCopy={onUnlinkSyncedCopy}
+            onLinkMore={onOpenLinkSync ? () => onOpenLinkSync(note) : undefined}
           />
           <span className="meta-chip">
             <Check size={11} /> Salvato · {format(parseISO(note.updatedAt), 'HH:mm')}
@@ -923,12 +953,29 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
           <button
             type="button"
-            className={`tb-btn ${editor?.isActive('resizableTextBox') ? 'active' : ''}`}
+            className={`tb-btn ${
+              editor?.isActive('resizableTextBox') &&
+              !editor?.isActive('resizableTextBox', { isCode: true })
+                ? 'active'
+                : ''
+            }`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={() => insertTextBoxIntoEditor(editor)}
             title="Inserisci box di testo posizionabile"
           >
             <SquarePen size={15} />
+          </button>
+
+          <button
+            type="button"
+            className={`tb-btn ${
+              editor?.isActive('resizableTextBox', { isCode: true }) ? 'active' : ''
+            }`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insertCodeBoxIntoEditor(editor)}
+            title="Inserisci sezione di codice (Inconsolata)"
+          >
+            <Code2 size={15} />
           </button>
 
           <span className="tb-divider" />
@@ -939,7 +986,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               className={`tb-link-btn ${openMenu === 'dateBlock' ? 'active' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => {
-                setShowEventPicker(false);
                 if (openMenu === 'dateBlock') {
                   setOpenMenu(null);
                 } else {
@@ -1051,74 +1097,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               </div>
             )}
           </div>
-
-          <span className="tb-divider" />
-
-          <button
-            type="button"
-            className="tb-link-btn"
-            onClick={() => {
-              setOpenMenu(null);
-              setShowEventPicker((v) => !v);
-            }}
-          >
-            <Link2 size={13} />
-            {note.linkedEvent ? 'Cambia evento' : 'Collega evento'}
-          </button>
         </div>
-
-        {showEventPicker && (
-          <div className="event-popover">
-            <div
-              style={{
-                display: 'flex',
-                alignItems: 'center',
-                justifyContent: 'space-between',
-              }}
-            >
-              <span className="event-popover-title">Appuntamenti del giorno</span>
-              <button
-                type="button"
-                className="icon-btn-sm"
-                onClick={() => setShowEventPicker(false)}
-              >
-                <X size={13} />
-              </button>
-            </div>
-            {availableEvents.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 8px' }}>
-                Nessun appuntamento sincronizzato per questa data. Collega Google Calendar o
-                Microsoft Teams dalle Impostazioni.
-              </div>
-            ) : (
-              availableEvents.map((ev) => (
-                <button
-                  key={ev.id}
-                  type="button"
-                  className="cmd-item"
-                  onClick={() => {
-                    const patch: NotePatch = { linkedEvent: ev };
-                    if (!note.title.trim()) {
-                      patch.title = ev.title;
-                    }
-                    onPatchNote(lockedNoteId, patch);
-                    setShowEventPicker(false);
-                  }}
-                >
-                  <div>
-                    <div style={{ fontSize: 12.5, fontWeight: 600 }}>{ev.title}</div>
-                    <div style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                      {ev.startTime} – {ev.endTime}
-                    </div>
-                  </div>
-                  <span className={`provider-badge ${ev.provider}`}>
-                    {ev.provider === 'google' ? 'Google' : 'Teams'}
-                  </span>
-                </button>
-              ))
-            )}
-          </div>
-        )}
       </div>
 
       {/* Rich Text Body — inherits user-configured default font-size & line-height */}
@@ -1135,7 +1114,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   sections,
   allNotes,
   selectedDateIso,
-  availableEvents,
   defaultNoteFontSize = DEFAULT_SIZE,
   defaultNoteFontFamily = DEFAULT_FONT_FAMILY,
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
@@ -1147,6 +1125,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   onCopyNoteToSection,
   onJumpToNote,
   onUnlinkSyncedCopy,
+  onOpenLinkSync,
   onRequestDeleteNote,
   onCreateNote,
 }) => {
@@ -1204,7 +1183,6 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       section={section}
       sections={sections}
       allNotes={allNotes}
-      availableEvents={availableEvents}
       defaultNoteFontSize={defaultNoteFontSize}
       defaultNoteFontFamily={defaultNoteFontFamily}
       defaultNoteLineHeight={defaultNoteLineHeight}
@@ -1216,6 +1194,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       onCopyNoteToSection={onCopyNoteToSection}
       onJumpToNote={onJumpToNote}
       onUnlinkSyncedCopy={onUnlinkSyncedCopy}
+      onOpenLinkSync={onOpenLinkSync}
       onRequestDeleteNote={onRequestDeleteNote}
     />
   );

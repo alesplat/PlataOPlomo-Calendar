@@ -13,6 +13,7 @@ interface SyncedCopiesBadgeProps {
   compact?: boolean;
   onJumpToNote: (targetNote: Note) => void;
   onUnlinkCopy: (noteId: string) => void;
+  onLinkMore?: () => void;
 }
 
 export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
@@ -22,6 +23,7 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
   compact = false,
   onJumpToNote,
   onUnlinkCopy,
+  onLinkMore,
 }) => {
   const [open, setOpen] = useState(false);
   const anchorRef = useRef<HTMLDivElement | null>(null);
@@ -155,6 +157,23 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
           </div>
 
           <div className="sync-copies-divider" />
+
+          {onLinkMore && (
+            <button
+              type="button"
+              role="menuitem"
+              className="m3-dropdown-item"
+              onClick={() => {
+                setOpen(false);
+                onLinkMore();
+              }}
+            >
+              <span className="m3-dropdown-item-main">
+                <Link2 size={12} />
+                <span>Collega altra nota o box data...</span>
+              </span>
+            </button>
+          )}
 
           <button
             type="button"

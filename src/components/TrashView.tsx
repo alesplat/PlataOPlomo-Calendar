@@ -23,6 +23,24 @@ function daysRemaining(item: { deletedAt?: string | null; updatedAt: string }): 
   return Math.max(1, 30 - elapsedDays);
 }
 
+function getTrashedTimestamp(item: { deletedAt?: string | null; updatedAt: string }): number {
+  const ts = Date.parse(item.deletedAt || item.updatedAt);
+  return Number.isNaN(ts) ? 0 : ts;
+}
+
+function formatTrashedDateTime(item: { deletedAt?: string | null; updatedAt: string }): string {
+  const raw = item.deletedAt || item.updatedAt;
+  try {
+    const d = parseISO(raw);
+    if (!Number.isNaN(d.getTime())) {
+      return format(d, "d MMM yyyy 'alle' HH:mm", { locale: it });
+    }
+  } catch {
+    // ignore
+  }
+  return '';
+}
+
 export const TrashView: React.FC<TrashViewProps> = ({
   trashedSections,
   trashedNotes,
@@ -34,7 +52,13 @@ export const TrashView: React.FC<TrashViewProps> = ({
   onEmptyTrash,
 }) => {
   const sectionMap = new Map(allSections.map((s) => [s.id, s]));
-  const totalItems = trashedSections.length + trashedNotes.length;
+  const sortedTrashedSections = [...trashedSections].sort(
+    (a, b) => getTrashedTimestamp(b) - getTrashedTimestamp(a) || a.id.localeCompare(b.id)
+  );
+  const sortedTrashedNotes = [...trashedNotes].sort(
+    (a, b) => getTrashedTimestamp(b) - getTrashedTimestamp(a) || a.id.localeCompare(b.id)
+  );
+  const totalItems = sortedTrashedSections.length + sortedTrashedNotes.length;
 
   return (
     <main className="editor-sheet" style={{ flex: 1 }}>
@@ -111,14 +135,15 @@ export const TrashView: React.FC<TrashViewProps> = ({
           </div>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 22, maxWidth: 820 }}>
-            {trashedSections.length > 0 && (
+            {sortedTrashedSections.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="day-group-label" style={{ paddingLeft: 2 }}>
-                  Sezioni cestinate ({trashedSections.length})
+                  Sezioni cestinate ({sortedTrashedSections.length})
                 </div>
-                {trashedSections.map((sec) => {
+                {sortedTrashedSections.map((sec) => {
                   const pal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
                   const rem = daysRemaining(sec);
+                  const trashedAt = formatTrashedDateTime(sec);
                   return (
                     <div key={sec.id} className="account-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -126,6 +151,7 @@ export const TrashView: React.FC<TrashViewProps> = ({
                         <div style={{ minWidth: 0 }}>
                           <div style={{ fontWeight: 700, fontSize: 13.5 }}>{sec.name}</div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
+                            {trashedAt ? `Cestinata il ${trashedAt} · ` : ''}
                             Eliminazione automatica tra {rem} {rem === 1 ? 'giorno' : 'giorni'}
                           </div>
                         </div>
@@ -154,15 +180,16 @@ export const TrashView: React.FC<TrashViewProps> = ({
               </div>
             )}
 
-            {trashedNotes.length > 0 && (
+            {sortedTrashedNotes.length > 0 && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                 <div className="day-group-label" style={{ paddingLeft: 2 }}>
-                  Note cestinate ({trashedNotes.length})
+                  Note cestinate ({sortedTrashedNotes.length})
                 </div>
-                {trashedNotes.map((note) => {
+                {sortedTrashedNotes.map((note) => {
                   const sec = sectionMap.get(note.sectionId);
                   const rem = daysRemaining(note);
                   const dateLabel = format(parseISO(note.dateIso), 'd MMM yyyy', { locale: it });
+                  const trashedAt = formatTrashedDateTime(note);
                   return (
                     <div key={note.id} className="account-row">
                       <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0 }}>
@@ -180,8 +207,9 @@ export const TrashView: React.FC<TrashViewProps> = ({
                             {note.title.trim() || 'Nota senza titolo'}
                           </div>
                           <div style={{ fontSize: 11.5, color: 'var(--text-muted)' }}>
-                            {sec ? sec.name : 'Giornata'} · {dateLabel} · Eliminazione tra {rem}{' '}
-                            {rem === 1 ? 'giorno' : 'giorni'}
+                            {sec ? sec.name : 'Giornata'} · Nota del {dateLabel}
+                            {trashedAt ? ` · Cestinata il ${trashedAt}` : ''} · Eliminazione tra{' '}
+                            {rem} {rem === 1 ? 'giorno' : 'giorni'}
                           </div>
                         </div>
                       </div>

@@ -25,15 +25,22 @@ import {
 
 export type TextBoxAlign = ImageAlign;
 
+export const INCONSOLATA_FONT_FAMILY = '"Inconsolata", monospace';
+
 const DEFAULT_TEXTBOX_WIDTH = 280;
+const DEFAULT_CODEBOX_WIDTH = 360;
 const MIN_TEXTBOX_WIDTH = 120;
 const MIN_TEXTBOX_HEIGHT = 44;
 
 type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
-export function insertTextBoxIntoEditor(editor: Editor | null): void {
+export function insertTextBoxIntoEditor(
+  editor: Editor | null,
+  opts?: { code?: boolean }
+): void {
   if (!editor || editor.isDestroyed) return;
 
+  const isCode = Boolean(opts?.code);
   const { state } = editor;
   const tbType = state.schema.nodes.resizableTextBox;
   const pType = state.schema.nodes.paragraph;
@@ -41,11 +48,12 @@ export function insertTextBoxIntoEditor(editor: Editor | null): void {
 
   const textBoxNode = tbType.create(
     {
-      width: DEFAULT_TEXTBOX_WIDTH,
+      width: isCode ? DEFAULT_CODEBOX_WIDTH : DEFAULT_TEXTBOX_WIDTH,
       height: null,
       align: 'left',
       x: null,
       y: null,
+      isCode,
     },
     pType.create()
   );
@@ -87,6 +95,10 @@ export function insertTextBoxIntoEditor(editor: Editor | null): void {
   }
 }
 
+export function insertCodeBoxIntoEditor(editor: Editor | null): void {
+  insertTextBoxIntoEditor(editor, { code: true });
+}
+
 const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   node,
   selected,
@@ -95,8 +107,13 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   editor,
   getPos,
 }) => {
+  const isCode = Boolean(node.attrs.isCode);
   const storedWidth =
-    typeof node.attrs.width === 'number' ? node.attrs.width : DEFAULT_TEXTBOX_WIDTH;
+    typeof node.attrs.width === 'number'
+      ? node.attrs.width
+      : isCode
+        ? DEFAULT_CODEBOX_WIDTH
+        : DEFAULT_TEXTBOX_WIDTH;
   const storedHeight = typeof node.attrs.height === 'number' ? node.attrs.height : null;
   const align = (node.attrs.align as TextBoxAlign) || 'left';
   const storedX = typeof node.attrs.x === 'number' ? node.attrs.x : 0;
@@ -385,7 +402,11 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       style={wrapperStyle}
       data-align={align}
     >
-      <div ref={frameRef} className="note-textbox-frame" style={frameStyle}>
+      <div
+        ref={frameRef}
+        className={`note-textbox-frame ${isCode ? 'is-code-box' : ''}`}
+        style={frameStyle}
+      >
         {/* Invisible border grab zones (cursor turns into hand/grab near the box edges) */}
         <div
           className="note-textbox-border-grab border-top"
@@ -611,6 +632,11 @@ export const ResizableTextBox = Node.create({
         },
         renderHTML: (attributes) =>
           typeof attributes.y === 'number' ? { 'data-y': String(attributes.y) } : {},
+      },
+      isCode: {
+        default: false,
+        parseHTML: (element) => element.getAttribute('data-code-box') === 'true',
+        renderHTML: (attributes) => (attributes.isCode ? { 'data-code-box': 'true' } : {}),
       },
     };
   },

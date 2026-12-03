@@ -11,7 +11,12 @@ import { FontSize } from './FontSize';
 import { FontFamily } from './FontFamily';
 import { LineHeight } from './LineHeight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
-import { ResizableTextBox, insertTextBoxIntoEditor } from './ResizableTextBox';
+import {
+  ResizableTextBox,
+  insertTextBoxIntoEditor,
+  insertCodeBoxIntoEditor,
+  INCONSOLATA_FONT_FAMILY,
+} from './ResizableTextBox';
 import {
   MultiSelection,
   hasMultiSelection,
@@ -25,6 +30,8 @@ import { DateSectionBlock } from './DateSectionBlock';
 export {
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
+  insertCodeBoxIntoEditor,
+  INCONSOLATA_FONT_FAMILY,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
@@ -51,6 +58,7 @@ export const FONT_FAMILY_OPTIONS: FontFamilyOption[] = [
   { value: 'Verdana, Geneva, sans-serif', label: 'Verdana', cssFamily: 'Verdana, Geneva, sans-serif' },
   { value: 'Georgia, "Times New Roman", serif', label: 'Georgia', cssFamily: 'Georgia, "Times New Roman", serif' },
   { value: '"Times New Roman", Times, serif', label: 'Times New Roman', cssFamily: '"Times New Roman", Times, serif' },
+  { value: '"Inconsolata", monospace', label: 'Inconsolata', cssFamily: '"Inconsolata", monospace' },
   { value: '"Courier New", Consolas, monospace', label: 'Monospace', cssFamily: '"Courier New", Consolas, monospace' },
 ];
 

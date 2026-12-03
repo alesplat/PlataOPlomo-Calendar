@@ -240,3 +240,75 @@ export function insertDateBlockAtIndexInHtml(
 
   return container.innerHTML;
 }
+
+export interface IndexedDateBlockData {
+  blockIndex: number;
+  dateIso: string;
+  title: string;
+  innerHtml: string;
+  syncGroupId: string | null;
+  startTime?: string;
+  endTime?: string;
+}
+
+export function extractAllDateBlocksWithIndex(
+  html: string | undefined | null
+): IndexedDateBlockData[] {
+  if (!html || !html.includes('data-type="date-section"')) return [];
+  const container = parseHtmlContainer(html);
+  const blocks = container.querySelectorAll<HTMLElement>('div[data-type="date-section"]');
+  const result: IndexedDateBlockData[] = [];
+  blocks.forEach((el, idx) => {
+    result.push({
+      blockIndex: idx,
+      dateIso: el.getAttribute('data-date') || '',
+      title: el.getAttribute('data-title') || '',
+      innerHtml: el.innerHTML,
+      syncGroupId: el.getAttribute('data-sync-group') || null,
+      startTime: el.getAttribute('data-start-time') || undefined,
+      endTime: el.getAttribute('data-end-time') || undefined,
+    });
+  });
+  return result;
+}
+
+export function updateDateBlockAtIndexInHtml(
+  html: string,
+  blockIndex: number,
+  next: {
+    title?: string;
+    innerHtml?: string;
+    syncGroupId?: string | null;
+    startTime?: string | null;
+    endTime?: string | null;
+  }
+): string | null {
+  if (!html || !html.includes('data-type="date-section"')) return null;
+  const container = parseHtmlContainer(html);
+  const blocks = container.querySelectorAll<HTMLElement>('div[data-type="date-section"]');
+  const el = blocks[blockIndex];
+  if (!el) return null;
+
+  if (next.title !== undefined) {
+    if (next.title) el.setAttribute('data-title', next.title);
+    else el.removeAttribute('data-title');
+  }
+  if (next.syncGroupId !== undefined) {
+    if (next.syncGroupId) el.setAttribute('data-sync-group', next.syncGroupId);
+    else el.removeAttribute('data-sync-group');
+  }
+  if (next.startTime !== undefined) {
+    if (next.startTime) el.setAttribute('data-start-time', next.startTime);
+    else el.removeAttribute('data-start-time');
+  }
+  if (next.endTime !== undefined) {
+    if (next.endTime) el.setAttribute('data-end-time', next.endTime);
+    else el.removeAttribute('data-end-time');
+  }
+  if (next.innerHtml !== undefined) {
+    el.innerHTML = next.innerHtml.trim() ? next.innerHtml : '<p></p>';
+  }
+
+  return container.innerHTML;
+}
+

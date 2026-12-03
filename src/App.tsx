@@ -13,16 +13,19 @@ import { SECTION_PALETTES } from './theme';
 import {
   appendDateBlockToHtml,
   encodeTrashedDateBlockContent,
+  extractAllDateBlocksWithIndex,
   extractSyncedDateBlocks,
   hasSyncedDateBlock,
   insertDateBlockAtIndexInHtml,
   parseTrashedDateBlockContent,
+  updateDateBlockAtIndexInHtml,
   updateSyncedDateBlockInHtml,
 } from './utils/dateBlockSync';
 import { publishDateBlockContext } from './utils/dateBlockContext';
 import type {
   DateBlockActionEventDetail,
   DeleteDateBlockEventDetail,
+  OpenDateBlockLinkSyncEventDetail,
 } from './extensions/DateSectionBlock';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
@@ -31,6 +34,7 @@ import { CalendarColumn } from './components/CalendarColumn';
 import { NoteEditor, type NotePatch } from './components/NoteEditor';
 import { GiornataFeedView } from './components/GiornataFeedView';
 import { TrashView } from './components/TrashView';
+import { LinkSyncModal, type SyncLinkItem } from './components/LinkSyncModal';
 import {
   CommandPaletteModal,
   ConfirmModal,
@@ -165,6 +169,7 @@ export const App: React.FC = () => {
 
   const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
   const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
+  const [linkSyncSource, setLinkSyncSource] = useState<SyncLinkItem | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
 
@@ -716,11 +721,6 @@ export const App: React.FC = () => {
     return events.filter((e) => !hiddenSet.has(e.id));
   }, [events, hiddenEventIds]);
 
-  const eventsForSelectedDate = useMemo(
-    () => visibleEvents.filter((e) => e.dateIso === selectedDateIso),
-    [visibleEvents, selectedDateIso]
-  );
-
   // Synchronously resolve the active note with ZERO render lag
   const activeNote = useMemo(() => {
     if (isGiornataActive) {
@@ -1118,6 +1118,57 @@ export const App: React.FC = () => {
     [scheduleDriveSync, showToast]
   );
 
+  // Move a note into a brand-new empty note created on the spot inside a target section as a DateSectionBlock
+  const handleMoveNoteIntoNewNoteInSection = useCallback(
+    async (sourceNoteId: string, targetSectionId: string) => {
+      const sourceNote = allNotesRef.current.find((n) => n.id === sourceNoteId && !n.deleted);
+      const targetSec = allSectionsRef.current.find((s) => s.id === targetSectionId && !s.deleted);
+      if (!sourceNote || !targetSec) return;
+
+      const now = nextUpdatedAt(sourceNote.updatedAt);
+      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+      const contentHtml = appendDateBlockToHtml('', {
+        dateIso: sourceNote.dateIso,
+        title: blockTitle,
+        innerHtml: sourceNote.contentHtml,
+        syncGroupId: sourceNote.syncGroupId || null,
+        startTime: sourceNote.linkedEvent?.startTime || null,
+        endTime: sourceNote.linkedEvent?.endTime || null,
+      });
+
+      const newNote: Note = {
+        id: createId('note'),
+        sectionId: targetSectionId,
+        dateIso: sourceNote.dateIso,
+        title: '',
+        contentHtml,
+        linkedEvent: null,
+        syncGroupId: null,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+        deletedAt: null,
+      };
+
+      setAllNotes((prev) =>
+        sortNotesDeterministic([newNote, ...prev.filter((n) => n.id !== sourceNote.id)])
+      );
+      setIsTrashView(false);
+      setActiveSectionId(targetSectionId);
+      setSelectedDateIso(newNote.dateIso);
+      setActiveNoteId(newNote.id);
+      setFocusTitleNoteId(newNote.id);
+      setMobileNavOpen(false);
+      setMobileEditorOpen(true);
+
+      await backend.upsertNote(newNote);
+      await backend.permanentlyDeleteNote(sourceNote.id);
+      showToast(`Nuova nota creata in «${targetSec.name}» con il box data spostato`);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
+  );
+
   // Copy/Duplicate Note as a live-synced copy (editing any copy keeps all copies aligned)
   const handleCopyNoteToSection = useCallback(
     async (noteId: string, targetSectionId: string) => {
@@ -1231,6 +1282,210 @@ export const App: React.FC = () => {
         setMobileEditorOpen(true);
         setToast(null);
       });
+    },
+    [scheduleDriveSync, showToast]
+  );
+
+  // Copy a note into a brand-new empty note created on the spot inside a target section as a synced DateSectionBlock
+  const handleCopyNoteIntoNewNoteInSection = useCallback(
+    async (sourceNoteId: string, targetSectionId: string) => {
+      const sourceNote = allNotesRef.current.find((n) => n.id === sourceNoteId && !n.deleted);
+      const targetSec = allSectionsRef.current.find((s) => s.id === targetSectionId && !s.deleted);
+      if (!sourceNote || !targetSec) return;
+
+      const now = nextUpdatedAt(sourceNote.updatedAt);
+      const groupId = sourceNote.syncGroupId || createId('syncgrp');
+      const needsGroupAttach = !sourceNote.syncGroupId;
+      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+
+      const contentHtml = appendDateBlockToHtml('', {
+        dateIso: sourceNote.dateIso,
+        title: blockTitle,
+        innerHtml: sourceNote.contentHtml,
+        syncGroupId: groupId,
+        startTime: sourceNote.linkedEvent?.startTime || null,
+        endTime: sourceNote.linkedEvent?.endTime || null,
+      });
+
+      const newNote: Note = {
+        id: createId('note'),
+        sectionId: targetSectionId,
+        dateIso: sourceNote.dateIso,
+        title: '',
+        contentHtml,
+        linkedEvent: null,
+        syncGroupId: null,
+        createdAt: now,
+        updatedAt: now,
+        deleted: false,
+        deletedAt: null,
+      };
+
+      setAllNotes((prev) => {
+        const updatedPrev = needsGroupAttach
+          ? prev.map((n) =>
+              n.id === sourceNote.id
+                ? { ...n, syncGroupId: groupId, updatedAt: nextUpdatedAt(n.updatedAt, now) }
+                : n
+            )
+          : prev;
+        return sortNotesDeterministic([newNote, ...updatedPrev]);
+      });
+
+      setIsTrashView(false);
+      setActiveSectionId(targetSectionId);
+      setSelectedDateIso(newNote.dateIso);
+      setActiveNoteId(newNote.id);
+      setFocusTitleNoteId(newNote.id);
+      setMobileNavOpen(false);
+      setMobileEditorOpen(true);
+
+      if (needsGroupAttach) {
+        await backend.patchNote(sourceNote.id, { syncGroupId: groupId, updatedAt: now });
+      }
+      await backend.upsertNote(newNote);
+      showToast(`Nuova nota creata in «${targetSec.name}» con box data sincronizzato`);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync, showToast]
+  );
+
+  const openLinkSyncForNote = useCallback((note: Note) => {
+    const sec = allSectionsRef.current.find((s) => s.id === note.sectionId);
+    const isPinned = Boolean(sec && isPinnedSection(sec));
+    setLinkSyncSource({
+      key: `note:${note.id}`,
+      kind: 'note',
+      noteId: note.id,
+      sectionId: note.sectionId,
+      sectionName: sec?.name || 'Giornata',
+      sectionColor: sec?.color || 'slate',
+      isPinnedSection: isPinned,
+      dateIso: note.dateIso,
+      title: note.title.trim() || note.linkedEvent?.title || '',
+      contentHtml: note.contentHtml || '',
+      syncGroupId: note.syncGroupId || null,
+      startTime: note.linkedEvent?.startTime || null,
+      endTime: note.linkedEvent?.endTime || null,
+    });
+  }, []);
+
+  // Link & synchronize 2+ existing notes and/or date blocks using the user's chosen winning version
+  const handleConfirmLinkSync = useCallback(
+    async (items: SyncLinkItem[], winner: SyncLinkItem) => {
+      if (items.length < 2) return;
+
+      const targetGroupId =
+        winner.syncGroupId ||
+        items.find((i) => i.syncGroupId)?.syncGroupId ||
+        createId('syncgrp');
+
+      const absorbedGroupIds = new Set<string>([targetGroupId]);
+      for (const it of items) {
+        if (it.syncGroupId) absorbedGroupIds.add(it.syncGroupId);
+      }
+
+      const selectedStandaloneNoteIds = new Set<string>(
+        items.filter((i) => i.kind === 'note').map((i) => i.noteId)
+      );
+
+      const selectedBlocksByNoteId = new Map<string, Set<number>>();
+      for (const it of items) {
+        if (it.kind === 'date-block' && typeof it.blockIndex === 'number') {
+          const set = selectedBlocksByNoteId.get(it.noteId) || new Set<number>();
+          set.add(it.blockIndex);
+          selectedBlocksByNoteId.set(it.noteId, set);
+        }
+      }
+
+      const now = nextUpdatedAt();
+      const winnerTitle = winner.title || '';
+      const winnerHtml = winner.contentHtml || '';
+      const backendPatches: Array<{
+        id: string;
+        patch: Partial<Pick<Note, 'title' | 'contentHtml' | 'syncGroupId' | 'linkedEvent'>>;
+      }> = [];
+
+      setAllNotes((prev) =>
+        prev.map((n) => {
+          if (n.deleted) return n;
+
+          const isStandaloneInvolved =
+            selectedStandaloneNoteIds.has(n.id) ||
+            Boolean(n.syncGroupId && absorbedGroupIds.has(n.syncGroupId));
+
+          if (isStandaloneInvolved) {
+            const nextLinkedEvent =
+              n.linkedEvent && (winnerTitle || winner.startTime)
+                ? {
+                    ...n.linkedEvent,
+                    title: winnerTitle || n.linkedEvent.title,
+                    startTime: winner.startTime || n.linkedEvent.startTime,
+                    endTime: winner.startTime ? (winner.endTime ?? '') : n.linkedEvent.endTime,
+                  }
+                : n.linkedEvent;
+
+            const patch: Partial<
+              Pick<Note, 'title' | 'contentHtml' | 'syncGroupId' | 'linkedEvent'>
+            > = {
+              title: winnerTitle,
+              contentHtml: winnerHtml,
+              syncGroupId: targetGroupId,
+            };
+            if (nextLinkedEvent !== n.linkedEvent) {
+              patch.linkedEvent = nextLinkedEvent;
+            }
+            backendPatches.push({ id: n.id, patch });
+            return {
+              ...n,
+              ...patch,
+              updatedAt: nextUpdatedAt(n.updatedAt, now),
+            };
+          }
+
+          // Check embedded date blocks inside this note (both explicitly selected & existing synced siblings)
+          const explicitIndices = selectedBlocksByNoteId.get(n.id);
+          const allBlocks = extractAllDateBlocksWithIndex(n.contentHtml);
+          const matchingIndices = new Set<number>(explicitIndices ? Array.from(explicitIndices) : []);
+          for (const blk of allBlocks) {
+            if (blk.syncGroupId && absorbedGroupIds.has(blk.syncGroupId)) {
+              matchingIndices.add(blk.blockIndex);
+            }
+          }
+
+          if (matchingIndices.size > 0) {
+            let nextHtml = n.contentHtml || '';
+            for (const idx of matchingIndices) {
+              const updated = updateDateBlockAtIndexInHtml(nextHtml, idx, {
+                title: winnerTitle,
+                innerHtml: winnerHtml,
+                syncGroupId: targetGroupId,
+                startTime: winner.startTime !== undefined ? winner.startTime : undefined,
+                endTime: winner.endTime !== undefined ? winner.endTime : undefined,
+              });
+              if (updated !== null) {
+                nextHtml = updated;
+              }
+            }
+            if (nextHtml !== n.contentHtml) {
+              backendPatches.push({ id: n.id, patch: { contentHtml: nextHtml } });
+              return {
+                ...n,
+                contentHtml: nextHtml,
+                updatedAt: nextUpdatedAt(n.updatedAt, now),
+              };
+            }
+          }
+
+          return n;
+        })
+      );
+
+      for (const entry of backendPatches) {
+        await backend.patchNote(entry.id, { ...entry.patch, updatedAt: now });
+      }
+      scheduleDriveSync();
+      showToast(`${items.length} elementi collegati e sincronizzati`);
     },
     [scheduleDriveSync, showToast]
   );
@@ -1430,6 +1685,48 @@ export const App: React.FC = () => {
         return;
       }
 
+      if (detail.action === 'move-into-new-note' && detail.targetSectionId) {
+        const targetSec = allSectionsRef.current.find(
+          (s) => s.id === detail.targetSectionId && !s.deleted
+        );
+        if (!targetSec) return;
+        const now = nextUpdatedAt();
+        const contentHtml = appendDateBlockToHtml('', {
+          dateIso: detail.dateIso,
+          title: detail.title,
+          innerHtml: detail.contentHtml || '',
+          syncGroupId: detail.syncGroupId || null,
+          startTime: detail.startTime || null,
+          endTime: detail.endTime || null,
+        });
+        const newNote: Note = {
+          id: createId('note'),
+          sectionId: targetSec.id,
+          dateIso: detail.dateIso,
+          title: '',
+          contentHtml,
+          linkedEvent: null,
+          syncGroupId: null,
+          createdAt: now,
+          updatedAt: now,
+          deleted: false,
+          deletedAt: null,
+        };
+        detail.onRemoveBlock();
+        setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
+        setIsTrashView(false);
+        setActiveSectionId(targetSec.id);
+        setSelectedDateIso(newNote.dateIso);
+        setActiveNoteId(newNote.id);
+        setFocusTitleNoteId(newNote.id);
+        setMobileNavOpen(false);
+        setMobileEditorOpen(true);
+        await backend.upsertNote(newNote);
+        scheduleDriveSync();
+        showToast(`Nuova nota creata in «${targetSec.name}» con il box data spostato`);
+        return;
+      }
+
       if (detail.action === 'copy-to-section' && detail.targetSectionId) {
         const targetSec = allSectionsRef.current.find(
           (s) => s.id === detail.targetSectionId && !s.deleted
@@ -1498,7 +1795,80 @@ export const App: React.FC = () => {
             setToast(null);
           }
         );
+        return;
       }
+
+      if (detail.action === 'copy-into-new-note' && detail.targetSectionId) {
+        const targetSec = allSectionsRef.current.find(
+          (s) => s.id === detail.targetSectionId && !s.deleted
+        );
+        if (!targetSec) return;
+        const now = nextUpdatedAt();
+        const groupId = detail.syncGroupId || createId('syncgrp');
+        if (!detail.syncGroupId) {
+          detail.onAttachSyncGroup(groupId);
+        }
+        const contentHtml = appendDateBlockToHtml('', {
+          dateIso: detail.dateIso,
+          title: detail.title,
+          innerHtml: detail.contentHtml || '',
+          syncGroupId: groupId,
+          startTime: detail.startTime || null,
+          endTime: detail.endTime || null,
+        });
+        const newNote: Note = {
+          id: createId('note'),
+          sectionId: targetSec.id,
+          dateIso: detail.dateIso,
+          title: '',
+          contentHtml,
+          linkedEvent: null,
+          syncGroupId: null,
+          createdAt: now,
+          updatedAt: now,
+          deleted: false,
+          deletedAt: null,
+        };
+        setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
+        setIsTrashView(false);
+        setActiveSectionId(targetSec.id);
+        setSelectedDateIso(newNote.dateIso);
+        setActiveNoteId(newNote.id);
+        setFocusTitleNoteId(newNote.id);
+        setMobileNavOpen(false);
+        setMobileEditorOpen(true);
+        await backend.upsertNote(newNote);
+        scheduleDriveSync();
+        showToast(`Nuova nota creata in «${targetSec.name}» con box data sincronizzato`);
+      }
+    };
+
+    const onOpenLinkSync = (ev: Event) => {
+      const detail = (ev as CustomEvent<OpenDateBlockLinkSyncEventDetail>).detail;
+      if (!detail) return;
+      const parentId = detail.parentNoteId || resolvedActiveNoteId;
+      if (!parentId) return;
+      const parentNote = allNotesRef.current.find((n) => n.id === parentId && !n.deleted);
+      if (!parentNote) return;
+      const sec = allSectionsRef.current.find((s) => s.id === parentNote.sectionId);
+      const isPinned = Boolean(sec && isPinnedSection(sec));
+      setLinkSyncSource({
+        key: `block:${parentNote.id}:${detail.blockIndex}`,
+        kind: 'date-block',
+        noteId: parentNote.id,
+        blockIndex: detail.blockIndex,
+        sectionId: parentNote.sectionId,
+        sectionName: sec?.name || 'Sezione',
+        sectionColor: sec?.color || 'slate',
+        isPinnedSection: isPinned,
+        parentNoteTitle: parentNote.title.trim() || 'Nota senza titolo',
+        dateIso: detail.dateIso || parentNote.dateIso,
+        title: detail.title || '',
+        contentHtml: detail.contentHtml || '',
+        syncGroupId: detail.syncGroupId || null,
+        startTime: detail.startTime || null,
+        endTime: detail.endTime || null,
+      });
     };
 
     const onJumpSyncGroup = (ev: Event) => {
@@ -1527,12 +1897,14 @@ export const App: React.FC = () => {
 
     window.addEventListener('giorno:delete-date-block', onDeleteDateBlock);
     window.addEventListener('giorno:date-block-action', onDateBlockAction);
+    window.addEventListener('giorno:open-link-sync', onOpenLinkSync);
     window.addEventListener('giorno:jump-sync-group', onJumpSyncGroup);
     window.addEventListener('giorno:jump-sync-note', onJumpSyncNote);
     window.addEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
     return () => {
       window.removeEventListener('giorno:delete-date-block', onDeleteDateBlock);
       window.removeEventListener('giorno:date-block-action', onDateBlockAction);
+      window.removeEventListener('giorno:open-link-sync', onOpenLinkSync);
       window.removeEventListener('giorno:jump-sync-group', onJumpSyncGroup);
       window.removeEventListener('giorno:jump-sync-note', onJumpSyncNote);
       window.removeEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
@@ -2279,10 +2651,13 @@ export const App: React.FC = () => {
             onCreateNoteForDate={(dateIso, linkedEvent) => handleCreateNote(linkedEvent, dateIso)}
             onMoveNoteToSection={handleMoveNoteToSection}
             onMoveNoteIntoNote={handleMoveNoteIntoNote}
+            onMoveNoteIntoNewNoteInSection={handleMoveNoteIntoNewNoteInSection}
             onCopyNoteToSection={handleCopyNoteToSection}
             onCopyNoteIntoNote={handleCopyNoteIntoNote}
+            onCopyNoteIntoNewNoteInSection={handleCopyNoteIntoNewNoteInSection}
             onJumpToNote={handleJumpToNote}
             onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
+            onOpenLinkSync={openLinkSyncForNote}
             onRequestDeleteNote={handleRequestDeleteNote}
             onDiscardEmptyNote={handleDiscardEmptyNote}
             eventTitleOverrides={eventTitleOverrides}
@@ -2332,7 +2707,6 @@ export const App: React.FC = () => {
               sections={sections}
               allNotes={notes}
               selectedDateIso={selectedDateIso}
-              availableEvents={eventsForSelectedDate}
               defaultNoteFontSize={defaultNoteFontSize}
               defaultNoteFontFamily={defaultNoteFontFamily}
               defaultNoteLineHeight={defaultNoteLineHeight}
@@ -2344,6 +2718,7 @@ export const App: React.FC = () => {
               onCopyNoteToSection={handleCopyNoteToSection}
               onJumpToNote={handleJumpToNote}
               onUnlinkSyncedCopy={handleUnlinkSyncedCopy}
+              onOpenLinkSync={openLinkSyncForNote}
               onRequestDeleteNote={handleRequestDeleteNote}
               onCreateNote={() => handleCreateNote()}
             />
@@ -2360,6 +2735,16 @@ export const App: React.FC = () => {
             </button>
           )}
         </div>
+      )}
+
+      {linkSyncSource && (
+        <LinkSyncModal
+          source={linkSyncSource}
+          allNotes={notes}
+          sections={sections}
+          onClose={() => setLinkSyncSource(null)}
+          onConfirmLink={handleConfirmLinkSync}
+        />
       )}
 
       {showSearch && (

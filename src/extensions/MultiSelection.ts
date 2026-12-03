@@ -1,6 +1,6 @@
 import { Extension, type Editor } from '@tiptap/core';
-import { Plugin, PluginKey, type EditorState } from '@tiptap/pm/state';
-import { DOMSerializer } from '@tiptap/pm/model';
+import { Plugin, PluginKey, TextSelection, type EditorState } from '@tiptap/pm/state';
+import { DOMSerializer, type Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
 export interface TextRange {
@@ -14,12 +14,15 @@ interface MultiSelectionState {
 
 interface MultiSelectionMeta {
   add?: TextRange;
+  addMany?: TextRange[];
   clear?: boolean;
   keep?: boolean;
   set?: TextRange[];
 }
 
 export const multiSelectionPluginKey = new PluginKey<MultiSelectionState>('multiSelection');
+
+const WORD_CHAR_RE = /[\p{L}\p{N}_]/u;
 
 function normalizeRanges(ranges: TextRange[], docSize: number): TextRange[] {
   const valid = ranges
@@ -40,6 +43,61 @@ function normalizeRanges(ranges: TextRange[], docSize: number): TextRange[] {
     }
   }
   return merged;
+}
+
+function findWordRangeAtPos(doc: PMNode, pos: number): TextRange | null {
+  const clamped = Math.max(0, Math.min(doc.content.size, pos));
+  const $pos = doc.resolve(clamped);
+  if (!$pos.parent.isTextblock) return null;
+
+  const parentStart = $pos.start();
+  const offsetInParent = $pos.parentOffset;
+
+  // Build exact character-by-character text buffer with exact doc positions
+  const chars: string[] = [];
+  const positions: number[] = [];
+  $pos.parent.forEach((child, childOffset) => {
+    if (child.isText && child.text) {
+      for (let i = 0; i < child.text.length; i++) {
+        chars.push(child.text[i]);
+        positions.push(parentStart + childOffset + i);
+      }
+    } else {
+      chars.push('\u0000');
+      positions.push(parentStart + childOffset);
+    }
+  });
+
+  if (chars.length === 0) return null;
+
+  // Locate index corresponding to offsetInParent
+  let idx = positions.findIndex((p) => p >= parentStart + offsetInParent);
+  if (idx === -1) idx = chars.length - 1;
+
+  // If clicked immediately after a word (e.g. space or end of line), snap left into that word
+  if (!WORD_CHAR_RE.test(chars[idx]) && idx > 0 && WORD_CHAR_RE.test(chars[idx - 1])) {
+    idx = idx - 1;
+  }
+
+  if (!WORD_CHAR_RE.test(chars[idx])) {
+    // Select contiguous non-word non-null punctuation/space if not on a word
+    if (chars[idx] === '\u0000') return null;
+    const p = positions[idx];
+    return { from: p, to: p + 1 };
+  }
+
+  let startIdx = idx;
+  let endIdx = idx;
+  while (startIdx > 0 && WORD_CHAR_RE.test(chars[startIdx - 1])) {
+    startIdx--;
+  }
+  while (endIdx + 1 < chars.length && WORD_CHAR_RE.test(chars[endIdx + 1])) {
+    endIdx++;
+  }
+
+  const from = positions[startIdx];
+  const to = positions[endIdx] + 1;
+  return from < to ? { from, to } : null;
 }
 
 export function getAllSelectedRanges(state: EditorState): TextRange[] {
@@ -227,6 +285,13 @@ export const MultiSelection = Extension.create({
               );
             }
 
+            if (meta?.addMany && meta.addMany.length > 0) {
+              nextRanges = normalizeRanges(
+                [...nextRanges, ...meta.addMany],
+                newState.doc.content.size
+              );
+            }
+
             return nextRanges === prev.ranges ? prev : { ranges: nextRanges };
           },
         },
@@ -246,18 +311,123 @@ export const MultiSelection = Extension.create({
           handleDOMEvents: {
             mousedown(view, event) {
               if (event.button !== 0) return false;
+              const targetEl = event.target as HTMLElement | null;
+              if (
+                targetEl?.closest(
+                  'button, input, select, textarea, .note-image-toolbar, .note-date-block-header'
+                )
+              ) {
+                return false;
+              }
+
               const pluginState = multiSelectionPluginKey.getState(view.state);
               const { selection } = view.state;
 
               if (event.ctrlKey || event.metaKey) {
+                // Take deterministic control of Ctrl+Click / Ctrl+Double-Click / Ctrl+Drag
+                // so browser quirks never break Word-style multi-selection.
+                event.preventDefault();
+                view.focus();
+
+                const hit = view.posAtCoords({ left: event.clientX, top: event.clientY });
+                if (!hit) return true;
+
+                const toAdd: TextRange[] = [];
                 if (!selection.empty) {
-                  view.dispatch(
-                    view.state.tr.setMeta(multiSelectionPluginKey, {
-                      add: { from: selection.from, to: selection.to },
-                    } satisfies MultiSelectionMeta)
-                  );
+                  toAdd.push({ from: selection.from, to: selection.to });
                 }
-                return false;
+
+                // Ctrl + Double-Click -> select ONLY the clicked word and preserve previous highlights
+                if (event.detail === 2) {
+                  const wordRange = findWordRangeAtPos(view.state.doc, hit.pos);
+                  if (wordRange) {
+                    toAdd.push(wordRange);
+                    let tr = view.state.tr.setMeta(multiSelectionPluginKey, {
+                      addMany: toAdd,
+                      keep: true,
+                    } satisfies MultiSelectionMeta);
+                    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(wordRange.to)));
+                    view.dispatch(tr);
+                  } else if (toAdd.length > 0) {
+                    view.dispatch(
+                      view.state.tr.setMeta(multiSelectionPluginKey, {
+                        addMany: toAdd,
+                        keep: true,
+                      } satisfies MultiSelectionMeta)
+                    );
+                  }
+                  return true;
+                }
+
+                // Ctrl + Triple-Click -> select the full paragraph and preserve previous highlights
+                if (event.detail >= 3) {
+                  const $pos = view.state.doc.resolve(hit.pos);
+                  if ($pos.parent.isTextblock && $pos.start() < $pos.end()) {
+                    const paraRange = { from: $pos.start(), to: $pos.end() };
+                    toAdd.push(paraRange);
+                    let tr = view.state.tr.setMeta(multiSelectionPluginKey, {
+                      addMany: toAdd,
+                      keep: true,
+                    } satisfies MultiSelectionMeta);
+                    tr = tr.setSelection(TextSelection.near(tr.doc.resolve(paraRange.to)));
+                    view.dispatch(tr);
+                  }
+                  return true;
+                }
+
+                // Ctrl + Single-Click / Drag -> save any existing selection, then track live drag
+                const anchorPos = hit.pos;
+                let initTr = view.state.tr.setSelection(
+                  TextSelection.near(view.state.doc.resolve(anchorPos))
+                );
+                if (toAdd.length > 0) {
+                  initTr = initTr.setMeta(multiSelectionPluginKey, {
+                    addMany: toAdd,
+                    keep: true,
+                  } satisfies MultiSelectionMeta);
+                }
+                view.dispatch(initTr);
+
+                let didDrag = false;
+                let latestHeadPos = anchorPos;
+
+                const onMouseMove = (moveEv: MouseEvent) => {
+                  const moveHit = view.posAtCoords({ left: moveEv.clientX, top: moveEv.clientY });
+                  if (!moveHit) return;
+                  if (moveHit.pos !== anchorPos) didDrag = true;
+                  if (moveHit.pos === latestHeadPos) return;
+                  latestHeadPos = moveHit.pos;
+                  const maxPos = view.state.doc.content.size;
+                  const clampedAnchor = Math.max(0, Math.min(maxPos, anchorPos));
+                  const clampedHead = Math.max(0, Math.min(maxPos, latestHeadPos));
+                  const tr = view.state.tr
+                    .setSelection(TextSelection.create(view.state.doc, clampedAnchor, clampedHead))
+                    .setMeta(multiSelectionPluginKey, { keep: true } satisfies MultiSelectionMeta);
+                  view.dispatch(tr);
+                };
+
+                const onMouseUp = () => {
+                  window.removeEventListener('mousemove', onMouseMove);
+                  window.removeEventListener('mouseup', onMouseUp);
+                  if (didDrag && latestHeadPos !== anchorPos) {
+                    const maxPos = view.state.doc.content.size;
+                    const from = Math.max(0, Math.min(maxPos, Math.min(anchorPos, latestHeadPos)));
+                    const to = Math.max(0, Math.min(maxPos, Math.max(anchorPos, latestHeadPos)));
+                    if (from < to) {
+                      const tr = view.state.tr
+                        .setSelection(TextSelection.near(view.state.doc.resolve(to)))
+                        .setMeta(multiSelectionPluginKey, {
+                          add: { from, to },
+                          keep: true,
+                        } satisfies MultiSelectionMeta);
+                      view.dispatch(tr);
+                    }
+                  }
+                };
+
+                window.addEventListener('mousemove', onMouseMove);
+                window.addEventListener('mouseup', onMouseUp);
+                return true;
               }
 
               if (pluginState && pluginState.ranges.length > 0) {

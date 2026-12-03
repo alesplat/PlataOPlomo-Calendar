@@ -65,7 +65,13 @@ export interface DeleteDateBlockEventDetail {
 }
 
 export interface DateBlockActionEventDetail {
-  action: 'move-to-section' | 'move-into-note' | 'copy-to-section' | 'copy-into-note';
+  action:
+    | 'move-to-section'
+    | 'move-into-note'
+    | 'move-into-new-note'
+    | 'copy-to-section'
+    | 'copy-into-note'
+    | 'copy-into-new-note';
   targetSectionId?: string;
   targetNoteId?: string;
   dateIso: string;
@@ -76,6 +82,17 @@ export interface DateBlockActionEventDetail {
   endTime?: string | null;
   onAttachSyncGroup: (groupId: string) => void;
   onRemoveBlock: () => void;
+}
+
+export interface OpenDateBlockLinkSyncEventDetail {
+  parentNoteId: string;
+  blockIndex: number;
+  dateIso: string;
+  title: string;
+  contentHtml: string;
+  syncGroupId: string | null;
+  startTime?: string | null;
+  endTime?: string | null;
 }
 
 function todayIsoString(): string {
@@ -265,7 +282,13 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     setMenu(null);
     setMoveSectionId(null);
     setCopySectionId(null);
-    if (action === 'move-to-section' || action === 'move-into-note') setIsFullscreen(false);
+    if (
+      action === 'move-to-section' ||
+      action === 'move-into-note' ||
+      action === 'move-into-new-note'
+    ) {
+      setIsFullscreen(false);
+    }
     const detail: DateBlockActionEventDetail = {
       action,
       ...targets,
@@ -280,6 +303,44 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     };
     window.dispatchEvent(
       new CustomEvent<DateBlockActionEventDetail>('giorno:date-block-action', { detail })
+    );
+  };
+
+  const handleOpenLinkSync = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    setMenu(null);
+    setIsFullscreen(false);
+
+    let blockIndex = 0;
+    try {
+      const myPos = typeof getPos === 'function' ? getPos() : undefined;
+      if (typeof myPos === 'number') {
+        let count = 0;
+        editor.state.doc.descendants((n, pos) => {
+          if (n.type.name === 'dateSectionBlock' && pos < myPos) {
+            count += 1;
+          }
+          return true;
+        });
+        blockIndex = count;
+      }
+    } catch {
+      blockIndex = 0;
+    }
+
+    const detail: OpenDateBlockLinkSyncEventDetail = {
+      parentNoteId: activeNoteId || '',
+      blockIndex,
+      dateIso,
+      title,
+      contentHtml: serializeInnerHtml(),
+      syncGroupId,
+      startTime,
+      endTime,
+    };
+    window.dispatchEvent(
+      new CustomEvent<OpenDateBlockLinkSyncEventDetail>('giorno:open-link-sync', { detail })
     );
   };
 
@@ -729,6 +790,19 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                     <button
                       type="button"
                       role="menuitem"
+                      className="m3-dropdown-item"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={handleOpenLinkSync}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <Link2 size={12} />
+                        <span>Collega altra nota o box data...</span>
+                      </span>
+                    </button>
+
+                    <button
+                      type="button"
+                      role="menuitem"
                       className="m3-dropdown-item sync-unlink-btn"
                       onMouseDown={(e) => e.preventDefault()}
                       onClick={(e) => {
@@ -807,37 +881,50 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                           </span>
                         </span>
                       </button>
+                      <div className="sync-copies-divider" />
+                      <div className="m3-dropdown-header">Sposta come box data in:</div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() =>
+                          dispatchAction('move-into-new-note', {
+                            targetSectionId: selectedMoveSection.id,
+                          })
+                        }
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                        </span>
+                      </button>
                       {notesInSelectedMoveSection.length > 0 && (
-                        <>
-                          <div className="sync-copies-divider" />
-                          <div className="m3-dropdown-header">Sposta come box data in:</div>
-                          <div className="m3-dropdown-scroll">
-                            {notesInSelectedMoveSection.map((target) => (
-                              <button
-                                key={target.id}
-                                type="button"
-                                role="menuitem"
-                                className="m3-dropdown-item"
-                                onClick={() =>
-                                  dispatchAction('move-into-note', { targetNoteId: target.id })
-                                }
-                              >
-                                <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                                  <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
-                                  <span
-                                    style={{
-                                      whiteSpace: 'nowrap',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                    }}
-                                  >
-                                    {target.title.trim() || 'Nota senza titolo'}
-                                  </span>
+                        <div className="m3-dropdown-scroll">
+                          {notesInSelectedMoveSection.map((target) => (
+                            <button
+                              key={target.id}
+                              type="button"
+                              role="menuitem"
+                              className="m3-dropdown-item"
+                              onClick={() =>
+                                dispatchAction('move-into-note', { targetNoteId: target.id })
+                              }
+                            >
+                              <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                                <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                                <span
+                                  style={{
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {target.title.trim() || 'Nota senza titolo'}
                                 </span>
-                              </button>
-                            ))}
-                          </div>
-                        </>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </>
                   ) : (
@@ -847,10 +934,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                         {sections.map((sec) => {
                           const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
                           const isPinned = sec.isDefault || sec.id === 'giornata';
-                          const secNotesCount = allNotes.filter(
-                            (n) => !n.deleted && n.sectionId === sec.id && n.id !== activeNoteId
-                          ).length;
-                          const canDrillIn = !isPinned && secNotesCount > 0;
+                          const canDrillIn = !isPinned;
                           return (
                             <button
                               key={sec.id}
@@ -934,37 +1018,50 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                           </span>
                         </span>
                       </button>
+                      <div className="sync-copies-divider" />
+                      <div className="m3-dropdown-header">Inserisci come box data in:</div>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        className="m3-dropdown-item"
+                        onClick={() =>
+                          dispatchAction('copy-into-new-note', {
+                            targetSectionId: selectedCopySection.id,
+                          })
+                        }
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                        </span>
+                      </button>
                       {notesInSelectedCopySection.length > 0 && (
-                        <>
-                          <div className="sync-copies-divider" />
-                          <div className="m3-dropdown-header">Inserisci come box data in:</div>
-                          <div className="m3-dropdown-scroll">
-                            {notesInSelectedCopySection.map((target) => (
-                              <button
-                                key={target.id}
-                                type="button"
-                                role="menuitem"
-                                className="m3-dropdown-item"
-                                onClick={() =>
-                                  dispatchAction('copy-into-note', { targetNoteId: target.id })
-                                }
-                              >
-                                <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                                  <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
-                                  <span
-                                    style={{
-                                      whiteSpace: 'nowrap',
-                                      overflow: 'hidden',
-                                      textOverflow: 'ellipsis',
-                                    }}
-                                  >
-                                    {target.title.trim() || 'Nota senza titolo'}
-                                  </span>
+                        <div className="m3-dropdown-scroll">
+                          {notesInSelectedCopySection.map((target) => (
+                            <button
+                              key={target.id}
+                              type="button"
+                              role="menuitem"
+                              className="m3-dropdown-item"
+                              onClick={() =>
+                                dispatchAction('copy-into-note', { targetNoteId: target.id })
+                              }
+                            >
+                              <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                                <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                                <span
+                                  style={{
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {target.title.trim() || 'Nota senza titolo'}
                                 </span>
-                              </button>
-                            ))}
-                          </div>
-                        </>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
                       )}
                     </>
                   ) : (
@@ -974,10 +1071,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                         {sections.map((sec) => {
                           const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
                           const isPinned = sec.isDefault || sec.id === 'giornata';
-                          const secNotesCount = allNotes.filter(
-                            (n) => !n.deleted && n.sectionId === sec.id && n.id !== activeNoteId
-                          ).length;
-                          const canDrillIn = !isPinned && secNotesCount > 0;
+                          const canDrillIn = !isPinned;
                           return (
                             <button
                               key={sec.id}
@@ -1013,6 +1107,17 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* Link & Sync with other notes or date blocks */}
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Collega e sincronizza questo box data con altre note o box data"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={handleOpenLinkSync}
+            >
+              <Link2 size={12} />
+            </button>
 
             {/* Export (.doc Word, .md, .txt) */}
             <div className="m3-dropdown-anchor">
