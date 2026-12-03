@@ -44,7 +44,7 @@ export interface FontFamilyOption {
 export const DEFAULT_FONT_FAMILY = 'default';
 
 export const FONT_FAMILY_OPTIONS: FontFamilyOption[] = [
-  { value: 'default', label: 'Predefinito', cssFamily: 'var(--font-sans)' },
+  { value: 'default', label: 'Inter', cssFamily: 'var(--font-sans)' },
   { value: '"Segoe UI", system-ui, sans-serif', label: 'Segoe UI', cssFamily: '"Segoe UI", system-ui, sans-serif' },
   { value: 'Calibri, "Trebuchet MS", sans-serif', label: 'Calibri', cssFamily: 'Calibri, "Trebuchet MS", sans-serif' },
   { value: 'Arial, Helvetica, sans-serif', label: 'Arial', cssFamily: 'Arial, Helvetica, sans-serif' },

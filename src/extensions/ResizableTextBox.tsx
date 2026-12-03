@@ -419,7 +419,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
           onMouseDown={(e) => e.preventDefault()}
         >
           <span
-            className={`note-img-drag-handle ${isFree ? 'is-free-handle' : ''}`}
+            className="note-img-drag-grip"
             title="Trascina il box di testo ovunque nella nota"
             onPointerDown={startBorderOrFreeMove}
           >

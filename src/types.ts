@@ -104,4 +104,5 @@ export interface UiSettings {
   notesColWidth: number;
   eventTitleOverrides: Record<string, string>;
   eventTimeOverrides: Record<string, EventTimeOverride>;
+  hiddenEventIds: string[];
 }

@@ -776,22 +776,26 @@ interface ConfirmModalProps {
   title: string;
   message: string;
   confirmLabel?: string;
+  secondaryLabel?: string;
   danger?: boolean;
   onCancel: () => void;
   onConfirm: () => void;
+  onSecondary?: () => void;
 }
 
 export const ConfirmModal: React.FC<ConfirmModalProps> = ({
   title,
   message,
   confirmLabel = 'Conferma',
+  secondaryLabel,
   danger = true,
   onCancel,
   onConfirm,
+  onSecondary,
 }) => {
   return (
     <div className="modal-overlay" onClick={onCancel}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 420 }}>
+      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 460 }}>
         <div className="modal-header">
           <h2 className="modal-title">{title}</h2>
           <button type="button" className="icon-btn-sm" onClick={onCancel}>
@@ -801,10 +805,30 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
         <p style={{ margin: 0, fontSize: 13, color: 'var(--text-secondary)', lineHeight: 1.55 }}>
           {message}
         </p>
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 6 }}>
+        <div
+          style={{
+            display: 'flex',
+            justifyContent: 'flex-end',
+            flexWrap: 'wrap',
+            gap: 8,
+            marginTop: 6,
+          }}
+        >
           <button type="button" className="pill-btn" onClick={onCancel}>
             Annulla
           </button>
+          {secondaryLabel && onSecondary && (
+            <button
+              type="button"
+              className="pill-btn tonal"
+              onClick={() => {
+                onSecondary();
+                onCancel();
+              }}
+            >
+              {secondaryLabel}
+            </button>
+          )}
           <button
             type="button"
             className="pill-btn primary"

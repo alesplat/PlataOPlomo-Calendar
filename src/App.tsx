@@ -75,7 +75,9 @@ interface ConfirmDialogState {
   title: string;
   message: string;
   confirmLabel: string;
+  secondaryLabel?: string;
   onConfirm: () => void;
+  onSecondary?: () => void;
 }
 
 interface ToastBannerState {
@@ -172,6 +174,10 @@ export const App: React.FC = () => {
   const syncQueuedRef = useRef<boolean>(false);
   const lastSyncCompletedMsRef = useRef<number>(0);
 
+  const [hiddenEventIds, setHiddenEventIds] = useState<string[]>(initialUi.hiddenEventIds || []);
+  const hiddenEventIdsRef = useRef<string[]>(hiddenEventIds);
+  hiddenEventIdsRef.current = hiddenEventIds;
+
   // Live refs so callbacks never read stale closures
   const allNotesRef = useRef<Note[]>(allNotes);
   allNotesRef.current = allNotes;
@@ -190,6 +196,7 @@ export const App: React.FC = () => {
     setNotesColWidth(ui.notesColWidth);
     setEventTitleOverrides(ui.eventTitleOverrides);
     setEventTimeOverrides(ui.eventTimeOverrides);
+    setHiddenEventIds(ui.hiddenEventIds || []);
   }, []);
 
   const showToast = useCallback(
@@ -703,9 +710,15 @@ export const App: React.FC = () => {
     });
   }, [notes, activeSection.id, isGiornataActive]);
 
+  const visibleEvents = useMemo(() => {
+    if (hiddenEventIds.length === 0) return events;
+    const hiddenSet = new Set(hiddenEventIds);
+    return events.filter((e) => !hiddenSet.has(e.id));
+  }, [events, hiddenEventIds]);
+
   const eventsForSelectedDate = useMemo(
-    () => events.filter((e) => e.dateIso === selectedDateIso),
-    [events, selectedDateIso]
+    () => visibleEvents.filter((e) => e.dateIso === selectedDateIso),
+    [visibleEvents, selectedDateIso]
   );
 
   // Synchronously resolve the active note with ZERO render lag
@@ -1526,26 +1539,51 @@ export const App: React.FC = () => {
     };
   }, [activeSection.id, resolvedActiveNoteId, handleJumpToNote, scheduleDriveSync, showToast]);
 
-  // Move Note to Trash (with confirmation)
+  // Move Note to Trash (with confirmation; for calendar-imported notes ask whether to clear content only or remove the whole calendar block)
   const handleRequestDeleteNote = useCallback(
     (note: Note) => {
+      const trashNoteOnly = async () => {
+        const now = nextUpdatedAt(note.updatedAt);
+        setAllNotes((prev) =>
+          prev.map((n) =>
+            n.id === note.id
+              ? { ...n, deleted: true, deletedAt: now, updatedAt: nextUpdatedAt(n.updatedAt, now) }
+              : n
+          )
+        );
+        if (resolvedActiveNoteId === note.id) setActiveNoteId(null);
+        await backend.deleteNote(note.id);
+        scheduleDriveSync();
+      };
+
+      if (note.linkedEvent) {
+        const eventId = note.linkedEvent.id;
+        const label = note.title.trim() || note.linkedEvent.title || 'Appuntamento';
+        setConfirmDialog({
+          title: 'Eliminare la nota del calendario?',
+          message: `Per «${label}» puoi cancellare solo il contenuto scritto (mantenendo il blocco dell'appuntamento nella giornata) oppure spostare nel Cestino l'intera nota rimuovendo anche il blocco del calendario.`,
+          secondaryLabel: 'Cancella solo il contenuto',
+          confirmLabel: 'Rimuovi intera nota',
+          onSecondary: trashNoteOnly,
+          onConfirm: async () => {
+            await trashNoteOnly();
+            const cur = hiddenEventIdsRef.current;
+            if (!cur.includes(eventId)) {
+              const next = [...cur, eventId];
+              setHiddenEventIds(next);
+              backend.patchUiSettings({ hiddenEventIds: next });
+              scheduleDriveSync();
+            }
+          },
+        });
+        return;
+      }
+
       setConfirmDialog({
         title: 'Spostare la nota nel Cestino?',
         message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà spostata nel Cestino. Potrai recuperarla entro 30 giorni prima della cancellazione automatica.`,
         confirmLabel: 'Sposta nel Cestino',
-        onConfirm: async () => {
-          const now = nextUpdatedAt(note.updatedAt);
-          setAllNotes((prev) =>
-            prev.map((n) =>
-              n.id === note.id
-                ? { ...n, deleted: true, deletedAt: now, updatedAt: nextUpdatedAt(n.updatedAt, now) }
-                : n
-            )
-          );
-          if (resolvedActiveNoteId === note.id) setActiveNoteId(null);
-          await backend.deleteNote(note.id);
-          scheduleDriveSync();
-        },
+        onConfirm: trashNoteOnly,
       });
     },
     [resolvedActiveNoteId, scheduleDriveSync]
@@ -1750,6 +1788,12 @@ export const App: React.FC = () => {
     async (noteId: string) => {
       const trashed = allNotesRef.current.find((n) => n.id === noteId);
       const parsedBlock = parseTrashedDateBlockContent(trashed?.contentHtml);
+
+      if (trashed?.linkedEvent?.id && hiddenEventIdsRef.current.includes(trashed.linkedEvent.id)) {
+        const nextHidden = hiddenEventIdsRef.current.filter((id) => id !== trashed.linkedEvent!.id);
+        setHiddenEventIds(nextHidden);
+        backend.patchUiSettings({ hiddenEventIds: nextHidden });
+      }
 
       if (trashed && parsedBlock) {
         const parentNote = allNotesRef.current.find(
@@ -2228,7 +2272,7 @@ export const App: React.FC = () => {
             selectedDateIso={selectedDateIso}
             onSelectDate={setSelectedDateIso}
             notesInSection={notesInActiveSection}
-            allEvents={events}
+            allEvents={visibleEvents}
             activeNoteId={resolvedActiveNoteId}
             onSelectNote={setActiveNoteId}
             onPatchNote={handlePatchNote}
@@ -2393,8 +2437,10 @@ export const App: React.FC = () => {
           title={confirmDialog.title}
           message={confirmDialog.message}
           confirmLabel={confirmDialog.confirmLabel}
+          secondaryLabel={confirmDialog.secondaryLabel}
           onCancel={() => setConfirmDialog(null)}
           onConfirm={confirmDialog.onConfirm}
+          onSecondary={confirmDialog.onSecondary}
         />
       )}
     </div>

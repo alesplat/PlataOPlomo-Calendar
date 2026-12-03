@@ -198,6 +198,7 @@ function buildDefaultUiSettings(): UiSettings {
     notesColWidth,
     eventTitleOverrides,
     eventTimeOverrides,
+    hiddenEventIds: [],
   };
 }
 
@@ -249,6 +250,9 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
       raw.eventTimeOverrides && typeof raw.eventTimeOverrides === 'object'
         ? { ...raw.eventTimeOverrides }
         : base.eventTimeOverrides,
+    hiddenEventIds: Array.isArray(raw.hiddenEventIds)
+      ? Array.from(new Set(raw.hiddenEventIds.filter((id): id is string => typeof id === 'string' && Boolean(id))))
+      : base.hiddenEventIds,
   };
 }
 
