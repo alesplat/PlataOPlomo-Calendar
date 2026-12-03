@@ -73,6 +73,7 @@ import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
+import { TextColorButtons } from './TextColorButtons';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -1200,11 +1201,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       <div className="giornata-sticky-header">
         <div className="giornata-header-bar">
           <div className="giornata-header-left" ref={calPopoverRef}>
-            <div className="giornata-title-badge">
-              <CalendarDays size={15} />
-              <span>Giornata</span>
-            </div>
-
             <button
               type="button"
               className={`pill-btn tonal giornata-date-pill ${showCalendarPopover ? 'open' : ''}`}
@@ -1553,6 +1549,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Strikethrough size={14} />
             </button>
+
+            <TextColorButtons
+              editor={activeEditor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
 
             <span className="tb-divider" />
 
@@ -2351,6 +2353,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <Strikethrough size={14} />
                   </button>
+                  <TextColorButtons
+                    editor={activeEditor}
+                    iconSize={14}
+                    onApplied={() => setToolbarTick((t) => t + 1)}
+                  />
                   <span className="tb-divider" />
                   <button
                     type="button"

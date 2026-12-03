@@ -182,6 +182,48 @@ export function setFontFamilyAcrossSelections(editor: Editor, family: string | n
   return true;
 }
 
+export function setTextColorAcrossSelections(editor: Editor, color: string | null): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const { state, view } = editor;
+  const markType = state.schema.marks.textColor;
+  if (!markType) return false;
+
+  const ranges = getAllSelectedRanges(state);
+  if (ranges.length === 0) return false;
+
+  let tr = state.tr.setMeta(multiSelectionPluginKey, { keep: true } satisfies MultiSelectionMeta);
+  for (const r of ranges) {
+    tr = tr.removeMark(r.from, r.to, markType);
+    if (color) {
+      tr = tr.addMark(r.from, r.to, markType.create({ color }));
+    }
+  }
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
+export function setTextHighlightAcrossSelections(editor: Editor, color: string | null): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const { state, view } = editor;
+  const markType = state.schema.marks.textHighlight;
+  if (!markType) return false;
+
+  const ranges = getAllSelectedRanges(state);
+  if (ranges.length === 0) return false;
+
+  let tr = state.tr.setMeta(multiSelectionPluginKey, { keep: true } satisfies MultiSelectionMeta);
+  for (const r of ranges) {
+    tr = tr.removeMark(r.from, r.to, markType);
+    if (color) {
+      tr = tr.addMark(r.from, r.to, markType.create({ color }));
+    }
+  }
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
 export function setLineHeightAcrossSelections(editor: Editor, lineHeight: string | null): boolean {
   if (!editor || editor.isDestroyed) return false;
   const { state, view } = editor;

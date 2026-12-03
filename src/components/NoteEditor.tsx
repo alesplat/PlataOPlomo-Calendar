@@ -67,6 +67,7 @@ import {
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
+import { TextColorButtons } from './TextColorButtons';
 import type { CalendarEvent, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
@@ -900,6 +901,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <Strikethrough size={15} />
           </button>
+
+          <TextColorButtons editor={editor} iconSize={15} />
 
           <span className="tb-divider" />
 

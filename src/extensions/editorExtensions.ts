@@ -2,15 +2,16 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
 import { TextSelection } from '@tiptap/pm/state';
 import { FontSize } from './FontSize';
 import { FontFamily } from './FontFamily';
 import { LineHeight } from './LineHeight';
+import { TextColor } from './TextColor';
+import { TextHighlight } from './TextHighlight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
-import { ResizableTable } from './ResizableTable';
+import { ResizableTable, ResizableTableRow } from './ResizableTable';
 import {
   ResizableTextBox,
   insertTextBoxIntoEditor,
@@ -23,6 +24,8 @@ import {
   setFontFamilyAcrossSelections,
   setFontSizeAcrossSelections,
   setLineHeightAcrossSelections,
+  setTextColorAcrossSelections,
+  setTextHighlightAcrossSelections,
   toggleMarkAcrossSelections,
 } from './MultiSelection';
 import { DateSectionBlock } from './DateSectionBlock';
@@ -37,6 +40,8 @@ export {
   setFontSizeAcrossSelections,
   setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
+  setTextColorAcrossSelections,
+  setTextHighlightAcrossSelections,
 };
 
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
@@ -137,6 +142,8 @@ export const EDITOR_EXTENSIONS = [
   FontSize,
   FontFamily,
   LineHeight,
+  TextColor,
+  TextHighlight,
   TaskList,
   SmartTaskItem.configure({
     nested: true,
@@ -144,7 +151,7 @@ export const EDITOR_EXTENSIONS = [
   ResizableTable.configure({
     resizable: false,
   }),
-  TableRow,
+  ResizableTableRow,
   TableHeader,
   TableCell,
   ResizableImage,
