@@ -4027,3 +4027,99 @@ body.is-resizing-pane * {
   cursor: col-resize;
 }
 
+/* ==================== POSITIONABLE TEXT BOX (IMAGE-LIKE LOGIC) ==================== */
+.note-textbox-node {
+  display: flex;
+  margin: 8px 0 12px;
+  max-width: 100%;
+  user-select: text;
+}
+
+.note-textbox-node.align-left {
+  justify-content: flex-start;
+}
+
+.note-textbox-node.align-center {
+  justify-content: center;
+}
+
+.note-textbox-node.align-right {
+  justify-content: flex-end;
+}
+
+.note-textbox-node.align-float-left {
+  float: left;
+  display: block;
+  margin: 4px 16px 10px 0;
+  max-width: 75%;
+}
+
+.note-textbox-node.align-float-right {
+  float: right;
+  display: block;
+  margin: 4px 0 10px 16px;
+  max-width: 75%;
+}
+
+.note-textbox-node.align-free {
+  display: block;
+  margin: 0;
+  max-width: calc(100% - 8px);
+}
+
+.note-textbox-frame {
+  position: relative;
+  max-width: 100%;
+  min-width: 120px;
+  min-height: 44px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  background: var(--surface-sheet, var(--surface));
+  border: 1.5px solid var(--outline);
+  box-shadow: var(--shadow-sm);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+.note-textbox-node.is-selected .note-textbox-frame,
+.note-textbox-frame:hover {
+  border-color: var(--accent, var(--primary));
+}
+
+.note-textbox-node.is-selected .note-textbox-frame {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--primary)) 18%, transparent);
+}
+
+.note-textbox-node.is-moving-free .note-textbox-frame {
+  box-shadow: var(--shadow-md);
+  opacity: 0.95;
+}
+
+.note-textbox-toolbar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+}
+
+.note-textbox-toolbar.visible,
+.note-textbox-frame:hover .note-textbox-toolbar {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.note-textbox-content {
+  outline: none;
+  min-height: 22px;
+  user-select: text;
+}
+
+.note-textbox-content > p:last-child {
+  margin-bottom: 0;
+}
+
+/* ==================== WORD-STYLE CTRL MULTI-SELECTION ==================== */
+.multi-selection-range {
+  background: color-mix(in srgb, var(--accent, var(--primary)) 28%, transparent);
+  border-radius: 2px;
+}
+
+

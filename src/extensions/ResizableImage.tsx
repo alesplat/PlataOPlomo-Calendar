@@ -32,16 +32,18 @@ let internalCutImage: {
   y: number | null;
 } | null = null;
 
-function getPositioningContainer(el: HTMLElement | null): HTMLElement | null {
+export function getPositioningContainer(el: HTMLElement | null): HTMLElement | null {
   if (!el) return null;
   return (el.closest('.note-date-block-content') ||
     el.closest('.ProseMirror')) as HTMLElement | null;
 }
 
-function syncEditorMinHeightForFreeImages(containerEl: HTMLElement | null) {
+export function syncEditorMinHeightForFreeImages(containerEl: HTMLElement | null) {
   if (!containerEl) return;
   const freeNodes = Array.from(
-    containerEl.querySelectorAll<HTMLElement>('.note-image-node.align-free')
+    containerEl.querySelectorAll<HTMLElement>(
+      '.note-image-node.align-free, .note-textbox-node.align-free'
+    )
   ).filter((nodeEl) => getPositioningContainer(nodeEl) === containerEl);
   if (freeNodes.length === 0) {
     containerEl.style.minHeight = '';

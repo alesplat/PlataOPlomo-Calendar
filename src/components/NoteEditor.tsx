@@ -35,6 +35,7 @@ import {
   CalendarDays,
   CalendarPlus,
   ImagePlus,
+  SquarePen,
   ChevronLeft,
   ChevronRight,
 } from 'lucide-react';
@@ -46,6 +47,11 @@ import {
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
+  insertTextBoxIntoEditor,
+  hasMultiSelection,
+  toggleMarkAcrossSelections,
+  setFontSizeAcrossSelections,
+  setLineHeightAcrossSelections,
 } from '../extensions/editorExtensions';
 import {
   exportSingleNoteMarkdown,
@@ -241,6 +247,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     const clamped = Math.min(36, Math.max(10, nextPx));
     setSelectionFontSize(clamped);
     if (!editor) return;
+    if (hasMultiSelection(editor)) {
+      setFontSizeAcrossSelections(editor, clamped === defaultNoteFontSize ? null : `${clamped}px`);
+      return;
+    }
     if (clamped === defaultNoteFontSize) {
       editor.chain().focus().unsetFontSize().run();
     } else {
@@ -251,6 +261,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const applySelectionLineHeight = (nextLh: string) => {
     setSelectionLineHeight(nextLh);
     if (!editor) return;
+    if (hasMultiSelection(editor)) {
+      setLineHeightAcrossSelections(editor, nextLh === defaultNoteLineHeight ? null : nextLh);
+      return;
+    }
     if (nextLh === defaultNoteLineHeight) {
       editor.chain().focus().unsetLineHeight().run();
     } else {
@@ -700,7 +714,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             type="button"
             className={`tb-btn ${editor?.isActive('bold') ? 'active' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor?.chain().focus().toggleBold().run()}
+            onClick={() => {
+              if (!editor) return;
+              if (hasMultiSelection(editor)) {
+                toggleMarkAcrossSelections(editor, 'bold');
+              } else {
+                editor.chain().focus().toggleBold().run();
+              }
+            }}
             title="Grassetto (Ctrl+B)"
           >
             <Bold size={15} />
@@ -709,7 +730,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             type="button"
             className={`tb-btn ${editor?.isActive('italic') ? 'active' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor?.chain().focus().toggleItalic().run()}
+            onClick={() => {
+              if (!editor) return;
+              if (hasMultiSelection(editor)) {
+                toggleMarkAcrossSelections(editor, 'italic');
+              } else {
+                editor.chain().focus().toggleItalic().run();
+              }
+            }}
             title="Corsivo (Ctrl+I)"
           >
             <Italic size={15} />
@@ -718,7 +746,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             type="button"
             className={`tb-btn ${editor?.isActive('underline') ? 'active' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor?.chain().focus().toggleUnderline().run()}
+            onClick={() => {
+              if (!editor) return;
+              if (hasMultiSelection(editor)) {
+                toggleMarkAcrossSelections(editor, 'underline');
+              } else {
+                editor.chain().focus().toggleUnderline().run();
+              }
+            }}
             title="Sottolineato (Ctrl+U)"
           >
             <UnderlineIcon size={15} />
@@ -727,7 +762,14 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             type="button"
             className={`tb-btn ${editor?.isActive('strike') ? 'active' : ''}`}
             onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor?.chain().focus().toggleStrike().run()}
+            onClick={() => {
+              if (!editor) return;
+              if (hasMultiSelection(editor)) {
+                toggleMarkAcrossSelections(editor, 'strike');
+              } else {
+                editor.chain().focus().toggleStrike().run();
+              }
+            }}
             title="Barrato (Ctrl+Shift+S)"
           >
             <Strikethrough size={15} />
@@ -782,6 +824,16 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           />
 
           <TableMenuButton editor={editor} />
+
+          <button
+            type="button"
+            className={`tb-btn ${editor?.isActive('resizableTextBox') ? 'active' : ''}`}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={() => insertTextBoxIntoEditor(editor)}
+            title="Inserisci box di testo posizionabile"
+          >
+            <SquarePen size={15} />
+          </button>
 
           <span className="tb-divider" />
 

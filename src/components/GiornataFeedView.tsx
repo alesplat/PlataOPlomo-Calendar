@@ -37,6 +37,7 @@ import {
   Minus,
   PenLine,
   Plus,
+  SquarePen,
   Strikethrough,
   Trash2,
   Underline as UnderlineIcon,
@@ -49,6 +50,11 @@ import {
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
+  insertTextBoxIntoEditor,
+  hasMultiSelection,
+  toggleMarkAcrossSelections,
+  setFontSizeAcrossSelections,
+  setLineHeightAcrossSelections,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import {
@@ -67,7 +73,9 @@ const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
 function isHtmlEmpty(html: string | undefined | null): boolean {
   if (!html) return true;
-  if (/<img\b/i.test(html) || /<table\b/i.test(html)) return false;
+  if (/<img\b/i.test(html) || /<table\b/i.test(html) || /data-note-textbox/i.test(html)) {
+    return false;
+  }
   const text = html
     .replace(/<[^>]+>/g, '')
     .replace(/&nbsp;/gi, ' ')
@@ -981,10 +989,34 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     [onSelectDate, onSelectNote]
   );
 
+  const toggleActiveMark = (mark: 'bold' | 'italic' | 'underline' | 'strike') => {
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    if (hasMultiSelection(activeEditor)) {
+      toggleMarkAcrossSelections(activeEditor, mark);
+    } else if (mark === 'bold') {
+      activeEditor.chain().focus().toggleBold().run();
+    } else if (mark === 'italic') {
+      activeEditor.chain().focus().toggleItalic().run();
+    } else if (mark === 'underline') {
+      activeEditor.chain().focus().toggleUnderline().run();
+    } else {
+      activeEditor.chain().focus().toggleStrike().run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
   const applySelectionFontSize = (nextPx: number) => {
     const clamped = Math.min(36, Math.max(10, nextPx));
     setSelectionFontSize(clamped);
     if (!activeEditor || activeEditor.isDestroyed) return;
+    if (hasMultiSelection(activeEditor)) {
+      setFontSizeAcrossSelections(
+        activeEditor,
+        clamped === defaultNoteFontSize ? null : `${clamped}px`
+      );
+      setToolbarTick((t) => t + 1);
+      return;
+    }
     if (clamped === defaultNoteFontSize) {
       activeEditor.chain().focus().unsetFontSize().run();
     } else {
@@ -996,6 +1028,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const applySelectionLineHeight = (nextLh: string) => {
     setSelectionLineHeight(nextLh);
     if (!activeEditor || activeEditor.isDestroyed) return;
+    if (hasMultiSelection(activeEditor)) {
+      setLineHeightAcrossSelections(
+        activeEditor,
+        nextLh === defaultNoteLineHeight ? null : nextLh
+      );
+      setToolbarTick((t) => t + 1);
+      return;
+    }
     if (nextLh === defaultNoteLineHeight) {
       activeEditor.chain().focus().unsetLineHeight().run();
     } else {
@@ -1311,7 +1351,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('bold') ? 'active' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activeEditor?.chain().focus().toggleBold().run()}
+              onClick={() => toggleActiveMark('bold')}
               title="Grassetto (Ctrl+B)"
             >
               <Bold size={14} />
@@ -1320,7 +1360,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('italic') ? 'active' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activeEditor?.chain().focus().toggleItalic().run()}
+              onClick={() => toggleActiveMark('italic')}
               title="Corsivo (Ctrl+I)"
             >
               <Italic size={14} />
@@ -1329,7 +1369,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activeEditor?.chain().focus().toggleUnderline().run()}
+              onClick={() => toggleActiveMark('underline')}
               title="Sottolineato (Ctrl+U)"
             >
               <UnderlineIcon size={14} />
@@ -1338,7 +1378,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
               onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activeEditor?.chain().focus().toggleStrike().run()}
+              onClick={() => toggleActiveMark('strike')}
               title="Barrato (Ctrl+Shift+S)"
             >
               <Strikethrough size={14} />
@@ -1399,6 +1439,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             />
 
             <TableMenuButton editor={activeEditor} />
+
+            <button
+              type="button"
+              className={`tb-btn ${
+                editorReady && activeEditor?.isActive('resizableTextBox') ? 'active' : ''
+              }`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => insertTextBoxIntoEditor(activeEditor)}
+              title="Inserisci box di testo posizionabile"
+            >
+              <SquarePen size={14} />
+            </button>
           </div>
         </div>
       </div>
@@ -2018,7 +2070,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className={`tb-btn ${editorReady && activeEditor?.isActive('bold') ? 'active' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => activeEditor?.chain().focus().toggleBold().run()}
+                    onClick={() => toggleActiveMark('bold')}
                     title="Grassetto"
                   >
                     <Bold size={14} />
@@ -2027,7 +2079,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className={`tb-btn ${editorReady && activeEditor?.isActive('italic') ? 'active' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => activeEditor?.chain().focus().toggleItalic().run()}
+                    onClick={() => toggleActiveMark('italic')}
                     title="Corsivo"
                   >
                     <Italic size={14} />
@@ -2036,7 +2088,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => activeEditor?.chain().focus().toggleUnderline().run()}
+                    onClick={() => toggleActiveMark('underline')}
                     title="Sottolineato"
                   >
                     <UnderlineIcon size={14} />
@@ -2045,7 +2097,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     type="button"
                     className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => activeEditor?.chain().focus().toggleStrike().run()}
+                    onClick={() => toggleActiveMark('strike')}
                     title="Barrato"
                   >
                     <Strikethrough size={14} />
@@ -2080,6 +2132,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     <ImagePlus size={14} />
                   </button>
                   <TableMenuButton editor={activeEditor} />
+                  <button
+                    type="button"
+                    className={`tb-btn ${
+                      editorReady && activeEditor?.isActive('resizableTextBox') ? 'active' : ''
+                    }`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => insertTextBoxIntoEditor(activeEditor)}
+                    title="Inserisci box di testo posizionabile"
+                  >
+                    <SquarePen size={14} />
+                  </button>
                 </div>
               </div>
 
