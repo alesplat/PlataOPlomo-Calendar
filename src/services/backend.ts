@@ -1172,7 +1172,6 @@ export const backend = {
         fetch(`${workerBase}/oauth/logout`, {
           method: 'POST',
           headers: { 'Content-Type': 'application/json' },
-          credentials: 'include',
           body: JSON.stringify({ encrypted_session: session?.encryptedSession || undefined }),
         }).catch(() => {});
       }

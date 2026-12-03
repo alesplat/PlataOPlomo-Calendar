@@ -226,18 +226,54 @@ function normalizeWorkerUrl(url: string | undefined): string {
   return (url || '').trim().replace(/\/+$/, '');
 }
 
+const workerHealthCache = new Map<string, { ok: boolean; checkedAt: number }>();
+
+async function isWorkerHealthy(workerUrl: string, timeoutMs = 2000): Promise<boolean> {
+  const base = normalizeWorkerUrl(workerUrl);
+  if (!base) return false;
+  const cached = workerHealthCache.get(base);
+  if (cached && Date.now() - cached.checkedAt < 60_000) {
+    return cached.ok;
+  }
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    const res = await fetch(`${base}/health`, {
+      method: 'GET',
+      mode: 'cors',
+      cache: 'no-store',
+      signal: controller.signal,
+    });
+    if (!res.ok) {
+      workerHealthCache.set(base, { ok: false, checkedAt: Date.now() });
+      return false;
+    }
+    const data = (await res.json().catch(() => ({}))) as { ok?: boolean; configured?: boolean };
+    const healthy = Boolean(data.ok && data.configured);
+    workerHealthCache.set(base, { ok: healthy, checkedAt: Date.now() });
+    return healthy;
+  } catch {
+    workerHealthCache.set(base, { ok: false, checkedAt: Date.now() });
+    return false;
+  } finally {
+    window.clearTimeout(timer);
+  }
+}
+
 async function refreshGoogleTokenViaWorker(
   workerUrl: string,
   session: WebToken
 ): Promise<WebToken | null> {
   const base = normalizeWorkerUrl(workerUrl);
   if (!base) return null;
+  const controller = new AbortController();
+  const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
     const res = await fetch(`${base}/oauth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       cache: 'no-store',
+      signal: controller.signal,
       body: JSON.stringify({
         encrypted_session: session.encryptedSession || undefined,
       }),
@@ -258,7 +294,10 @@ async function refreshGoogleTokenViaWorker(
     localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
     return nextToken;
   } catch {
+    workerHealthCache.set(base, { ok: false, checkedAt: Date.now() });
     return null;
+  } finally {
+    window.clearTimeout(timer);
   }
 }
 
@@ -438,7 +477,7 @@ export async function webLoginGoogle(
   const hint = opts?.loginHint ?? existingSession?.email ?? null;
   const forceSelect = opts?.forceAccountSelect ?? true;
   const workerBase = normalizeWorkerUrl(opts?.workerUrl);
-  const useAuthCode = Boolean(workerBase);
+  const useAuthCode = workerBase ? await isWorkerHealthy(workerBase, 1500) : false;
   const state = useAuthCode ? `g_${randomBase64Url(16)}` : randomBase64Url(16);
   const redirectUri = getWebRedirectUri();
 
@@ -513,7 +552,6 @@ export async function webLoginGoogle(
     const exRes = await fetch(`${workerBase}/oauth/exchange`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      credentials: 'include',
       cache: 'no-store',
       body: JSON.stringify({
         code: callbackData.code,
