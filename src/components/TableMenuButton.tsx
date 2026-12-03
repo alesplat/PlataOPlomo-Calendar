@@ -5,6 +5,7 @@ import {
   ArrowLeftToLine,
   ArrowRightToLine,
   ArrowUpToLine,
+  Check,
   Columns3,
   Rows3,
   Table2,
@@ -19,8 +20,28 @@ interface TableMenuButtonProps {
 const MAX_ROWS = 6;
 const MAX_COLS = 6;
 
+function isCurrentTableHeaderActive(editor: Editor | null): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const { $from } = editor.state.selection;
+  for (let d = $from.depth; d > 0; d--) {
+    const node = $from.node(d);
+    if (node.type.name === 'table') {
+      const firstRow = node.firstChild;
+      if (!firstRow || firstRow.childCount === 0) return false;
+      for (let i = 0; i < firstRow.childCount; i++) {
+        if (firstRow.child(i).type.name === 'tableHeader') {
+          return true;
+        }
+      }
+      return false;
+    }
+  }
+  return editor.isActive('tableHeader');
+}
+
 export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabled = false }) => {
   const [open, setOpen] = useState(false);
+  const [alignRight, setAlignRight] = useState(false);
   const [hoverRows, setHoverRows] = useState(3);
   const [hoverCols, setHoverCols] = useState(3);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -46,6 +67,20 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
   }, [open]);
 
   const isInTable = Boolean(editor && !editor.isDestroyed && editor.isActive('table'));
+  const headerActive = isInTable && isCurrentTableHeaderActive(editor);
+
+  const toggleMenu = () => {
+    if (!editor || editor.isDestroyed) return;
+    setOpen((prev) => {
+      const next = !prev;
+      if (next && wrapRef.current) {
+        const rect = wrapRef.current.getBoundingClientRect();
+        // Flip menu to align right whenever opening leftward would overflow the viewport
+        setAlignRight(rect.left + 230 > window.innerWidth - 12);
+      }
+      return next;
+    });
+  };
 
   const insertGrid = (rows: number, cols: number) => {
     if (!editor || editor.isDestroyed) return;
@@ -54,6 +89,41 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
       .focus()
       .insertTable({ rows, cols, withHeaderRow: true })
       .run();
+
+    // Ensure there is always a writable paragraph below the table,
+    // and also above the table if it is the first block in the note or date block.
+    const { state } = editor;
+    const paragraphType = state.schema.nodes.paragraph;
+    if (paragraphType) {
+      const { $from } = state.selection;
+      for (let d = $from.depth; d > 0; d--) {
+        const node = $from.node(d);
+        if (node.type.name === 'table') {
+          const tablePos = $from.before(d);
+          const parentDepth = d - 1;
+          const parent = $from.node(parentDepth);
+          const indexInParent = $from.index(parentDepth);
+
+          const needsBelow =
+            indexInParent + 1 >= parent.childCount ||
+            parent.child(indexInParent + 1).type.name !== 'paragraph';
+          const needsAbove = indexInParent === 0;
+
+          if (needsBelow || needsAbove) {
+            let tr = state.tr;
+            if (needsBelow) {
+              tr = tr.insert(tablePos + node.nodeSize, paragraphType.create());
+            }
+            if (needsAbove) {
+              tr = tr.insert(tablePos, paragraphType.create());
+            }
+            editor.view.dispatch(tr);
+          }
+          break;
+        }
+      }
+    }
+
     setOpen(false);
   };
 
@@ -64,10 +134,7 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
         className={`tb-btn ${isInTable || open ? 'active' : ''}`}
         disabled={disabled || !editor || editor.isDestroyed}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => {
-          if (!editor || editor.isDestroyed) return;
-          setOpen((v) => !v);
-        }}
+        onClick={toggleMenu}
         title={
           isInTable
             ? 'Modifica tabella (righe, colonne, elimina)'
@@ -81,7 +148,7 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
 
       {open && editor && !editor.isDestroyed && (
         <div
-          className="m3-dropdown-menu table-picker-menu"
+          className={`m3-dropdown-menu table-picker-menu ${alignRight ? 'right-aligned' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
         >
           {isInTable ? (
@@ -142,7 +209,8 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
                 </button>
                 <button
                   type="button"
-                  className="m3-dropdown-item"
+                  className={`m3-dropdown-item ${headerActive ? 'active' : ''}`}
+                  aria-pressed={headerActive}
                   onClick={() => {
                     editor.chain().focus().toggleHeaderRow().run();
                     setOpen(false);
@@ -152,6 +220,7 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
                     <Table2 size={13} />
                     <span>Attiva/disattiva intestazione</span>
                   </span>
+                  {headerActive && <Check size={13} />}
                 </button>
                 <div className="table-menu-sep" />
                 <button
