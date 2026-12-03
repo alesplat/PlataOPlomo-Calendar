@@ -11,7 +11,7 @@ interface SyncedCopiesBadgeProps {
   allNotes: Note[];
   sections: Section[];
   compact?: boolean;
-  onJumpToNote: (targetNote: Note) => void;
+  onJumpToNote: (targetNote: Note, syncGroupId?: string | null) => void;
   onUnlinkCopy: (noteId: string) => void;
 }
 
@@ -120,7 +120,7 @@ export const SyncedCopiesBadge: React.FC<SyncedCopiesBadgeProps> = ({
                   className="m3-dropdown-item"
                   onClick={() => {
                     setOpen(false);
-                    onJumpToNote(copy);
+                    onJumpToNote(copy, note.syncGroupId || null);
                   }}
                 >
                   <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>

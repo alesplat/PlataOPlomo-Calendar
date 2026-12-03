@@ -173,6 +173,7 @@ export const App: React.FC = () => {
   const [searchJumpTarget, setSearchJumpTarget] = useState<{
     noteId: string;
     query: string;
+    syncGroupId?: string | null;
     token: number;
   } | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
@@ -1537,14 +1538,23 @@ export const App: React.FC = () => {
     [scheduleDriveSync, showToast]
   );
 
-  const handleJumpToNote = useCallback((targetNote: Note) => {
-    setIsTrashView(false);
-    setActiveSectionId(targetNote.sectionId);
-    setSelectedDateIso(targetNote.dateIso);
-    setActiveNoteId(targetNote.id);
-    setMobileNavOpen(false);
-    setMobileEditorOpen(true);
-  }, []);
+  const handleJumpToNote = useCallback(
+    (targetNote: Note, syncGroupId?: string | null) => {
+      setIsTrashView(false);
+      setActiveSectionId(targetNote.sectionId);
+      setSelectedDateIso(targetNote.dateIso);
+      setActiveNoteId(targetNote.id);
+      setMobileNavOpen(false);
+      setMobileEditorOpen(true);
+      setSearchJumpTarget({
+        noteId: targetNote.id,
+        query: '',
+        syncGroupId: syncGroupId || targetNote.syncGroupId || null,
+        token: Date.now(),
+      });
+    },
+    []
+  );
 
   // Keep embedded DateSectionBlocks in sync with live sections & notes list
   useEffect(() => {
@@ -1895,15 +1905,16 @@ export const App: React.FC = () => {
       );
       if (candidates.length === 0) return;
       const giornataNote = candidates.find((n) => n.sectionId === 'giornata') || candidates[0];
-      handleJumpToNote(giornataNote);
+      handleJumpToNote(giornataNote, groupId);
     };
 
     const onJumpSyncNote = (ev: Event) => {
-      const targetId = (ev as CustomEvent<{ noteId?: string }>).detail?.noteId;
+      const detail = (ev as CustomEvent<{ noteId?: string; syncGroupId?: string | null }>).detail;
+      const targetId = detail?.noteId;
       if (!targetId) return;
       const targetNote = allNotesRef.current.find((n) => !n.deleted && n.id === targetId);
       if (targetNote) {
-        handleJumpToNote(targetNote);
+        handleJumpToNote(targetNote, detail?.syncGroupId || null);
       }
     };
 

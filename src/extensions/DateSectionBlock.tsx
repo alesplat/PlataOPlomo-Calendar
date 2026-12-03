@@ -393,7 +393,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     setMenu(null);
     setIsFullscreen(false);
     window.dispatchEvent(
-      new CustomEvent('giorno:jump-sync-note', { detail: { noteId: targetNoteId } })
+      new CustomEvent('giorno:jump-sync-note', { detail: { noteId: targetNoteId, syncGroupId } })
     );
   };
 

@@ -89,13 +89,18 @@ interface NoteEditorProps {
   defaultNoteLineHeight?: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
-  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  searchJumpTarget?: {
+    noteId: string;
+    query: string;
+    syncGroupId?: string | null;
+    token: number;
+  } | null;
   onClearSearchHighlight?: () => void;
   onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
-  onJumpToNote: (targetNote: Note) => void;
+  onJumpToNote: (targetNote: Note, syncGroupId?: string | null) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -112,13 +117,18 @@ interface ActiveNoteEditorProps {
   defaultNoteLineHeight: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
-  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  searchJumpTarget?: {
+    noteId: string;
+    query: string;
+    syncGroupId?: string | null;
+    token: number;
+  } | null;
   onClearSearchHighlight?: () => void;
   onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
-  onJumpToNote: (targetNote: Note) => void;
+  onJumpToNote: (targetNote: Note, syncGroupId?: string | null) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -288,36 +298,51 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     }
   }, [note.contentHtml, editor]);
 
-  // Apply yellow search highlight & scroll directly to the matched text or DateSectionBlock
+  // Apply yellow search highlight & scroll directly to the matched text or synced DateSectionBlock
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     const isThisNote = Boolean(searchJumpTarget && searchJumpTarget.noteId === lockedNoteId);
     const q = isThisNote ? searchJumpTarget!.query.trim() : '';
+    const syncId = isThisNote ? searchJumpTarget!.syncGroupId || '' : '';
     setSearchHighlight(editor, q);
-    if (!isThisNote || !q) return;
+    if (!isThisNote || (!q && !syncId)) return;
 
     const lowerQ = q.toLowerCase();
     const raf = requestAnimationFrame(() => {
       requestAnimationFrame(() => {
         const container = bodyScrollRef.current;
         if (!container) return;
-        const matchEl = container.querySelector('.giorno-search-match') as HTMLElement | null;
-        if (matchEl) {
-          matchEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
-          return;
-        }
-        // Fallback: check if query matches a DateSectionBlock's title or date header
-        const blocks = Array.from(container.querySelectorAll<HTMLElement>('.note-date-block'));
-        for (const blk of blocks) {
-          const titleVal =
-            (blk.querySelector('.note-date-title-input') as HTMLInputElement | null)?.value || '';
-          const headingText = blk.querySelector('.note-date-block-heading')?.textContent || '';
-          if (
-            titleVal.toLowerCase().includes(lowerQ) ||
-            headingText.toLowerCase().includes(lowerQ)
-          ) {
-            blk.scrollIntoView({ behavior: 'smooth', block: 'center' });
+
+        if (q) {
+          const matchEl = container.querySelector('.giorno-search-match') as HTMLElement | null;
+          if (matchEl) {
+            matchEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
             return;
+          }
+          // Fallback: check if query matches a DateSectionBlock's title or date header
+          const blocks = Array.from(container.querySelectorAll<HTMLElement>('.note-date-block'));
+          for (const blk of blocks) {
+            const titleVal =
+              (blk.querySelector('.note-date-title-input') as HTMLInputElement | null)?.value || '';
+            const headingText = blk.querySelector('.note-date-block-heading')?.textContent || '';
+            if (
+              titleVal.toLowerCase().includes(lowerQ) ||
+              headingText.toLowerCase().includes(lowerQ)
+            ) {
+              blk.scrollIntoView({ behavior: 'smooth', block: 'center' });
+              return;
+            }
+          }
+        }
+
+        if (syncId) {
+          const syncedBlock = container.querySelector(
+            `.note-date-block[data-sync-group="${CSS.escape(syncId)}"]`
+          ) as HTMLElement | null;
+          if (syncedBlock) {
+            syncedBlock.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          } else {
+            container.scrollTo({ top: 0, behavior: 'smooth' });
           }
         }
       });

@@ -694,7 +694,7 @@ interface GiornataFeedViewProps {
   onCopyNoteToSection: (noteId: string, targetSectionId: string) => void;
   onCopyNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
   onCopyNoteIntoNewNoteInSection: (sourceNoteId: string, targetSectionId: string) => void;
-  onJumpToNote: (targetNote: Note) => void;
+  onJumpToNote: (targetNote: Note, syncGroupId?: string | null) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onOpenLinkSync?: (note: Note) => void;
   onRequestDeleteNote: (note: Note) => void;
@@ -707,7 +707,12 @@ interface GiornataFeedViewProps {
   ) => void;
   focusTitleNoteId?: string | null;
   onConsumeFocusTitle?: () => void;
-  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  searchJumpTarget?: {
+    noteId: string;
+    query: string;
+    syncGroupId?: string | null;
+    token: number;
+  } | null;
   onClearSearchHighlight?: () => void;
   defaultNoteFontSize?: number;
   defaultNoteFontFamily?: string;
@@ -2257,9 +2262,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     allNotes={allNotes}
                     sections={sections}
                     compact
-                    onJumpToNote={(target) => {
+                    onJumpToNote={(target, syncId) => {
                       closeFullscreen();
-                      onJumpToNote(target);
+                      onJumpToNote(target, syncId);
                     }}
                     onUnlinkCopy={onUnlinkSyncedCopy}
                   />
