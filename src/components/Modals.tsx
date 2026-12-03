@@ -41,7 +41,7 @@ interface CommandPaletteModalProps {
   notes: Note[];
   sections: Section[];
   onClose: () => void;
-  onJumpToNote: (note: Note) => void;
+  onJumpToNote: (note: Note, query?: string) => void;
 }
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
@@ -89,6 +89,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             placeholder="Cerca per titolo, testo, sezione o data (es. 2026-12)..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === 'Enter' && results.length > 0) {
+                e.preventDefault();
+                onJumpToNote(results[0], query.trim());
+                onClose();
+              }
+            }}
           />
           <button type="button" className="icon-btn-sm" onClick={onClose}>
             <X size={15} />
@@ -110,7 +117,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   type="button"
                   className="cmd-item"
                   onClick={() => {
-                    onJumpToNote(n);
+                    onJumpToNote(n, query.trim());
                     onClose();
                   }}
                 >

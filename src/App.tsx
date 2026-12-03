@@ -170,8 +170,24 @@ export const App: React.FC = () => {
   const [resizingPane, setResizingPane] = useState<'sidebar' | 'notes' | null>(null);
   const [focusTitleNoteId, setFocusTitleNoteId] = useState<string | null>(null);
   const [linkSyncSource, setLinkSyncSource] = useState<SyncLinkItem | null>(null);
+  const [searchJumpTarget, setSearchJumpTarget] = useState<{
+    noteId: string;
+    query: string;
+    token: number;
+  } | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+
+  useEffect(() => {
+    if (!searchJumpTarget) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setSearchJumpTarget(null);
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [searchJumpTarget]);
 
   const driveSyncTimerRef = useRef<number | null>(null);
   const toastTimerRef = useRef<number | null>(null);
@@ -2666,6 +2682,8 @@ export const App: React.FC = () => {
             onUpdateEventTimeOverrides={handleUpdateEventTimeOverrides}
             focusTitleNoteId={focusTitleNoteId}
             onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
+            searchJumpTarget={searchJumpTarget}
+            onClearSearchHighlight={() => setSearchJumpTarget(null)}
             defaultNoteFontSize={defaultNoteFontSize}
             defaultNoteFontFamily={defaultNoteFontFamily}
             defaultNoteLineHeight={defaultNoteLineHeight}
@@ -2712,6 +2730,8 @@ export const App: React.FC = () => {
               defaultNoteLineHeight={defaultNoteLineHeight}
               autoFocusTitle={Boolean(activeNote && focusTitleNoteId === activeNote.id)}
               onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
+              searchJumpTarget={searchJumpTarget}
+              onClearSearchHighlight={() => setSearchJumpTarget(null)}
               onMobileBack={() => setMobileEditorOpen(false)}
               onPatchNote={handlePatchNote}
               onMoveNoteToSection={handleMoveNoteToSection}
@@ -2752,11 +2772,18 @@ export const App: React.FC = () => {
           notes={notes}
           sections={sections}
           onClose={() => setShowSearch(false)}
-          onJumpToNote={(n) => {
+          onJumpToNote={(n, q) => {
             setIsTrashView(false);
             setActiveSectionId(n.sectionId);
             setSelectedDateIso(n.dateIso);
             setActiveNoteId(n.id);
+            setMobileNavOpen(false);
+            setMobileEditorOpen(true);
+            setSearchJumpTarget({
+              noteId: n.id,
+              query: (q || '').trim(),
+              token: Date.now(),
+            });
           }}
         />
       )}

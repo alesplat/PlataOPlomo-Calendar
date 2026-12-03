@@ -34,6 +34,7 @@ import {
   toggleMarkAcrossSelections,
 } from './MultiSelection';
 import { DateSectionBlock } from './DateSectionBlock';
+import { SearchHighlight, setSearchHighlight } from './SearchHighlight';
 
 export {
   insertImageFileIntoEditor,
@@ -48,6 +49,7 @@ export {
   setTextAlignAcrossSelections,
   setTextColorAcrossSelections,
   setTextHighlightAcrossSelections,
+  setSearchHighlight,
 };
 
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
@@ -164,5 +166,6 @@ export const EDITOR_EXTENSIONS = [
   ResizableImage,
   ResizableTextBox,
   MultiSelection,
+  SearchHighlight,
   DateSectionBlock,
 ];

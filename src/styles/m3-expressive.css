@@ -4768,6 +4768,28 @@ body.is-resizing-pane * {
   border-top: 1px solid var(--outline-subtle);
 }
 
+/* ==================== SEARCH JUMP & MATCH HIGHLIGHT ==================== */
+.giorno-search-match {
+  background: #fde047;
+  color: #111827 !important;
+  border-radius: 3px;
+  padding: 0 2px;
+  box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.35);
+}
+
+.giornata-note-card.search-jump-card,
+.giornata-event-card.search-jump-card {
+  box-shadow: 0 0 0 2px rgba(234, 179, 8, 0.55), var(--shadow-sm);
+}
+
+.meta-chip.search-highlight-chip {
+  background: #fef08a;
+  color: #713f12;
+  border: 1px solid rgba(202, 138, 4, 0.35);
+  font-weight: 600;
+}
+
+
 
 
 

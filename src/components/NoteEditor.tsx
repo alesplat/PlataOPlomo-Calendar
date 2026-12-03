@@ -58,6 +58,7 @@ import {
   setFontSizeAcrossSelections,
   setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
+  setSearchHighlight,
 } from '../extensions/editorExtensions';
 import {
   exportSingleNoteMarkdown,
@@ -88,6 +89,8 @@ interface NoteEditorProps {
   defaultNoteLineHeight?: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
+  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  onClearSearchHighlight?: () => void;
   onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -109,6 +112,8 @@ interface ActiveNoteEditorProps {
   defaultNoteLineHeight: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
+  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  onClearSearchHighlight?: () => void;
   onMobileBack?: () => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
@@ -129,6 +134,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   defaultNoteLineHeight,
   autoFocusTitle = false,
   onConsumeFocusTitle,
+  searchJumpTarget = null,
+  onClearSearchHighlight,
   onMobileBack,
   onPatchNote,
   onMoveNoteToSection,
@@ -172,6 +179,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const bodyScrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (autoFocusTitle && titleInputRef.current) {
@@ -279,6 +287,43 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       isApplyingRemoteRef.current = false;
     }
   }, [note.contentHtml, editor]);
+
+  // Apply yellow search highlight & scroll directly to the matched text or DateSectionBlock
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    const isThisNote = Boolean(searchJumpTarget && searchJumpTarget.noteId === lockedNoteId);
+    const q = isThisNote ? searchJumpTarget!.query.trim() : '';
+    setSearchHighlight(editor, q);
+    if (!isThisNote || !q) return;
+
+    const lowerQ = q.toLowerCase();
+    const raf = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const container = bodyScrollRef.current;
+        if (!container) return;
+        const matchEl = container.querySelector('.giorno-search-match') as HTMLElement | null;
+        if (matchEl) {
+          matchEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          return;
+        }
+        // Fallback: check if query matches a DateSectionBlock's title or date header
+        const blocks = Array.from(container.querySelectorAll<HTMLElement>('.note-date-block'));
+        for (const blk of blocks) {
+          const titleVal =
+            (blk.querySelector('.note-date-title-input') as HTMLInputElement | null)?.value || '';
+          const headingText = blk.querySelector('.note-date-block-heading')?.textContent || '';
+          if (
+            titleVal.toLowerCase().includes(lowerQ) ||
+            headingText.toLowerCase().includes(lowerQ)
+          ) {
+            blk.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            return;
+          }
+        }
+      });
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [editor, lockedNoteId, searchJumpTarget]);
 
   const applySelectionFontSize = (nextPx: number) => {
     const clamped = Math.min(36, Math.max(10, nextPx));
@@ -640,6 +685,21 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             onJumpToNote={onJumpToNote}
             onUnlinkCopy={onUnlinkSyncedCopy}
           />
+          {searchJumpTarget &&
+            searchJumpTarget.noteId === lockedNoteId &&
+            searchJumpTarget.query && (
+              <span className="meta-chip search-highlight-chip">
+                Evidenziato: «{searchJumpTarget.query}»
+                <button
+                  type="button"
+                  title="Rimuovi evidenziazione ricerca"
+                  onClick={() => onClearSearchHighlight?.()}
+                  style={{ display: 'inline-flex', marginLeft: 3 }}
+                >
+                  <X size={11} />
+                </button>
+              </span>
+            )}
           <span className="meta-chip">
             <Check size={11} /> Salvato · {format(parseISO(note.updatedAt), 'HH:mm')}
           </span>
@@ -1124,7 +1184,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       </div>
 
       {/* Rich Text Body — inherits user-configured default font-size & line-height */}
-      <div className="editor-body-scroll">
+      <div className="editor-body-scroll" ref={bodyScrollRef}>
         <EditorContent editor={editor} />
       </div>
     </main>
@@ -1142,6 +1202,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
   autoFocusTitle,
   onConsumeFocusTitle,
+  searchJumpTarget = null,
+  onClearSearchHighlight,
   onMobileBack,
   onPatchNote,
   onMoveNoteToSection,
@@ -1211,6 +1273,8 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       defaultNoteLineHeight={defaultNoteLineHeight}
       autoFocusTitle={autoFocusTitle}
       onConsumeFocusTitle={onConsumeFocusTitle}
+      searchJumpTarget={searchJumpTarget}
+      onClearSearchHighlight={onClearSearchHighlight}
       onMobileBack={onMobileBack}
       onPatchNote={onPatchNote}
       onMoveNoteToSection={onMoveNoteToSection}

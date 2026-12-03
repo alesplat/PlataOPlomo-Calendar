@@ -62,6 +62,7 @@ import {
   setFontSizeAcrossSelections,
   setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
+  setSearchHighlight,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import {
@@ -106,6 +107,8 @@ function timeSortKey(raw: string | undefined | null): number {
 interface FeedNoteBodyProps {
   note: Note;
   autoFocus?: boolean;
+  searchHighlightQuery?: string;
+  searchHighlightToken?: number;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onEditorFocus: (editor: Editor, note: Note) => void;
   onEditorBlur?: (note: Note, html: string) => void;
@@ -115,6 +118,8 @@ interface FeedNoteBodyProps {
 const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   note,
   autoFocus = false,
+  searchHighlightQuery = '',
+  searchHighlightToken = 0,
   onPatchNote,
   onEditorFocus,
   onEditorBlur,
@@ -173,6 +178,12 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
       isApplyingRemoteRef.current = false;
     }
   }, [note.contentHtml, editor]);
+
+  // Apply temporary yellow search match highlights inside this note body
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    setSearchHighlight(editor, searchHighlightQuery || '');
+  }, [editor, searchHighlightQuery, searchHighlightToken]);
 
   return (
     <div className="giornata-note-body">
@@ -696,6 +707,8 @@ interface GiornataFeedViewProps {
   ) => void;
   focusTitleNoteId?: string | null;
   onConsumeFocusTitle?: () => void;
+  searchJumpTarget?: { noteId: string; query: string; token: number } | null;
+  onClearSearchHighlight?: () => void;
   defaultNoteFontSize?: number;
   defaultNoteFontFamily?: string;
   defaultNoteLineHeight?: string;
@@ -730,6 +743,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onUpdateEventTimeOverrides,
   focusTitleNoteId,
   onConsumeFocusTitle,
+  searchJumpTarget = null,
   defaultNoteFontSize = DEFAULT_FONT_SIZE,
   defaultNoteFontFamily = DEFAULT_FONT_FAMILY,
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
@@ -969,6 +983,46 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }, [visibleDays, selectedDateIso]);
+
+  // Scroll directly to the exact note card / matched text when jumping from Search (Ctrl+K)
+  const lastHandledSearchTokenRef = useRef<number>(0);
+  useEffect(() => {
+    if (!searchJumpTarget || searchJumpTarget.token === lastHandledSearchTokenRef.current) return;
+    const targetNote = notesInSection.find(
+      (n) => !n.deleted && n.id === searchJumpTarget.noteId
+    );
+    if (!targetNote) return;
+
+    // Ensure the target note's date is inside the visible range first
+    if (targetNote.dateIso < rangeStartIso || targetNote.dateIso > rangeEndIso) {
+      const targetDate = parseISO(targetNote.dateIso);
+      setRangeStartIso(format(subDays(targetDate, 7), 'yyyy-MM-dd'));
+      setRangeEndIso(format(addDays(targetDate, 7), 'yyyy-MM-dd'));
+      return;
+    }
+
+    if (targetNote.linkedEvent) {
+      setEditingEventNoteId(targetNote.id);
+    }
+
+    const cardEl = noteCardRefs.current.get(targetNote.id);
+    if (!cardEl) return;
+
+    lastHandledSearchTokenRef.current = searchJumpTarget.token;
+    pendingScrollDateRef.current = null;
+    setFocusedNoteId(targetNote.id);
+
+    // Wait 2 frames so ProseMirror search highlight decorations are painted in DOM
+    const raf1 = requestAnimationFrame(() => {
+      requestAnimationFrame(() => {
+        const matchEl = cardEl.querySelector('.giorno-search-match') as HTMLElement | null;
+        const scrollTarget = matchEl || cardEl;
+        scrollTarget.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      });
+    });
+
+    return () => cancelAnimationFrame(raf1);
+  }, [searchJumpTarget, notesInSection, visibleDays, rangeStartIso, rangeEndIso]);
 
   // Index notes by dateIso sorted chronologically ASC so each new note appears BELOW existing ones
   const notesByDate = useMemo(() => {
@@ -1824,7 +1878,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 }
                               : undefined
                           }
-                          className={`giornata-event-card ${isFocused ? 'focused' : ''}`}
+                          className={`giornata-event-card ${isFocused ? 'focused' : ''} ${
+                            linkedNote && searchJumpTarget?.noteId === linkedNote.id
+                              ? 'search-jump-card'
+                              : ''
+                          }`}
                           onBlur={(e) => {
                             if (isPickingImageRef.current) return;
                             if (!linkedNote) return;
@@ -1950,6 +2008,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               key={linkedNote.id}
                               note={linkedNote}
                               autoFocus={autoFocusNoteId === linkedNote.id}
+                              searchHighlightQuery={
+                                searchJumpTarget?.noteId === linkedNote.id
+                                  ? searchJumpTarget.query
+                                  : ''
+                              }
+                              searchHighlightToken={searchJumpTarget?.token || 0}
                               onPatchNote={onPatchNote}
                               onEditorFocus={handleEditorFocus}
                               onSelectionStateChange={syncSelectionState}
@@ -2007,7 +2071,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             e.dataTransfer.setData(NOTE_DRAG_MIME, note.id);
                             e.dataTransfer.setData('text/plain', note.id);
                           }}
-                          className={`giornata-note-card ${isFocused ? 'focused' : ''}`}
+                          className={`giornata-note-card ${isFocused ? 'focused' : ''} ${
+                            searchJumpTarget?.noteId === note.id ? 'search-jump-card' : ''
+                          }`}
                           tabIndex={-1}
                           onBlur={(e) => {
                             if (isPickingImageRef.current) return;
@@ -2106,6 +2172,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           <FeedNoteBody
                             key={note.id}
                             note={note}
+                            searchHighlightQuery={
+                              searchJumpTarget?.noteId === note.id ? searchJumpTarget.query : ''
+                            }
+                            searchHighlightToken={searchJumpTarget?.token || 0}
                             onPatchNote={onPatchNote}
                             onEditorFocus={handleEditorFocus}
                             onSelectionStateChange={syncSelectionState}
