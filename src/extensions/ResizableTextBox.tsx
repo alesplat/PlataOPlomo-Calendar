@@ -20,6 +20,7 @@ import {
 import {
   getPositioningContainer,
   syncEditorMinHeightForFreeImages,
+  useFloatingToolbarPlacement,
   type ImageAlign,
 } from './ResizableImage';
 
@@ -378,6 +379,13 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   const activeAlignBtn = (target: TextBoxAlign) =>
     `note-img-tb-btn ${align === target ? 'active' : ''}`;
 
+  const { placement: toolbarPlacement, recalc: recalcToolbar } = useFloatingToolbarPlacement(
+    frameRef,
+    showControls,
+    240,
+    [align, livePos.x, livePos.y, liveWidth, liveHeight]
+  );
+
   const wrapperStyle: React.CSSProperties | undefined = isFree
     ? {
         position: 'absolute',
@@ -406,6 +414,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         ref={frameRef}
         className={`note-textbox-frame ${isCode ? 'is-code-box' : ''}`}
         style={frameStyle}
+        onMouseEnter={recalcToolbar}
       >
         {/* Invisible border grab zones (cursor turns into hand/grab near the box edges) */}
         <div
@@ -435,7 +444,9 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
 
         {/* Top handle + floating positioning toolbar */}
         <div
-          className={`note-textbox-toolbar note-image-toolbar ${showControls ? 'visible' : ''}`}
+          className={`note-textbox-toolbar note-image-toolbar ${showControls ? 'visible' : ''} ${
+            toolbarPlacement.below ? 'toolbar-below' : ''
+          } toolbar-align-${toolbarPlacement.align}`}
           contentEditable={false}
           onMouseDown={(e) => e.preventDefault()}
         >

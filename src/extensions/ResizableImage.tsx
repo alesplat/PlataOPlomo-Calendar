@@ -42,7 +42,7 @@ export function syncEditorMinHeightForFreeImages(containerEl: HTMLElement | null
   if (!containerEl) return;
   const freeNodes = Array.from(
     containerEl.querySelectorAll<HTMLElement>(
-      '.note-image-node.align-free, .note-textbox-node.align-free'
+      '.note-image-node.align-free, .note-textbox-node.align-free, .note-table-node.align-free'
     )
   ).filter((nodeEl) => getPositioningContainer(nodeEl) === containerEl);
   if (freeNodes.length === 0) {
@@ -51,10 +51,111 @@ export function syncEditorMinHeightForFreeImages(containerEl: HTMLElement | null
   }
   let maxBottom = 0;
   freeNodes.forEach((nodeEl) => {
-    const bottom = nodeEl.offsetTop + nodeEl.offsetHeight + 28;
+    const bottom = nodeEl.offsetTop + nodeEl.offsetHeight + 48;
     if (bottom > maxBottom) maxBottom = bottom;
   });
   containerEl.style.minHeight = maxBottom > 0 ? `${Math.ceil(maxBottom)}px` : '';
+}
+
+export interface FloatingToolbarPlacement {
+  below: boolean;
+  align: 'center' | 'left' | 'right';
+}
+
+function getClippingAncestor(el: HTMLElement | null): HTMLElement | null {
+  let cur = el?.parentElement || null;
+  while (cur && cur !== document.body && cur !== document.documentElement) {
+    const style = window.getComputedStyle(cur);
+    const oy = style.overflowY;
+    const ox = style.overflowX;
+    if (
+      oy === 'auto' ||
+      oy === 'scroll' ||
+      oy === 'hidden' ||
+      oy === 'clip' ||
+      ox === 'hidden' ||
+      ox === 'clip'
+    ) {
+      return cur;
+    }
+    cur = cur.parentElement;
+  }
+  return null;
+}
+
+export function computeFloatingToolbarPlacement(
+  frameEl: HTMLElement | null,
+  estimatedToolbarWidth = 260
+): FloatingToolbarPlacement {
+  if (!frameEl) return { below: false, align: 'center' };
+  const frameRect = frameEl.getBoundingClientRect();
+  const clipEl = getClippingAncestor(frameEl);
+  const clipRect = clipEl
+    ? clipEl.getBoundingClientRect()
+    : {
+        top: 0,
+        left: 0,
+        right: window.innerWidth,
+        bottom: window.innerHeight,
+      };
+
+  const effectiveTop = Math.max(0, clipRect.top);
+  const effectiveLeft = Math.max(0, clipRect.left);
+  const effectiveRight = Math.min(window.innerWidth, clipRect.right);
+
+  const spaceAbove = frameRect.top - effectiveTop;
+  const below = spaceAbove < 46;
+
+  const center = frameRect.left + frameRect.width / 2;
+  const halfW = estimatedToolbarWidth / 2;
+  let align: 'center' | 'left' | 'right' = 'center';
+  if (center - halfW < effectiveLeft + 6) {
+    align = 'left';
+  } else if (center + halfW > effectiveRight - 6) {
+    align = 'right';
+  }
+
+  return { below, align };
+}
+
+export function useFloatingToolbarPlacement(
+  frameRef: React.RefObject<HTMLElement | null>,
+  active: boolean,
+  estimatedToolbarWidth = 260,
+  deps: React.DependencyList = []
+): { placement: FloatingToolbarPlacement; recalc: () => void } {
+  const [placement, setPlacement] = useState<FloatingToolbarPlacement>({
+    below: false,
+    align: 'center',
+  });
+
+  const recalc = useCallback(() => {
+    const next = computeFloatingToolbarPlacement(frameRef.current, estimatedToolbarWidth);
+    setPlacement((prev) =>
+      prev.below === next.below && prev.align === next.align ? prev : next
+    );
+  }, [frameRef, estimatedToolbarWidth]);
+
+  useEffect(() => {
+    if (!active) return;
+    const raf = requestAnimationFrame(recalc);
+    const clipEl = getClippingAncestor(frameRef.current);
+    const onScrollOrResize = () => recalc();
+    window.addEventListener('resize', onScrollOrResize, { passive: true });
+    if (clipEl) {
+      clipEl.addEventListener('scroll', onScrollOrResize, { passive: true });
+    }
+    return () => {
+      cancelAnimationFrame(raf);
+      window.removeEventListener('resize', onScrollOrResize);
+      if (clipEl) {
+        clipEl.removeEventListener('scroll', onScrollOrResize);
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [active, recalc, ...deps]);
+
+  return { placement, recalc };
 }
 
 export function fileToCompressedDataUrl(file: File): Promise<string> {
@@ -444,6 +545,12 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
     `note-img-tb-btn ${align === target ? 'active' : ''}`;
 
   const isFree = align === 'free';
+  const { placement: toolbarPlacement, recalc: recalcToolbar } = useFloatingToolbarPlacement(
+    frameRef,
+    selected && !isCropping,
+    290,
+    [align, livePos.x, livePos.y, liveWidth]
+  );
 
   return (
     <NodeViewWrapper
@@ -470,6 +577,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
         ref={frameRef}
         className="note-image-frame"
         style={liveWidth ? { width: `${liveWidth}px` } : undefined}
+        onMouseEnter={recalcToolbar}
         onClick={(e) => {
           e.stopPropagation();
           selectThisNode();
@@ -493,7 +601,7 @@ const ResizableImageNodeView: React.FC<NodeViewProps> = ({
         {/* Floating mini-toolbar when selected */}
         {selected && !isCropping && (
           <div
-            className="note-image-toolbar"
+            className={`note-image-toolbar ${toolbarPlacement.below ? 'toolbar-below' : ''} toolbar-align-${toolbarPlacement.align}`}
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => e.stopPropagation()}
           >

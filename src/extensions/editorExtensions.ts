@@ -2,7 +2,6 @@ import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
 import TaskItem from '@tiptap/extension-task-item';
-import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
@@ -11,6 +10,7 @@ import { FontSize } from './FontSize';
 import { FontFamily } from './FontFamily';
 import { LineHeight } from './LineHeight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
+import { ResizableTable } from './ResizableTable';
 import {
   ResizableTextBox,
   insertTextBoxIntoEditor,
@@ -141,8 +141,8 @@ export const EDITOR_EXTENSIONS = [
   SmartTaskItem.configure({
     nested: true,
   }),
-  Table.configure({
-    resizable: true,
+  ResizableTable.configure({
+    resizable: false,
   }),
   TableRow,
   TableHeader,

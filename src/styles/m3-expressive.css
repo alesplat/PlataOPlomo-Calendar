@@ -2534,6 +2534,23 @@ body.is-resizing-pane * {
   white-space: nowrap;
 }
 
+.note-image-toolbar.toolbar-below {
+  top: auto;
+  bottom: -38px;
+}
+
+.note-image-toolbar.toolbar-align-left {
+  left: 0;
+  right: auto;
+  transform: none;
+}
+
+.note-image-toolbar.toolbar-align-right {
+  left: auto;
+  right: 0;
+  transform: none;
+}
+
 .note-img-drag-grip {
   display: inline-flex;
   align-items: center;
@@ -4251,15 +4268,109 @@ body.is-resizing-pane * {
 
 /* ==================== CODE SECTION TEXT BOX (INCONSOLATA) ==================== */
 .note-textbox-frame.is-code-box {
-  background: color-mix(in srgb, var(--surface-variant, var(--surface-2)) 68%, var(--surface-sheet, var(--surface)));
-  border-color: color-mix(in srgb, var(--accent, var(--primary)) 26%, var(--outline));
+  background: #f3f5f6;
+  border-color: #e1e5e8;
   font-family: "Inconsolata", monospace;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box {
+  background: #23272b;
+  border-color: rgba(255, 255, 255, 0.14);
 }
 
 .note-textbox-frame.is-code-box .note-textbox-content,
 .note-textbox-frame.is-code-box .note-textbox-content p,
 .note-textbox-frame.is-code-box .note-textbox-content li {
   font-family: "Inconsolata", monospace;
+}
+
+/* ==================== POSITIONABLE & RESIZABLE TABLE ==================== */
+.note-table-node {
+  display: flex;
+  margin: 10px 0 14px;
+  position: relative;
+}
+
+.note-table-node.align-left {
+  justify-content: flex-start;
+}
+
+.note-table-node.align-center {
+  justify-content: center;
+}
+
+.note-table-node.align-right {
+  justify-content: flex-end;
+}
+
+.note-table-node.align-float-left {
+  float: left;
+  display: block;
+  margin: 4px 16px 10px 0;
+  max-width: 85%;
+}
+
+.note-table-node.align-float-right {
+  float: right;
+  display: block;
+  margin: 4px 0 10px 16px;
+  max-width: 85%;
+}
+
+.note-table-node.align-free {
+  display: block;
+  margin: 0;
+  max-width: 100%;
+}
+
+.note-table-frame {
+  position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 180px;
+  border-radius: 10px;
+  transition: box-shadow 0.15s ease;
+}
+
+.note-table-node.is-selected .note-table-frame,
+.note-table-frame:hover {
+  box-shadow: 0 0 0 1.5px var(--accent, var(--primary));
+}
+
+.note-table-node.is-selected .note-table-frame {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent, var(--primary)) 26%, transparent);
+}
+
+.note-table-node.is-moving-free .note-table-frame {
+  box-shadow: var(--shadow-md);
+  opacity: 0.95;
+}
+
+.note-table-frame .tableWrapper {
+  margin: 0;
+  overflow-x: auto;
+  max-width: 100%;
+  border-radius: 10px;
+}
+
+.note-table-toolbar {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 0.14s ease;
+  z-index: 40;
+  max-width: min(92vw, 540px);
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.note-table-toolbar::-webkit-scrollbar {
+  display: none;
+}
+
+.note-table-toolbar.visible,
+.note-table-frame:hover .note-table-toolbar {
+  opacity: 1;
+  pointer-events: auto;
 }
 
 /* ==================== LINK & SYNC MODAL ==================== */
