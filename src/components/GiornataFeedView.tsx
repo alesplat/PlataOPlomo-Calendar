@@ -45,8 +45,10 @@ import {
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import {
+  DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   EDITOR_EXTENSIONS,
+  FONT_FAMILY_OPTIONS,
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
@@ -54,6 +56,7 @@ import {
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
+  setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
@@ -616,6 +619,7 @@ interface GiornataFeedViewProps {
   focusTitleNoteId?: string | null;
   onConsumeFocusTitle?: () => void;
   defaultNoteFontSize?: number;
+  defaultNoteFontFamily?: string;
   defaultNoteLineHeight?: string;
 }
 
@@ -646,6 +650,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   focusTitleNoteId,
   onConsumeFocusTitle,
   defaultNoteFontSize = DEFAULT_FONT_SIZE,
+  defaultNoteFontFamily = DEFAULT_FONT_FAMILY,
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
@@ -667,8 +672,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
-  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
+  const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
@@ -953,26 +959,32 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : defaultNoteFontSize;
       setSelectionFontSize(Number.isNaN(parsed) ? defaultNoteFontSize : parsed);
 
+      const ffAttrs = ed.getAttributes('fontFamily');
+      setSelectionFontFamily(ffAttrs?.family ? String(ffAttrs.family) : defaultNoteFontFamily);
+
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
         pAttrs?.lineHeight ? String(pAttrs.lineHeight) : defaultNoteLineHeight
       );
       setToolbarTick((t) => t + 1);
     },
-    [defaultNoteFontSize, defaultNoteLineHeight]
+    [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight]
   );
 
   useEffect(() => {
     if (!activeEditor || activeEditor.isDestroyed) {
       setSelectionFontSize(defaultNoteFontSize);
+      setSelectionFontFamily(defaultNoteFontFamily);
       setSelectionLineHeight(defaultNoteLineHeight);
       return;
     }
     const attrs = activeEditor.getAttributes('fontSize');
     if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
+    const ffAttrs = activeEditor.getAttributes('fontFamily');
+    if (!ffAttrs?.family) setSelectionFontFamily(defaultNoteFontFamily);
     const pAttrs = activeEditor.getAttributes('paragraph');
     if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
-  }, [defaultNoteFontSize, defaultNoteLineHeight, activeEditor]);
+  }, [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight, activeEditor]);
 
   const handleEditorFocus = useCallback(
     (ed: Editor, note: Note) => {
@@ -1001,6 +1013,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       activeEditor.chain().focus().toggleUnderline().run();
     } else {
       activeEditor.chain().focus().toggleStrike().run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const applySelectionFontFamily = (nextFamily: string) => {
+    setSelectionFontFamily(nextFamily);
+    if (!activeEditor || activeEditor.isDestroyed) return;
+    const isDefault = nextFamily === defaultNoteFontFamily || nextFamily === DEFAULT_FONT_FAMILY;
+    if (hasMultiSelection(activeEditor)) {
+      setFontFamilyAcrossSelections(activeEditor, isDefault ? null : nextFamily);
+      setToolbarTick((t) => t + 1);
+      return;
+    }
+    if (isDefault) {
+      activeEditor.chain().focus().unsetFontFamily().run();
+    } else {
+      activeEditor.chain().focus().setFontFamily(nextFamily).run();
     }
     setToolbarTick((t) => t + 1);
   };
@@ -1226,6 +1255,67 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             role="toolbar"
             aria-label="Formattazione testo"
           >
+            <div className="m3-dropdown-anchor">
+              <button
+                type="button"
+                className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
+                  selectionFontFamily !== defaultNoteFontFamily ? 'tonal' : ''
+                }`}
+                aria-label="Carattere testo selezionato"
+                title="Carattere (font) del testo selezionato"
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
+              >
+                <span style={{ maxWidth: 78, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                  {(
+                    FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) ||
+                    FONT_FAMILY_OPTIONS[0]
+                  ).label}
+                </span>
+                <ChevronDown
+                  size={12}
+                  className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
+                />
+              </button>
+
+              {openMenu === 'fontFamily' && (
+                <div
+                  className="m3-dropdown-menu"
+                  style={{ minWidth: 175 }}
+                  onMouseDown={(e) => e.preventDefault()}
+                >
+                  <div className="m3-dropdown-header">Carattere</div>
+                  <div className="m3-dropdown-list">
+                    {FONT_FAMILY_OPTIONS.map((opt) => {
+                      const isSelected = selectionFontFamily === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                          onMouseDown={(e) => e.preventDefault()}
+                          onClick={() => {
+                            applySelectionFontFamily(opt.value);
+                            setOpenMenu(null);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                            {opt.value === defaultNoteFontFamily && (
+                              <span className="m3-dropdown-badge">Default</span>
+                            )}
+                          </span>
+                          {isSelected && <Check size={12} />}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+            </div>
+
+            <span className="tb-divider" />
+
             <button
               type="button"
               className="tb-btn"
@@ -1683,6 +1773,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onChange={(e) =>
                                   handleEventTitleChange(ev, e.target.value, linkedNote)
                                 }
+                                onKeyDown={(e) => {
+                                  if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+                                    e.preventDefault();
+                                    if (linkedNote && showEventEditor) {
+                                      const bodyEl = noteCardRefs.current
+                                        .get(linkedNote.id)
+                                        ?.querySelector('.ProseMirror') as HTMLElement | null;
+                                      bodyEl?.focus();
+                                    } else if (linkedNote) {
+                                      setEditingEventNoteId(linkedNote.id);
+                                      setAutoFocusNoteId(linkedNote.id);
+                                    } else {
+                                      handleCreateAndFocus(dayIso, ev);
+                                    }
+                                  }
+                                }}
                                 onBlur={(e) =>
                                   handleEventTitleBlur(ev, e.target.value, linkedNote)
                                 }
@@ -1842,7 +1948,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onSelectNote(note.id);
                               }}
                               onKeyDown={(e) => {
-                                if (e.key === 'Enter') {
+                                if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
                                   e.preventDefault();
                                   const bodyEl = noteCardRefs.current
                                     .get(note.id)
@@ -2028,6 +2134,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       onChange={(e) =>
                         handleEventTitleChange(originalFsEvent, e.target.value, fsNote)
                       }
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+                          e.preventDefault();
+                          activeEditor?.commands.focus('start');
+                        }
+                      }}
                       onBlur={(e) =>
                         handleEventTitleBlur(originalFsEvent, e.target.value, fsNote)
                       }
@@ -2038,6 +2150,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     className="editor-title-input"
                     value={fsNote.title}
                     placeholder="Titolo della nota..."
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
+                        e.preventDefault();
+                        activeEditor?.commands.focus('start');
+                      }
+                    }}
                     onChange={(e) => onPatchNote(fsNote.id, { title: e.target.value })}
                   />
                 )}

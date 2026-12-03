@@ -18,9 +18,12 @@ import {
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
+  DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
+  FONT_FAMILY_OPTIONS,
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
+  resolveFontFamilyCss,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import type {
@@ -236,10 +239,12 @@ interface SettingsModalProps {
   theme: ThemeMode;
   uiFontScale: UiFontScale;
   defaultNoteFontSize: number;
+  defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
   onChangeTheme: (theme: ThemeMode) => void;
   onChangeUiFontScale: (scale: UiFontScale) => void;
   onChangeDefaultNoteFontSize: (size: number) => void;
+  onChangeDefaultNoteFontFamily: (family: string) => void;
   onChangeDefaultNoteLineHeight: (lineHeight: string) => void;
   auth: AuthStatus;
   oauthConfig: OAuthConfig;
@@ -274,10 +279,12 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   theme,
   uiFontScale,
   defaultNoteFontSize,
+  defaultNoteFontFamily,
   defaultNoteLineHeight,
   onChangeTheme,
   onChangeUiFontScale,
   onChangeDefaultNoteFontSize,
+  onChangeDefaultNoteFontFamily,
   onChangeDefaultNoteLineHeight,
   auth,
   oauthConfig,
@@ -317,12 +324,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     theme !== 'light' ||
     uiFontScale !== 'default' ||
     defaultNoteFontSize !== DEFAULT_FONT_SIZE ||
+    defaultNoteFontFamily !== DEFAULT_FONT_FAMILY ||
     defaultNoteLineHeight !== DEFAULT_LINE_HEIGHT;
 
   const resetPreferences = () => {
     onChangeTheme('light');
     onChangeUiFontScale('default');
     onChangeDefaultNoteFontSize(DEFAULT_FONT_SIZE);
+    onChangeDefaultNoteFontFamily(DEFAULT_FONT_FAMILY);
     onChangeDefaultNoteLineHeight(DEFAULT_LINE_HEIGHT);
   };
 
@@ -453,7 +462,32 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <div className="settings-row-info">
                   <div className="settings-row-title">
                     <Type size={14} />
-                    Font predefinito delle note
+                    Carattere (font) predefinito
+                  </div>
+                  <div className="settings-row-desc">
+                    Stile del carattere applicato di default a tutte le note
+                  </div>
+                </div>
+                <select
+                  className="settings-select"
+                  aria-label="Carattere predefinito delle note"
+                  value={defaultNoteFontFamily}
+                  onChange={(e) => onChangeDefaultNoteFontFamily(e.target.value)}
+                >
+                  {FONT_FAMILY_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                      {opt.value === DEFAULT_FONT_FAMILY ? ' (attuale)' : ''}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <Type size={14} />
+                    Dimensione font delle note
                   </div>
                   <div className="settings-row-desc">
                     Dimensione base applicata al testo di tutte le note
@@ -501,6 +535,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div
                 className="settings-note-preview"
                 style={{
+                  fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
                   fontSize: `${defaultNoteFontSize}px`,
                   lineHeight: defaultNoteLineHeight,
                 }}

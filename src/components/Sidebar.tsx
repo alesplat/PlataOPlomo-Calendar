@@ -10,7 +10,9 @@ import {
   Clock,
   Check,
   GripVertical,
+  MoreVertical,
   Palette,
+  Pencil,
   X,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
@@ -34,6 +36,7 @@ interface SidebarProps {
   onSelectSection: (id: string) => void;
   onSelectTrash: () => void;
   onNewSection: () => void;
+  onRenameSection: (sectionId: string, nextName: string) => void;
   onChangeSectionColor: (sectionId: string, color: SectionColorKey) => void;
   onRequestDeleteSection: (section: Section) => void;
   auth: AuthStatus;
@@ -56,6 +59,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
   onSelectSection,
   onSelectTrash,
   onNewSection,
+  onRenameSection,
   onChangeSectionColor,
   onRequestDeleteSection,
   auth,
@@ -66,6 +70,8 @@ export const Sidebar: React.FC<SidebarProps> = ({
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [colorMenuSectionId, setColorMenuSectionId] = useState<string | null>(null);
+  const [renamingSectionId, setRenamingSectionId] = useState<string | null>(null);
+  const [renameDraft, setRenameDraft] = useState<string>('');
   const [draggedId, setDraggedId] = useState<string | null>(null);
   const [dropTarget, setDropTarget] = useState<{
     id: string;
@@ -330,30 +336,67 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   <span className="section-dot" style={{ background: palette.dot }} />
                 </>
               )}
-              <span className="section-name">{section.name}</span>
-              <button
-                type="button"
-                className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
-                title="Cambia colore sezione"
-                aria-label={`Cambia colore per ${section.name}`}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));
-                }}
-              >
-                <Palette size={12} />
-              </button>
-              {!isPinned && (
+              {renamingSectionId === section.id && !isPinned ? (
+                <input
+                  type="text"
+                  className="section-rename-input"
+                  value={renameDraft}
+                  autoFocus
+                  aria-label="Rinomina sezione"
+                  onClick={(e) => e.stopPropagation()}
+                  onMouseDown={(e) => e.stopPropagation()}
+                  onChange={(e) => setRenameDraft(e.target.value)}
+                  onBlur={() => {
+                    const trimmed = renameDraft.trim();
+                    if (trimmed && trimmed !== section.name) {
+                      onRenameSection(section.id, trimmed);
+                    }
+                    setRenamingSectionId(null);
+                  }}
+                  onKeyDown={(e) => {
+                    e.stopPropagation();
+                    if (e.key === 'Enter') {
+                      e.preventDefault();
+                      const trimmed = renameDraft.trim();
+                      if (trimmed && trimmed !== section.name) {
+                        onRenameSection(section.id, trimmed);
+                      }
+                      setRenamingSectionId(null);
+                    } else if (e.key === 'Escape') {
+                      e.preventDefault();
+                      setRenamingSectionId(null);
+                    }
+                  }}
+                />
+              ) : (
+                <span className="section-name">{section.name}</span>
+              )}
+
+              {isPinned ? (
                 <button
                   type="button"
-                  className="section-delete-btn"
-                  title="Sposta sezione nel Cestino"
+                  className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
+                  title="Cambia colore sezione"
+                  aria-label={`Cambia colore per ${section.name}`}
                   onClick={(e) => {
                     e.stopPropagation();
-                    onRequestDeleteSection(section);
+                    setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));
                   }}
                 >
-                  <Trash2 size={12} />
+                  <Palette size={12} />
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
+                  title="Opzioni sezione (rinomina, colore, cestino)"
+                  aria-label={`Opzioni per ${section.name}`}
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));
+                  }}
+                >
+                  <MoreVertical size={13} />
                 </button>
               )}
               {!isPinned && <span className="section-count">{count}</span>}
@@ -363,9 +406,28 @@ export const Sidebar: React.FC<SidebarProps> = ({
                   ref={colorMenuRef}
                   className="section-color-popover"
                   role="dialog"
-                  aria-label={`Scegli colore per ${section.name}`}
+                  aria-label={`Opzioni per ${section.name}`}
                   onClick={(e) => e.stopPropagation()}
                 >
+                  {!isPinned && (
+                    <button
+                      type="button"
+                      className="m3-dropdown-item"
+                      style={{ marginBottom: 6 }}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        setColorMenuSectionId(null);
+                        setRenameDraft(section.name);
+                        setRenamingSectionId(section.id);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <Pencil size={12} />
+                        <span>Rinomina sezione</span>
+                      </span>
+                    </button>
+                  )}
+
                   <div className="section-color-popover-title">Colore «{section.name}»</div>
                   <div className="section-color-grid">
                     {SECTION_COLOR_LIST.map((pal) => {
@@ -390,6 +452,26 @@ export const Sidebar: React.FC<SidebarProps> = ({
                       );
                     })}
                   </div>
+
+                  {!isPinned && (
+                    <>
+                      <div className="table-menu-sep" style={{ margin: '8px 0 6px' }} />
+                      <button
+                        type="button"
+                        className="m3-dropdown-item danger"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setColorMenuSectionId(null);
+                          onRequestDeleteSection(section);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Trash2 size={12} />
+                          <span>Sposta nel Cestino</span>
+                        </span>
+                      </button>
+                    </>
+                  )}
                 </div>
               )}
             </div>

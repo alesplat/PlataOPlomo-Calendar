@@ -96,6 +96,7 @@ export interface UiSettings {
   theme: ThemeMode;
   uiFontScale: UiFontScale;
   defaultNoteFontSize: number;
+  defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
   sectionSortMode: SectionSortMode;
   noteSortModesBySection: Record<string, NoteSortMode>;

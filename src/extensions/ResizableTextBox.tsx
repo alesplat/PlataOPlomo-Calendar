@@ -17,7 +17,11 @@ import {
   PanelRight,
   Trash2,
 } from 'lucide-react';
-import { getPositioningContainer, type ImageAlign } from './ResizableImage';
+import {
+  getPositioningContainer,
+  syncEditorMinHeightForFreeImages,
+  type ImageAlign,
+} from './ResizableImage';
 
 export type TextBoxAlign = ImageAlign;
 
@@ -96,39 +100,16 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   const storedHeight = typeof node.attrs.height === 'number' ? node.attrs.height : null;
   const align = (node.attrs.align as TextBoxAlign) || 'left';
   const storedX = typeof node.attrs.x === 'number' ? node.attrs.x : 0;
+  const storedY = typeof node.attrs.y === 'number' ? node.attrs.y : 0;
 
   const frameRef = useRef<HTMLDivElement | null>(null);
 
   const [liveWidth, setLiveWidth] = useState<number>(storedWidth);
   const [liveHeight, setLiveHeight] = useState<number | null>(storedHeight);
-  const [liveX, setLiveX] = useState<number>(storedX);
-  const [containerInnerWidth, setContainerInnerWidth] = useState<number>(720);
-  const [dragVisualOffset, setDragVisualOffset] = useState<{ dx: number; dy: number } | null>(null);
+  const [livePos, setLivePos] = useState<{ x: number; y: number }>({ x: storedX, y: storedY });
   const [isResizing, setIsResizing] = useState(false);
   const [isMovingFree, setIsMovingFree] = useState(false);
   const [isFocusedInside, setIsFocusedInside] = useState(false);
-
-  const getContainerInnerWidth = (containerEl: HTMLElement | null): number => {
-    if (!containerEl) return 720;
-    const style = window.getComputedStyle(containerEl);
-    const padL = parseFloat(style.paddingLeft) || 0;
-    const padR = parseFloat(style.paddingRight) || 0;
-    return Math.max(MIN_TEXTBOX_WIDTH, Math.floor(containerEl.clientWidth - padL - padR));
-  };
-
-  useEffect(() => {
-    const containerEl = getPositioningContainer(frameRef.current);
-    if (!containerEl) return;
-    const measure = () => setContainerInnerWidth(getContainerInnerWidth(containerEl));
-    measure();
-    if (typeof ResizeObserver !== 'undefined') {
-      const ro = new ResizeObserver(measure);
-      ro.observe(containerEl);
-      return () => ro.disconnect();
-    }
-    window.addEventListener('resize', measure);
-    return () => window.removeEventListener('resize', measure);
-  }, []);
 
   useEffect(() => {
     if (!isResizing) {
@@ -139,9 +120,9 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
 
   useEffect(() => {
     if (!isMovingFree && !isResizing) {
-      setLiveX(storedX);
+      setLivePos({ x: storedX, y: storedY });
     }
-  }, [storedX, isMovingFree, isResizing]);
+  }, [storedX, storedY, isMovingFree, isResizing]);
 
   // Track whether editor selection is currently inside this text box
   useEffect(() => {
@@ -171,40 +152,28 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     };
   }, [editor, getPos, node.nodeSize]);
 
-  /**
-   * Computes the target ProseMirror insertion offset inside the same parent (doc or dateSectionBlock)
-   * matching the pointer's vertical clientY, so the box moves vertically in the text flow and
-   * surrounding text wraps cleanly around it without ever being covered.
-   */
-  const computeDropPosInParent = (fromPos: number, clientY: number): number => {
-    const doc = editor.state.doc;
-    const $pos = doc.resolve(fromPos);
-    const parentDepth = $pos.depth;
-    const parent = $pos.node(parentDepth);
-    const parentStart = parentDepth === 0 ? 0 : $pos.start(parentDepth);
+  // Keep parent container tall enough and clamp free-positioned box inside container width
+  useEffect(() => {
+    const containerEl = getPositioningContainer(frameRef.current);
+    const raf = requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
+    return () => {
+      cancelAnimationFrame(raf);
+      requestAnimationFrame(() => syncEditorMinHeightForFreeImages(containerEl));
+    };
+  }, [align, livePos.x, livePos.y, liveWidth, liveHeight, node.textContent]);
 
-    let offset = parentStart;
-    for (let i = 0; i < parent.childCount; i++) {
-      const child = parent.child(i);
-      if (offset !== fromPos) {
-        const dom = editor.view.nodeDOM(offset);
-        if (dom instanceof HTMLElement) {
-          const rect = dom.getBoundingClientRect();
-          if (clientY < rect.top + rect.height / 2) {
-            return offset;
-          }
-        }
-      }
-      offset += child.nodeSize;
-    }
-    return parentStart + parent.content.size;
+  const getContainerInnerWidth = (containerEl: HTMLElement): number => {
+    const style = window.getComputedStyle(containerEl);
+    const padL = parseFloat(style.paddingLeft) || 0;
+    const padR = parseFloat(style.paddingRight) || 0;
+    return Math.max(MIN_TEXTBOX_WIDTH, Math.floor(containerEl.clientWidth - padL - padR));
   };
 
   const enableFreePosition = () => {
     const frameEl = frameRef.current;
     const containerEl = getPositioningContainer(frameEl);
     if (!frameEl || !containerEl) {
-      updateAttributes({ align: 'free', x: 0, y: null });
+      updateAttributes({ align: 'free', x: 0, y: 0 });
       return;
     }
     const frameRect = frameEl.getBoundingClientRect();
@@ -215,24 +184,18 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       0,
       Math.min(innerW - curW, Math.round(frameRect.left - containerRect.left))
     );
-    setLiveX(curX);
+    const curY = Math.max(0, Math.round(frameRect.top - containerRect.top));
+    setLivePos({ x: curX, y: curY });
     setLiveWidth(curW);
-    updateAttributes({ align: 'free', x: curX, y: null, width: curW });
+    updateAttributes({ align: 'free', x: curX, y: curY, width: curW });
   };
 
   /**
-   * Word-style "Square / Incorniciato" free drag:
-   * - Dragging any border or the drag handle moves the box smoothly in 2D.
-   * - On release, repositions the box in the document flow at the dropped line AND sets its
-   *   horizontal float side/offset so surrounding text automatically wraps around it without
-   *   ever being covered by the box.
+   * Starts dragging the text box from either the toolbar handle or any of its 4 borders.
+   * If the box is not yet in `free` mode, it seamlessly converts to `free` at its exact visual position.
    */
   const startBorderOrFreeMove = (e: React.PointerEvent<HTMLElement>) => {
     if (isResizing || e.button !== 0) return;
-    if (typeof getPos !== 'function' || editor.isDestroyed) return;
-    const fromPos = getPos();
-    if (typeof fromPos !== 'number') return;
-
     e.preventDefault();
     e.stopPropagation();
 
@@ -244,19 +207,27 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     const containerRect = containerEl.getBoundingClientRect();
     const innerW = getContainerInnerWidth(containerEl);
     const clampedW = Math.min(innerW, Math.max(MIN_TEXTBOX_WIDTH, Math.round(frameRect.width)));
-    const initX = Math.max(
-      0,
-      Math.min(innerW - clampedW, Math.round(frameRect.left - containerRect.left))
-    );
+
+    const initX =
+      align === 'free'
+        ? Math.max(0, Math.min(innerW - clampedW, livePos.x))
+        : Math.max(0, Math.min(innerW - clampedW, Math.round(frameRect.left - containerRect.left)));
+    const initY =
+      align === 'free'
+        ? Math.max(0, livePos.y)
+        : Math.max(0, Math.round(frameRect.top - containerRect.top));
 
     const startClientX = e.clientX;
     const startClientY = e.clientY;
-    const prevCursor = document.body.style.cursor;
-    const prevUserSelect = document.body.style.userSelect;
+    const maxX = Math.max(0, innerW - clampedW);
 
-    let moved = false;
-    let latestClientY = startClientY;
+    let moved = align === 'free';
     let latestX = initX;
+    let latestY = initY;
+
+    if (align === 'free') {
+      setIsMovingFree(true);
+    }
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startClientX;
@@ -265,78 +236,22 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         if (Math.hypot(dx, dy) < 4) return;
         moved = true;
         setIsMovingFree(true);
-        document.body.style.cursor = 'grabbing';
-        document.body.style.userSelect = 'none';
+        setLiveWidth(clampedW);
+        setLivePos({ x: initX, y: initY });
+        updateAttributes({ align: 'free', x: initX, y: initY, width: clampedW });
       }
-      latestClientY = ev.clientY;
-      latestX = Math.round(Math.min(Math.max(0, innerW - clampedW), Math.max(0, initX + dx)));
-      setDragVisualOffset({ dx: latestX - initX, dy });
+      latestX = Math.round(Math.min(maxX, Math.max(0, initX + dx)));
+      latestY = Math.round(Math.max(0, initY + dy));
+      setLivePos({ x: latestX, y: latestY });
     };
 
     const onUp = () => {
       window.removeEventListener('pointermove', onMove);
       window.removeEventListener('pointerup', onUp);
       window.removeEventListener('pointercancel', onUp);
-      document.body.style.cursor = prevCursor;
-      document.body.style.userSelect = prevUserSelect;
       setIsMovingFree(false);
-      setDragVisualOffset(null);
-
-      if (!moved || editor.isDestroyed) return;
-
-      const freshPos = getPos();
-      if (typeof freshPos !== 'number') return;
-      const doc = editor.state.doc;
-      const draggedNode =
-        freshPos >= 0 && freshPos < doc.content.size ? doc.nodeAt(freshPos) : null;
-      if (!draggedNode || draggedNode.type.name !== 'resizableTextBox') return;
-
-      const updatedNode = draggedNode.type.create(
-        {
-          ...draggedNode.attrs,
-          align: 'free',
-          x: latestX,
-          y: null,
-          width: clampedW,
-        },
-        draggedNode.content,
-        draggedNode.marks
-      );
-
-      const targetDropPos = computeDropPosInParent(freshPos, latestClientY);
-      setLiveX(latestX);
-      setLiveWidth(clampedW);
-
-      // Preserve scroll container position when moving the node
-      let scrollContainer: HTMLElement | null = editor.view.dom.parentElement;
-      while (scrollContainer && scrollContainer !== document.body) {
-        const ov = window.getComputedStyle(scrollContainer).overflowY;
-        if (
-          (ov === 'auto' || ov === 'scroll') &&
-          scrollContainer.scrollHeight > scrollContainer.clientHeight
-        ) {
-          break;
-        }
-        scrollContainer = scrollContainer.parentElement;
-      }
-      const prevScrollTop = scrollContainer ? scrollContainer.scrollTop : window.scrollY;
-
-      let tr = editor.state.tr;
-      let finalNodePos = freshPos;
-      if (targetDropPos === freshPos || targetDropPos === freshPos + draggedNode.nodeSize) {
-        tr = tr.setNodeMarkup(freshPos, undefined, updatedNode.attrs);
-      } else {
-        tr = tr.delete(freshPos, freshPos + draggedNode.nodeSize);
-        const mappedTarget = tr.mapping.map(targetDropPos);
-        tr = tr.insert(mappedTarget, updatedNode);
-        finalNodePos = mappedTarget;
-      }
-      const innerPos = Math.min(finalNodePos + 2, tr.doc.content.size);
-      tr = tr.setSelection(TextSelection.near(tr.doc.resolve(innerPos)));
-      editor.view.dispatch(tr);
-
-      if (scrollContainer && scrollContainer !== document.body) {
-        scrollContainer.scrollTop = prevScrollTop;
+      if (moved) {
+        updateAttributes({ align: 'free', x: latestX, y: latestY, width: clampedW });
       }
     };
 
@@ -363,8 +278,9 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     const startClientY = e.clientY;
     const initW = Math.round(rect.width);
     const initH = Math.round(rect.height);
-    const initX = liveX;
-    const innerW = getContainerInnerWidth(containerEl);
+    const initX = livePos.x;
+    const initY = livePos.y;
+    const innerW = containerEl ? getContainerInnerWidth(containerEl) : 800;
 
     const resizeE = dir.includes('e');
     const resizeW = dir.includes('w');
@@ -375,6 +291,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
     let latestW = initW;
     let latestH: number | null = liveHeight;
     let latestX = initX;
+    let latestY = initY;
 
     const onMove = (ev: PointerEvent) => {
       const dx = ev.clientX - startClientX;
@@ -386,13 +303,13 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         setLiveWidth(latestW);
       } else if (resizeW) {
         if (align === 'free') {
-          const rightEdge = Math.min(innerW, initX + initW);
+          const rightEdge = initX + initW;
           const nextX = Math.round(
             Math.max(0, Math.min(rightEdge - MIN_TEXTBOX_WIDTH, initX + dx))
           );
           latestX = nextX;
           latestW = Math.round(Math.min(innerW - nextX, rightEdge - nextX));
-          setLiveX(latestX);
+          setLivePos((p) => ({ ...p, x: latestX }));
           setLiveWidth(latestW);
         } else {
           latestW = Math.round(Math.min(innerW, Math.max(MIN_TEXTBOX_WIDTH, initW - dx)));
@@ -404,8 +321,19 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, initH + dy));
         setLiveHeight(latestH);
       } else if (resizeN) {
-        latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, initH - dy));
-        setLiveHeight(latestH);
+        if (align === 'free') {
+          const bottomEdge = initY + initH;
+          const nextY = Math.round(
+            Math.max(0, Math.min(bottomEdge - MIN_TEXTBOX_HEIGHT, initY + dy))
+          );
+          latestY = nextY;
+          latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, bottomEdge - nextY));
+          setLivePos((p) => ({ ...p, y: latestY }));
+          setLiveHeight(latestH);
+        } else {
+          latestH = Math.round(Math.max(MIN_TEXTBOX_HEIGHT, initH - dy));
+          setLiveHeight(latestH);
+        }
       }
     };
 
@@ -418,6 +346,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       if (resizeS || resizeN) attrs.height = latestH;
       if (align === 'free') {
         attrs.x = latestX;
+        attrs.y = latestY;
       }
       updateAttributes(attrs);
     };
@@ -432,35 +361,15 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   const activeAlignBtn = (target: TextBoxAlign) =>
     `note-img-tb-btn ${align === target ? 'active' : ''}`;
 
-  // Word-style non-overlapping float layout for `free` mode:
-  // Surrounding text always flows cleanly beside & below the box — NEVER covered!
-  const clampedFreeW = Math.min(liveWidth, containerInnerWidth);
-  const clampedFreeX = Math.max(0, Math.min(containerInnerWidth - clampedFreeW, liveX));
-  const freeOnRightSide = isFree && clampedFreeX + clampedFreeW / 2 > containerInnerWidth * 0.55;
-  const freeRightGap = Math.max(0, containerInnerWidth - (clampedFreeX + clampedFreeW));
-
   const wrapperStyle: React.CSSProperties | undefined = isFree
     ? {
-        float: freeOnRightSide ? 'right' : 'left',
-        display: 'block',
-        marginTop: '4px',
-        marginBottom: '10px',
-        marginLeft: freeOnRightSide ? '16px' : `${clampedFreeX}px`,
-        marginRight: freeOnRightSide ? `${freeRightGap}px` : '16px',
-        maxWidth: `calc(100% - ${freeOnRightSide ? freeRightGap : clampedFreeX}px)`,
-        transform: dragVisualOffset
-          ? `translate(${dragVisualOffset.dx}px, ${dragVisualOffset.dy}px)`
-          : undefined,
-        position: dragVisualOffset ? 'relative' : undefined,
-        zIndex: dragVisualOffset ? 25 : undefined,
+        position: 'absolute',
+        left: `${livePos.x}px`,
+        top: `${livePos.y}px`,
+        maxWidth: `calc(100% - ${livePos.x}px)`,
+        zIndex: isMovingFree || showControls ? 16 : 6,
       }
-    : dragVisualOffset
-      ? {
-          transform: `translate(${dragVisualOffset.dx}px, ${dragVisualOffset.dy}px)`,
-          position: 'relative',
-          zIndex: 25,
-        }
-      : undefined;
+    : undefined;
 
   const frameStyle: React.CSSProperties = {
     width: `${liveWidth}px`,
@@ -477,7 +386,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
       data-align={align}
     >
       <div ref={frameRef} className="note-textbox-frame" style={frameStyle}>
-        {/* Outer border grab strips: cursor turns into hand near the outer edge to drag the box */}
+        {/* Invisible border grab zones (cursor turns into hand/grab near the box edges) */}
         <div
           className="note-textbox-border-grab border-top"
           contentEditable={false}
@@ -511,7 +420,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
         >
           <span
             className={`note-img-drag-handle ${isFree ? 'is-free-handle' : ''}`}
-            title="Trascina il box di testo (il testo circostante si adatta automaticamente)"
+            title="Trascina il box di testo ovunque nella nota"
             onPointerDown={startBorderOrFreeMove}
           >
             <GripHorizontal size={13} />
@@ -562,7 +471,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
           <button
             type="button"
             className={activeAlignBtn('free')}
-            title="Movimento libero stile Word: trascina ovunque e il testo si sposta intorno al box"
+            title="Posizione libera: trascina il box ovunque, anche accanto al testo"
             onClick={() => {
               if (!isFree) enableFreePosition();
             }}

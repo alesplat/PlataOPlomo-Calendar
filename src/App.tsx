@@ -38,6 +38,7 @@ import {
   SettingsModal,
   type SettingsModalTab,
 } from './components/Modals';
+import { resolveFontFamilyCss } from './extensions/editorExtensions';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -93,6 +94,9 @@ export const App: React.FC = () => {
   const [uiFontScale, setUiFontScale] = useState<UiFontScale>(initialUi.uiFontScale);
   const [defaultNoteFontSize, setDefaultNoteFontSize] = useState<number>(
     initialUi.defaultNoteFontSize
+  );
+  const [defaultNoteFontFamily, setDefaultNoteFontFamily] = useState<string>(
+    initialUi.defaultNoteFontFamily
   );
   const [defaultNoteLineHeight, setDefaultNoteLineHeight] = useState<string>(
     initialUi.defaultNoteLineHeight
@@ -178,6 +182,7 @@ export const App: React.FC = () => {
     setTheme(ui.theme);
     setUiFontScale(ui.uiFontScale);
     setDefaultNoteFontSize(ui.defaultNoteFontSize);
+    setDefaultNoteFontFamily(ui.defaultNoteFontFamily);
     setDefaultNoteLineHeight(ui.defaultNoteLineHeight);
     setSectionSortMode(ui.sectionSortMode);
     setNoteSortModesBySection(ui.noteSortModesBySection);
@@ -235,9 +240,13 @@ export const App: React.FC = () => {
       '2.15': '16px',
     };
     root.style.setProperty('--note-default-font-size', `${defaultNoteFontSize}px`);
+    root.style.setProperty(
+      '--note-default-font-family',
+      resolveFontFamilyCss(defaultNoteFontFamily)
+    );
     root.style.setProperty('--note-default-line-height', defaultNoteLineHeight);
     root.style.setProperty('--note-default-p-gap', gapByLh[defaultNoteLineHeight] || '4px');
-  }, [uiFontScale, defaultNoteFontSize, defaultNoteLineHeight]);
+  }, [uiFontScale, defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight]);
 
   // Preload Google Identity Services script eagerly so user-gesture token renewal is synchronous
   useEffect(() => {
@@ -347,6 +356,15 @@ export const App: React.FC = () => {
     (nextSize: number) => {
       setDefaultNoteFontSize(nextSize);
       backend.patchUiSettings({ defaultNoteFontSize: nextSize });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeDefaultNoteFontFamily = useCallback(
+    (nextFamily: string) => {
+      setDefaultNoteFontFamily(nextFamily);
+      backend.patchUiSettings({ defaultNoteFontFamily: nextFamily });
       scheduleDriveSync();
     },
     [scheduleDriveSync]
@@ -1586,6 +1604,24 @@ export const App: React.FC = () => {
     [scheduleDriveSync]
   );
 
+  const handleRenameSection = useCallback(
+    async (sectionId: string, nextName: string) => {
+      const trimmed = nextName.trim();
+      if (!trimmed) return;
+      const target = allSectionsRef.current.find((s) => s.id === sectionId && !s.deleted);
+      if (!target || isPinnedSection(target) || target.name === trimmed) return;
+      const updated: Section = {
+        ...target,
+        name: trimmed,
+        updatedAt: nextUpdatedAt(target.updatedAt),
+      };
+      setAllSections((prev) => prev.map((s) => (s.id === sectionId ? updated : s)));
+      await backend.upsertSection(updated);
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
   // Sort custom sections while keeping "Giornata" strictly pinned at the top
   const handleSortSections = useCallback(
     async (mode: Exclude<SectionSortMode, 'manual'>) => {
@@ -2145,6 +2181,7 @@ export const App: React.FC = () => {
             setMobileNavOpen(false);
             setShowNewSection(true);
           }}
+          onRenameSection={handleRenameSection}
           onChangeSectionColor={handleChangeSectionColor}
           onRequestDeleteSection={handleRequestDeleteSection}
           auth={auth}
@@ -2211,6 +2248,7 @@ export const App: React.FC = () => {
             focusTitleNoteId={focusTitleNoteId}
             onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
             defaultNoteFontSize={defaultNoteFontSize}
+            defaultNoteFontFamily={defaultNoteFontFamily}
             defaultNoteLineHeight={defaultNoteLineHeight}
           />
         ) : (
@@ -2252,6 +2290,7 @@ export const App: React.FC = () => {
               selectedDateIso={selectedDateIso}
               availableEvents={eventsForSelectedDate}
               defaultNoteFontSize={defaultNoteFontSize}
+              defaultNoteFontFamily={defaultNoteFontFamily}
               defaultNoteLineHeight={defaultNoteLineHeight}
               autoFocusTitle={Boolean(activeNote && focusTitleNoteId === activeNote.id)}
               onConsumeFocusTitle={() => setFocusTitleNoteId(null)}
@@ -2306,10 +2345,12 @@ export const App: React.FC = () => {
           theme={theme}
           uiFontScale={uiFontScale}
           defaultNoteFontSize={defaultNoteFontSize}
+          defaultNoteFontFamily={defaultNoteFontFamily}
           defaultNoteLineHeight={defaultNoteLineHeight}
           onChangeTheme={handleToggleTheme}
           onChangeUiFontScale={handleChangeUiFontScale}
           onChangeDefaultNoteFontSize={handleChangeDefaultNoteFontSize}
+          onChangeDefaultNoteFontFamily={handleChangeDefaultNoteFontFamily}
           onChangeDefaultNoteLineHeight={handleChangeDefaultNoteLineHeight}
           auth={auth}
           oauthConfig={oauthConfig}

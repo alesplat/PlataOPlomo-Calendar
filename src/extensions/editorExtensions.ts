@@ -6,13 +6,16 @@ import Table from '@tiptap/extension-table';
 import TableRow from '@tiptap/extension-table-row';
 import TableHeader from '@tiptap/extension-table-header';
 import TableCell from '@tiptap/extension-table-cell';
+import { TextSelection } from '@tiptap/pm/state';
 import { FontSize } from './FontSize';
+import { FontFamily } from './FontFamily';
 import { LineHeight } from './LineHeight';
 import { ResizableImage, insertImageFileIntoEditor } from './ResizableImage';
 import { ResizableTextBox, insertTextBoxIntoEditor } from './ResizableTextBox';
 import {
   MultiSelection,
   hasMultiSelection,
+  setFontFamilyAcrossSelections,
   setFontSizeAcrossSelections,
   setLineHeightAcrossSelections,
   toggleMarkAcrossSelections,
@@ -25,11 +28,37 @@ export {
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
+  setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
 };
 
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
 export const DEFAULT_FONT_SIZE = 13;
+
+export interface FontFamilyOption {
+  value: string; // 'default' or CSS font-family stack
+  label: string;
+  cssFamily: string;
+}
+
+export const DEFAULT_FONT_FAMILY = 'default';
+
+export const FONT_FAMILY_OPTIONS: FontFamilyOption[] = [
+  { value: 'default', label: 'Predefinito', cssFamily: 'var(--font-sans)' },
+  { value: '"Segoe UI", system-ui, sans-serif', label: 'Segoe UI', cssFamily: '"Segoe UI", system-ui, sans-serif' },
+  { value: 'Calibri, "Trebuchet MS", sans-serif', label: 'Calibri', cssFamily: 'Calibri, "Trebuchet MS", sans-serif' },
+  { value: 'Arial, Helvetica, sans-serif', label: 'Arial', cssFamily: 'Arial, Helvetica, sans-serif' },
+  { value: 'Verdana, Geneva, sans-serif', label: 'Verdana', cssFamily: 'Verdana, Geneva, sans-serif' },
+  { value: 'Georgia, "Times New Roman", serif', label: 'Georgia', cssFamily: 'Georgia, "Times New Roman", serif' },
+  { value: '"Times New Roman", Times, serif', label: 'Times New Roman', cssFamily: '"Times New Roman", Times, serif' },
+  { value: '"Courier New", Consolas, monospace', label: 'Monospace', cssFamily: '"Courier New", Consolas, monospace' },
+];
+
+export function resolveFontFamilyCss(value: string | undefined | null): string {
+  if (!value || value === DEFAULT_FONT_FAMILY) return 'var(--font-sans)';
+  const found = FONT_FAMILY_OPTIONS.find((o) => o.value === value);
+  return found ? found.cssFamily : value;
+}
 
 export interface LineHeightOption {
   value: string;
@@ -48,18 +77,44 @@ const SmartTaskItem = TaskItem.extend({
     return {
       ...this.parent?.(),
       Backspace: () => {
-        const { state } = this.editor;
+        const { state, view } = this.editor;
         const { selection } = state;
         if (!selection.empty) return false;
         const { $from } = selection;
-        // At the start of an empty paragraph inside a taskItem, lift it out as a normal paragraph
-        // instead of merging it into the previous (possibly checked/strikethrough) taskItem.
+
+        // Only handle Backspace at the very start of an empty paragraph
         if ($from.parentOffset !== 0 || $from.parent.content.size !== 0) return false;
+
+        // Case 1: Inside an empty taskItem -> lift it out cleanly into a normal paragraph
+        // (never merges into a previous checked/strikethrough taskItem)
         for (let d = $from.depth; d > 0; d--) {
           if ($from.node(d).type.name === 'taskItem') {
             return this.editor.commands.liftListItem('taskItem');
           }
         }
+
+        // Case 2: On an empty normal paragraph immediately after a taskList ->
+        // delete this empty paragraph and jump cursor to the end of the line above
+        // (instead of ProseMirror's joinBackward re-creating a checkbox on this line)
+        if ($from.parent.type.name === 'paragraph' && $from.depth >= 1) {
+          const parentDepth = $from.depth - 1;
+          const indexInParent = $from.index(parentDepth);
+          if (indexInParent > 0) {
+            const parent = $from.node(parentDepth);
+            const prevSibling = parent.child(indexInParent - 1);
+            if (prevSibling.type.name === 'taskList') {
+              const emptyParaPos = $from.before($from.depth);
+              const emptyParaEnd = $from.after($from.depth);
+              let tr = state.tr.delete(emptyParaPos, emptyParaEnd);
+              // Place cursor at the end of the last textblock inside the preceding taskList
+              const targetPos = Math.max(0, emptyParaPos - 1);
+              tr = tr.setSelection(TextSelection.near(tr.doc.resolve(targetPos), -1));
+              view.dispatch(tr.scrollIntoView());
+              return true;
+            }
+          }
+        }
+
         return false;
       },
     };
@@ -72,6 +127,7 @@ export const EDITOR_EXTENSIONS = [
   }),
   Underline,
   FontSize,
+  FontFamily,
   LineHeight,
   TaskList,
   SmartTaskItem.configure({

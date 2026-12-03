@@ -190,6 +190,7 @@ function buildDefaultUiSettings(): UiSettings {
     theme,
     uiFontScale: 'default',
     defaultNoteFontSize: 13,
+    defaultNoteFontFamily: 'default',
     defaultNoteLineHeight: '1.2',
     sectionSortMode,
     noteSortModesBySection,
@@ -217,6 +218,10 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
         : base.uiFontScale,
     defaultNoteFontSize:
       Number.isFinite(nfs) && nfs >= 11 && nfs <= 32 ? Math.round(nfs) : base.defaultNoteFontSize,
+    defaultNoteFontFamily:
+      typeof raw.defaultNoteFontFamily === 'string' && raw.defaultNoteFontFamily.trim()
+        ? raw.defaultNoteFontFamily.trim()
+        : base.defaultNoteFontFamily,
     defaultNoteLineHeight:
       typeof raw.defaultNoteLineHeight === 'string' &&
       VALID_LINE_HEIGHTS.has(raw.defaultNoteLineHeight)

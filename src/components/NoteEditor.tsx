@@ -42,8 +42,10 @@ import {
 import { SECTION_PALETTES } from '../theme';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import {
+  DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE as DEFAULT_SIZE,
   EDITOR_EXTENSIONS,
+  FONT_FAMILY_OPTIONS,
   FONT_SIZES,
   LINE_HEIGHT_OPTIONS,
   insertImageFileIntoEditor,
@@ -51,6 +53,7 @@ import {
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
+  setFontFamilyAcrossSelections,
   setLineHeightAcrossSelections,
 } from '../extensions/editorExtensions';
 import {
@@ -75,6 +78,7 @@ interface NoteEditorProps {
   selectedDateIso: string;
   availableEvents: CalendarEvent[];
   defaultNoteFontSize?: number;
+  defaultNoteFontFamily?: string;
   defaultNoteLineHeight?: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
@@ -95,6 +99,7 @@ interface ActiveNoteEditorProps {
   allNotes: Note[];
   availableEvents: CalendarEvent[];
   defaultNoteFontSize: number;
+  defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
   autoFocusTitle?: boolean;
   onConsumeFocusTitle?: () => void;
@@ -114,6 +119,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   allNotes,
   availableEvents,
   defaultNoteFontSize,
+  defaultNoteFontFamily,
   defaultNoteLineHeight,
   autoFocusTitle = false,
   onConsumeFocusTitle,
@@ -133,7 +139,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
   const todayIso = format(new Date(), 'yyyy-MM-dd');
   const [showEventPicker, setShowEventPicker] = useState(false);
-  const [openMenu, setOpenMenu] = useState<'fontSize' | 'lineHeight' | 'dateBlock' | null>(null);
+  const [openMenu, setOpenMenu] = useState<
+    'fontFamily' | 'fontSize' | 'lineHeight' | 'dateBlock' | null
+  >(null);
   const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() => todayIso);
   const [dateBlockMonthDate, setDateBlockMonthDate] = useState<Date>(() => new Date());
   const dateBlockMonthDays = useMemo(() => {
@@ -143,10 +151,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   }, [dateBlockMonthDate]);
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
+  const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
   const defaultFontSizeRef = useRef(defaultNoteFontSize);
+  const defaultFontFamilyRef = useRef(defaultNoteFontFamily);
   const defaultLineHeightRef = useRef(defaultNoteLineHeight);
   defaultFontSizeRef.current = defaultNoteFontSize;
+  defaultFontFamilyRef.current = defaultNoteFontFamily;
   defaultLineHeightRef.current = defaultNoteLineHeight;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
@@ -195,6 +206,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : fallbackSize;
       setSelectionFontSize(Number.isNaN(parsed) ? fallbackSize : parsed);
 
+      const ffAttrs = ed.getAttributes('fontFamily');
+      setSelectionFontFamily(ffAttrs?.family ? String(ffAttrs.family) : defaultFontFamilyRef.current);
+
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
         pAttrs?.lineHeight ? String(pAttrs.lineHeight) : defaultLineHeightRef.current
@@ -213,14 +227,17 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   useEffect(() => {
     if (!editor || editor.isDestroyed) {
       setSelectionFontSize(defaultNoteFontSize);
+      setSelectionFontFamily(defaultNoteFontFamily);
       setSelectionLineHeight(defaultNoteLineHeight);
       return;
     }
     const attrs = editor.getAttributes('fontSize');
     if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
+    const ffAttrs = editor.getAttributes('fontFamily');
+    if (!ffAttrs?.family) setSelectionFontFamily(defaultNoteFontFamily);
     const pAttrs = editor.getAttributes('paragraph');
     if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
-  }, [defaultNoteFontSize, defaultNoteLineHeight, editor]);
+  }, [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight, editor]);
 
   // Apply external content updates (e.g. from Google Drive sync or another tab) without losing cursor
   useEffect(() => {
@@ -255,6 +272,21 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       editor.chain().focus().unsetFontSize().run();
     } else {
       editor.chain().focus().setFontSize(`${clamped}px`).run();
+    }
+  };
+
+  const applySelectionFontFamily = (nextFamily: string) => {
+    setSelectionFontFamily(nextFamily);
+    if (!editor) return;
+    const isDefault = nextFamily === defaultNoteFontFamily || nextFamily === DEFAULT_FONT_FAMILY;
+    if (hasMultiSelection(editor)) {
+      setFontFamilyAcrossSelections(editor, isDefault ? null : nextFamily);
+      return;
+    }
+    if (isDefault) {
+      editor.chain().focus().unsetFontFamily().run();
+    } else {
+      editor.chain().focus().setFontFamily(nextFamily).run();
     }
   };
 
@@ -517,7 +549,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           placeholder="Titolo della nota..."
           onChange={(e) => onPatchNote(lockedNoteId, { title: e.target.value })}
           onKeyDown={(e) => {
-            if (e.key === 'Enter') {
+            if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
               e.preventDefault();
               editor?.commands.focus('start');
             }
@@ -573,6 +605,70 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       {/* Floating Material 3 Expressive Pill Toolbar */}
       <div className="toolbar-wrap" ref={toolbarRef}>
         <div className="m3-toolbar" role="toolbar" aria-label="Formattazione testo">
+          {/* Font Family selector */}
+          <div className="m3-dropdown-anchor">
+            <button
+              type="button"
+              className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
+                selectionFontFamily !== defaultNoteFontFamily ? 'tonal' : ''
+              }`}
+              aria-label="Carattere testo selezionato"
+              aria-haspopup="listbox"
+              aria-expanded={openMenu === 'fontFamily'}
+              title="Carattere (font) del testo selezionato"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
+            >
+              <span style={{ maxWidth: 82, overflow: 'hidden', textOverflow: 'ellipsis' }}>
+                {(
+                  FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) ||
+                  FONT_FAMILY_OPTIONS[0]
+                ).label}
+              </span>
+              <ChevronDown
+                size={12}
+                className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
+              />
+            </button>
+
+            {openMenu === 'fontFamily' && (
+              <div
+                className="m3-dropdown-menu"
+                style={{ minWidth: 175 }}
+                onMouseDown={(e) => e.preventDefault()}
+              >
+                <div className="m3-dropdown-header">Carattere</div>
+                <div className="m3-dropdown-list">
+                  {FONT_FAMILY_OPTIONS.map((opt) => {
+                    const isSelected = selectionFontFamily === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontFamily(opt.value);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                          {opt.value === defaultNoteFontFamily && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+          </div>
+
+          <span className="tb-divider" />
+
           {/* Word-style per-selection Font Size selector */}
           <button
             type="button"
@@ -1041,6 +1137,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   selectedDateIso,
   availableEvents,
   defaultNoteFontSize = DEFAULT_SIZE,
+  defaultNoteFontFamily = DEFAULT_FONT_FAMILY,
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
   autoFocusTitle,
   onConsumeFocusTitle,
@@ -1109,6 +1206,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       allNotes={allNotes}
       availableEvents={availableEvents}
       defaultNoteFontSize={defaultNoteFontSize}
+      defaultNoteFontFamily={defaultNoteFontFamily}
       defaultNoteLineHeight={defaultNoteLineHeight}
       autoFocusTitle={autoFocusTitle}
       onConsumeFocusTitle={onConsumeFocusTitle}

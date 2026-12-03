@@ -1349,6 +1349,7 @@ body.is-resizing-pane * {
 .tiptap {
   outline: none;
   min-height: 320px;
+  font-family: var(--note-default-font-family, var(--font-sans));
   font-size: var(--note-default-font-size, 13px);
   line-height: var(--note-default-line-height, 1.2);
   color: var(--text-primary);
@@ -4201,5 +4202,21 @@ body.is-resizing-pane * {
   background: color-mix(in srgb, var(--accent, var(--primary)) 28%, transparent);
   border-radius: 2px;
 }
+
+/* ==================== INLINE SECTION RENAME INPUT ==================== */
+.section-rename-input {
+  flex: 1;
+  min-width: 0;
+  height: 24px;
+  padding: 0 7px;
+  border-radius: 7px;
+  border: 1.5px solid var(--accent, var(--primary));
+  background: var(--surface-sheet, var(--surface));
+  color: var(--text-primary);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  outline: none;
+}
+
 
 

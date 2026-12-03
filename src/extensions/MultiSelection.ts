@@ -103,6 +103,27 @@ export function setFontSizeAcrossSelections(editor: Editor, sizePx: string | nul
   return true;
 }
 
+export function setFontFamilyAcrossSelections(editor: Editor, family: string | null): boolean {
+  if (!editor || editor.isDestroyed) return false;
+  const { state, view } = editor;
+  const markType = state.schema.marks.fontFamily;
+  if (!markType) return false;
+
+  const ranges = getAllSelectedRanges(state);
+  if (ranges.length === 0) return false;
+
+  let tr = state.tr.setMeta(multiSelectionPluginKey, { keep: true } satisfies MultiSelectionMeta);
+  for (const r of ranges) {
+    tr = tr.removeMark(r.from, r.to, markType);
+    if (family) {
+      tr = tr.addMark(r.from, r.to, markType.create({ family }));
+    }
+  }
+  view.dispatch(tr);
+  view.focus();
+  return true;
+}
+
 export function setLineHeightAcrossSelections(editor: Editor, lineHeight: string | null): boolean {
   if (!editor || editor.isDestroyed) return false;
   const { state, view } = editor;
