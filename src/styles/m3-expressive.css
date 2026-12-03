@@ -4108,31 +4108,31 @@ body.is-resizing-pane * {
 }
 
 .note-textbox-border-grab.border-top {
-  top: -5px;
-  left: 12px;
-  right: 12px;
-  height: 11px;
+  top: -6px;
+  left: 14px;
+  right: 14px;
+  height: 8px;
 }
 
 .note-textbox-border-grab.border-bottom {
-  bottom: -5px;
-  left: 12px;
-  right: 12px;
-  height: 11px;
+  bottom: -6px;
+  left: 14px;
+  right: 14px;
+  height: 8px;
 }
 
 .note-textbox-border-grab.border-left {
-  left: -5px;
-  top: 12px;
-  bottom: 12px;
-  width: 11px;
+  left: -6px;
+  top: 14px;
+  bottom: 14px;
+  width: 8px;
 }
 
 .note-textbox-border-grab.border-right {
-  right: -5px;
-  top: 12px;
-  bottom: 12px;
-  width: 11px;
+  right: -6px;
+  top: 14px;
+  bottom: 14px;
+  width: 8px;
 }
 
 /* Top & Bottom vertical resize pills */

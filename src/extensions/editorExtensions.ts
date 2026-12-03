@@ -43,6 +43,29 @@ export const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
   { value: '2.15', label: 'Doppia' },
 ];
 
+const SmartTaskItem = TaskItem.extend({
+  addKeyboardShortcuts() {
+    return {
+      ...this.parent?.(),
+      Backspace: () => {
+        const { state } = this.editor;
+        const { selection } = state;
+        if (!selection.empty) return false;
+        const { $from } = selection;
+        // At the start of an empty paragraph inside a taskItem, lift it out as a normal paragraph
+        // instead of merging it into the previous (possibly checked/strikethrough) taskItem.
+        if ($from.parentOffset !== 0 || $from.parent.content.size !== 0) return false;
+        for (let d = $from.depth; d > 0; d--) {
+          if ($from.node(d).type.name === 'taskItem') {
+            return this.editor.commands.liftListItem('taskItem');
+          }
+        }
+        return false;
+      },
+    };
+  },
+});
+
 export const EDITOR_EXTENSIONS = [
   StarterKit.configure({
     heading: false,
@@ -51,7 +74,7 @@ export const EDITOR_EXTENSIONS = [
   FontSize,
   LineHeight,
   TaskList,
-  TaskItem.configure({
+  SmartTaskItem.configure({
     nested: true,
   }),
   Table.configure({
