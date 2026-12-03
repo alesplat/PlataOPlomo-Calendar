@@ -1104,21 +1104,24 @@ body.is-resizing-pane * {
   color: var(--accent);
 }
 
-/* Floating Material 3 Expressive Pill Toolbar */
+/* Clean Material 3 Expressive Formatting Toolbar (no bulky gray wrapper box on wrap) */
 .toolbar-wrap {
-  padding: 4px 28px 12px;
+  padding: 2px 28px 10px;
+  border-bottom: 1px solid var(--outline-subtle);
+  margin-bottom: 4px;
   position: relative;
 }
 
 .m3-toolbar {
-  display: inline-flex;
+  display: flex;
   align-items: center;
-  gap: 3px;
-  padding: 4px 6px;
-  border-radius: 999px;
-  background: var(--surface-container-low);
-  border: 1px solid var(--outline-subtle);
-  box-shadow: var(--shadow-toolbar);
+  column-gap: 3px;
+  row-gap: 6px;
+  padding: 2px 0;
+  border-radius: 0;
+  background: transparent;
+  border: none;
+  box-shadow: none;
   flex-wrap: wrap;
 }
 
@@ -2922,8 +2925,15 @@ body.is-resizing-pane * {
 /* ==================== INLINE DATE SECTION BLOCKS IN CUSTOM NOTES ==================== */
 .date-block-cal-popover {
   width: 274px;
+  max-width: calc(100vw - 24px);
   padding: 12px 12px 10px;
   border-radius: 18px;
+}
+
+.date-block-cal-popover.right-aligned {
+  left: auto;
+  right: 0;
+  transform-origin: top right;
 }
 
 .date-block-cal-footer {

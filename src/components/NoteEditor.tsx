@@ -150,6 +150,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   >(null);
   const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() => todayIso);
   const [dateBlockMonthDate, setDateBlockMonthDate] = useState<Date>(() => new Date());
+  const [dateBlockAlignRight, setDateBlockAlignRight] = useState<boolean>(false);
+  const dateBlockAnchorRef = useRef<HTMLDivElement | null>(null);
   const dateBlockMonthDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
     const end = endOfWeek(endOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
@@ -995,7 +997,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
           <span className="tb-divider" />
 
-          <div className="m3-dropdown-anchor">
+          <div className="m3-dropdown-anchor" ref={dateBlockAnchorRef}>
             <button
               type="button"
               className={`tb-link-btn ${openMenu === 'dateBlock' ? 'active' : ''}`}
@@ -1004,6 +1006,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 if (openMenu === 'dateBlock') {
                   setOpenMenu(null);
                 } else {
+                  if (dateBlockAnchorRef.current) {
+                    const rect = dateBlockAnchorRef.current.getBoundingClientRect();
+                    setDateBlockAlignRight(rect.left + 286 > window.innerWidth - 12);
+                  }
                   setDateBlockDraftIso(todayIso);
                   setDateBlockMonthDate(new Date());
                   setOpenMenu('dateBlock');
@@ -1017,7 +1023,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
             {openMenu === 'dateBlock' && (
               <div
-                className="m3-dropdown-menu date-block-cal-popover"
+                className={`m3-dropdown-menu date-block-cal-popover ${
+                  dateBlockAlignRight ? 'right-aligned' : ''
+                }`}
                 role="dialog"
                 aria-label="Inserisci blocco data"
               >

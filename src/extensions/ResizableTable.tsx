@@ -16,9 +16,6 @@ import {
   AlignLeft,
   AlignRight,
   AlignVerticalDistributeCenter,
-  AlignVerticalJustifyCenter,
-  AlignVerticalJustifyEnd,
-  AlignVerticalJustifyStart,
   ArrowDownToLine,
   ArrowLeftToLine,
   ArrowRightToLine,
@@ -779,64 +776,6 @@ const ResizableTableNodeView: React.FC<NodeViewProps> = ({
             onClick={handleEqualizeRows}
           >
             <AlignVerticalDistributeCenter size={12} />
-          </button>
-
-          <span className="note-img-tb-sep" />
-
-          <button
-            type="button"
-            className={`note-img-tb-btn ${
-              isFocusedInside &&
-              (editor.getAttributes('tableCell')?.verticalAlign ||
-                editor.getAttributes('tableHeader')?.verticalAlign ||
-                'top') === 'top'
-                ? 'active'
-                : ''
-            }`}
-            title="Allinea testo in alto nella cella"
-            onClick={() =>
-              runTableCommand(() =>
-                editor.chain().focus().setCellAttribute('verticalAlign', 'top').run()
-              )
-            }
-          >
-            <AlignVerticalJustifyStart size={12} />
-          </button>
-          <button
-            type="button"
-            className={`note-img-tb-btn ${
-              isFocusedInside &&
-              (editor.getAttributes('tableCell')?.verticalAlign === 'middle' ||
-                editor.getAttributes('tableHeader')?.verticalAlign === 'middle')
-                ? 'active'
-                : ''
-            }`}
-            title="Allinea testo al centro verticalmente nella cella"
-            onClick={() =>
-              runTableCommand(() =>
-                editor.chain().focus().setCellAttribute('verticalAlign', 'middle').run()
-              )
-            }
-          >
-            <AlignVerticalJustifyCenter size={12} />
-          </button>
-          <button
-            type="button"
-            className={`note-img-tb-btn ${
-              isFocusedInside &&
-              (editor.getAttributes('tableCell')?.verticalAlign === 'bottom' ||
-                editor.getAttributes('tableHeader')?.verticalAlign === 'bottom')
-                ? 'active'
-                : ''
-            }`}
-            title="Allinea testo in basso nella cella"
-            onClick={() =>
-              runTableCommand(() =>
-                editor.chain().focus().setCellAttribute('verticalAlign', 'bottom').run()
-              )
-            }
-          >
-            <AlignVerticalJustifyEnd size={12} />
           </button>
 
           <span className="note-img-tb-sep" />
