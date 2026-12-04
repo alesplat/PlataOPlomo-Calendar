@@ -1653,6 +1653,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <List size={14} />
             </button>
+            <SymbolPickerButton editor={activeEditor} />
 
             <span className="tb-divider" />
 
@@ -1717,7 +1718,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Code2 size={14} />
             </button>
-            <SymbolPickerButton editor={activeEditor} />
           </div>
         </div>
       </div>
@@ -2464,6 +2464,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <List size={14} />
                   </button>
+                  <SymbolPickerButton editor={activeEditor} />
                   <span className="tb-divider" />
                   <button
                     type="button"
@@ -2503,7 +2504,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <Code2 size={14} />
                   </button>
-                  <SymbolPickerButton editor={activeEditor} />
                 </div>
               </div>
 

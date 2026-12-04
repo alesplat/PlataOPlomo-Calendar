@@ -1024,6 +1024,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <List size={15} />
           </button>
+          <SymbolPickerButton editor={editor} />
 
           <span className="tb-divider" />
 
@@ -1081,7 +1082,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <Code2 size={15} />
           </button>
 
-          <SymbolPickerButton editor={editor} />
 
           <span className="tb-divider" />
 
