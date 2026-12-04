@@ -870,8 +870,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   Calendari Google da importare
                 </div>
                 <div className="gcal-selector-desc">
-                  Scegli i calendari (inclusi quelli secondari, es. Teams via Power Automate) e il
-                  relativo badge in Giornata
+                  Scegli quali calendari Google importare nella sezione Giornata
                 </div>
               </div>
               {onRefreshGoogleCalendars && (
@@ -900,7 +899,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 {availableGoogleCalendars.map((cal) => {
                   const sel = selectedGoogleCalendars.find((c) => c.id === cal.id);
                   const isEnabled = Boolean(sel);
-                  const currentProvider = sel?.provider || 'google';
                   const toggleCal = () => {
                     if (isEnabled) {
                       onChangeGoogleCalendars(
@@ -917,13 +915,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         { id: cal.id, provider: autoProvider },
                       ]);
                     }
-                  };
-                  const setCalProvider = (provider: 'google' | 'teams') => {
-                    onChangeGoogleCalendars(
-                      selectedGoogleCalendars.map((c) =>
-                        c.id === cal.id ? { ...c, provider } : c
-                      )
-                    );
                   };
                   return (
                     <div
@@ -950,37 +941,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         <span className="gcal-selector-name">{cal.summary}</span>
                         {cal.primary && <span className="m3-dropdown-badge">Principale</span>}
                       </button>
-
-                      {isEnabled && (
-                        <div
-                          className="gcal-provider-toggle"
-                          role="radiogroup"
-                          aria-label={`Badge per ${cal.summary}`}
-                        >
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={currentProvider === 'google'}
-                            className={`gcal-provider-btn ${
-                              currentProvider === 'google' ? 'active google' : ''
-                            }`}
-                            onClick={() => setCalProvider('google')}
-                          >
-                            Google
-                          </button>
-                          <button
-                            type="button"
-                            role="radio"
-                            aria-checked={currentProvider === 'teams'}
-                            className={`gcal-provider-btn ${
-                              currentProvider === 'teams' ? 'active teams' : ''
-                            }`}
-                            onClick={() => setCalProvider('teams')}
-                          >
-                            Teams
-                          </button>
-                        </div>
-                      )}
                     </div>
                   );
                 })}
