@@ -76,6 +76,7 @@ import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
+import { SymbolPickerButton } from './SymbolPickerButton';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
@@ -1716,6 +1717,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Code2 size={14} />
             </button>
+            <SymbolPickerButton editor={activeEditor} />
           </div>
         </div>
       </div>
@@ -2501,6 +2503,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <Code2 size={14} />
                   </button>
+                  <SymbolPickerButton editor={activeEditor} />
                 </div>
               </div>
 

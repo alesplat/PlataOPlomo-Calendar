@@ -70,6 +70,7 @@ import { EditableTimeChip } from './EditableTimeChip';
 import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
+import { SymbolPickerButton } from './SymbolPickerButton';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -1079,6 +1080,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <Code2 size={15} />
           </button>
+
+          <SymbolPickerButton editor={editor} />
 
           <span className="tb-divider" />
 

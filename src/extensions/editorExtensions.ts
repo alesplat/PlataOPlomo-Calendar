@@ -35,6 +35,7 @@ import {
 } from './MultiSelection';
 import { DateSectionBlock } from './DateSectionBlock';
 import { SearchHighlight, setSearchHighlight } from './SearchHighlight';
+import { SmartArrows } from './SmartArrows';
 
 export {
   insertImageFileIntoEditor,
@@ -167,5 +168,6 @@ export const EDITOR_EXTENSIONS = [
   ResizableTextBox,
   MultiSelection,
   SearchHighlight,
+  SmartArrows,
   DateSectionBlock,
 ];
