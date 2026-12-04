@@ -932,6 +932,7 @@ export const backend = {
       return {
         ...n,
         sortOrder: incoming.sortOrder,
+        pinned: Boolean(incoming.pinned),
         updatedAt: nextUpdatedAt(n.updatedAt, incoming.updatedAt),
       };
     });

@@ -2922,6 +2922,70 @@ body.is-resizing-pane * {
   color: var(--danger);
 }
 
+/* ==================== PINNED NOTES ==================== */
+.note-card-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  flex-shrink: 0;
+}
+
+.note-card-pin-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 999px;
+  color: var(--text-muted);
+  opacity: 0;
+  flex-shrink: 0;
+  transition: opacity 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.day-card:hover .note-card-pin-btn,
+.day-card.selected .note-card-pin-btn,
+.note-card-pin-btn:focus-visible {
+  opacity: 0.9;
+}
+
+.note-card-pin-btn:hover {
+  opacity: 1;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+/* Touch devices have no hover: keep the pin button reachable */
+@media (hover: none) {
+  .note-card-pin-btn {
+    opacity: 0.65;
+  }
+}
+
+.day-card.pinned .day-card-title {
+  font-weight: 600;
+}
+
+.day-card.pinned {
+  border-left: 3px solid var(--accent);
+}
+
+.notes-group-label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 8px 6px 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--text-muted);
+}
+
+.notes-group-label:first-child {
+  padding-top: 2px;
+}
+
 /* ==================== INLINE DATE SECTION BLOCKS IN CUSTOM NOTES ==================== */
 .date-block-cal-popover {
   width: 274px;

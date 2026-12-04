@@ -8,6 +8,8 @@ import {
   Check,
   Clock,
   GripVertical,
+  Pin,
+  PinOff,
   Plus,
   Trash2,
 } from 'lucide-react';
@@ -25,6 +27,7 @@ interface CalendarColumnProps {
   onSelectNote: (noteId: string) => void;
   onCreateFreeNote: () => void;
   onRequestDeleteNote: (note: Note) => void;
+  onTogglePinNote: (noteId: string) => void;
 }
 
 export const CalendarColumn: React.FC<CalendarColumnProps> = ({
@@ -37,6 +40,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   onSelectNote,
   onCreateFreeNote,
   onRequestDeleteNote,
+  onTogglePinNote,
 }) => {
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [draggedId, setDraggedId] = useState<string | null>(null);
@@ -46,6 +50,12 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   } | null>(null);
 
   const sortMenuRef = useRef<HTMLDivElement | null>(null);
+
+  const draggedPinned = draggedId
+    ? Boolean(notesInSection.find((n) => n.id === draggedId)?.pinned)
+    : false;
+  const pinnedCount = notesInSection.filter((n) => n.pinned).length;
+  const hasUnpinned = notesInSection.length > pinnedCount;
 
   useEffect(() => {
     if (!showSortMenu) return;
@@ -147,7 +157,8 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                 {sortMode === 'created-asc' && <Check size={12} />}
               </button>
               <div className="sort-popover-hint">
-                Trascina le note per riordinarle, oppure su una sezione a sinistra per spostarle.
+                L'ordinamento vale solo per le note non fissate. Trascina le note per riordinarle,
+                oppure su una sezione a sinistra per spostarle.
               </div>
             </div>
           )}
@@ -167,15 +178,30 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
               Nessuna nota in questa sezione
             </div>
           ) : (
-            notesInSection.map((note) => {
+            notesInSection.map((note, idx) => {
+              const isPinned = Boolean(note.pinned);
+              const showPinnedHeader = isPinned && idx === 0;
+              const showOthersHeader = !isPinned && idx === pinnedCount && pinnedCount > 0;
+              const canDropHere = Boolean(draggedId) && draggedPinned === isPinned;
               const isSelected = note.id === activeNoteId;
               const isDragging = draggedId === note.id;
               const isDropBefore = dropTarget?.id === note.id && dropTarget.position === 'before';
               const isDropAfter = dropTarget?.id === note.id && dropTarget.position === 'after';
 
               return (
+                <React.Fragment key={note.id}>
+                {showPinnedHeader && (
+                  <div className="notes-group-label">
+                    <Pin size={11} />
+                    <span>Fissate</span>
+                  </div>
+                )}
+                {showOthersHeader && hasUnpinned && (
+                  <div className="notes-group-label">
+                    <span>Altre note</span>
+                  </div>
+                )}
                 <div
-                  key={note.id}
                   role="button"
                   tabIndex={0}
                   draggable
@@ -186,7 +212,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     e.dataTransfer.setData('text/plain', note.id);
                   }}
                   onDragOver={(e) => {
-                    if (!draggedId || draggedId === note.id) return;
+                    if (!draggedId || draggedId === note.id || !canDropHere) return;
                     e.preventDefault();
                     e.dataTransfer.dropEffect = 'move';
                     const rect = e.currentTarget.getBoundingClientRect();
@@ -202,7 +228,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     setDropTarget((prev) => (prev?.id === note.id ? null : prev));
                   }}
                   onDrop={(e) => {
-                    if (!draggedId || draggedId === note.id) return;
+                    if (!draggedId || draggedId === note.id || !canDropHere) return;
                     e.preventDefault();
                     const sourceId = draggedId;
                     const position = dropTarget?.id === note.id ? dropTarget.position : 'before';
@@ -219,7 +245,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     if (e.key === 'Enter' || e.key === ' ') onSelectNote(note.id);
                   }}
                   title="Trascina per riordinare, oppure su una sezione a sinistra per spostare (Alt/Ctrl per copiare)"
-                  className={`day-card note-sortable-card ${isSelected ? 'selected' : ''} ${
+                  className={`day-card note-sortable-card ${isPinned ? 'pinned' : ''} ${isSelected ? 'selected' : ''} ${
                     isDragging ? 'dragging' : ''
                   } ${isDropBefore ? 'drop-before' : ''} ${isDropAfter ? 'drop-after' : ''}`}
                 >
@@ -230,6 +256,20 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                         {note.title.trim() || 'Nota senza titolo'}
                       </span>
                     </div>
+                    <div className="note-card-actions">
+                    <button
+                      type="button"
+                      className={`note-card-pin-btn ${isPinned ? 'active' : ''}`}
+                      title={isPinned ? 'Rimuovi dalle note fissate' : 'Fissa la nota in alto'}
+                      aria-label={isPinned ? 'Rimuovi dalle note fissate' : 'Fissa la nota in alto'}
+                      aria-pressed={isPinned}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onTogglePinNote(note.id);
+                      }}
+                    >
+                      {isPinned ? <PinOff size={12} /> : <Pin size={12} />}
+                    </button>
                     <button
                       type="button"
                       className="note-card-delete-btn"
@@ -242,6 +282,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     >
                       <Trash2 size={12} />
                     </button>
+                    </div>
                   </div>
                   <div className="day-card-meta" style={{ paddingLeft: 18 }}>
                     <span className="day-card-time" style={{ textTransform: 'capitalize' }}>
@@ -254,6 +295,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     )}
                   </div>
                 </div>
+                </React.Fragment>
               );
             })
           )}

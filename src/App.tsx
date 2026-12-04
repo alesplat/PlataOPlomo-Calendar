@@ -776,6 +776,9 @@ export const App: React.FC = () => {
     const list = notes.filter((n) => n.sectionId === activeSection.id);
     if (isGiornataActive) return list;
     return [...list].sort((a, b) => {
+      const aPinned = Boolean(a.pinned);
+      const bPinned = Boolean(b.pinned);
+      if (aPinned !== bPinned) return aPinned ? -1 : 1;
       const aHas = typeof a.sortOrder === 'number';
       const bHas = typeof b.sortOrder === 'number';
       if (aHas && bHas && a.sortOrder !== b.sortOrder) {
@@ -873,7 +876,8 @@ export const App: React.FC = () => {
 
   const handleSortNotes = useCallback(
     async (mode: Exclude<NoteSortMode, 'manual'>) => {
-      const sorted = [...notesInActiveSection].sort((a, b) => {
+      // The chosen sort applies ONLY to unpinned notes; pinned notes keep their manual order
+      const sorted = notesInActiveSection.filter((n) => !n.pinned).sort((a, b) => {
         if (mode === 'name-asc') {
           return (a.title.trim() || 'Nota senza titolo').localeCompare(
             b.title.trim() || 'Nota senza titolo',
@@ -915,8 +919,13 @@ export const App: React.FC = () => {
       const dragged = notesInActiveSection.find((n) => n.id === draggedId);
       const target = notesInActiveSection.find((n) => n.id === targetId);
       if (!dragged || !target) return;
+      // Pinned notes can only be reordered among pinned notes (and unpinned among unpinned)
+      const draggedPinned = Boolean(dragged.pinned);
+      if (draggedPinned !== Boolean(target.pinned)) return;
 
-      const remaining = notesInActiveSection.filter((n) => n.id !== draggedId);
+      const remaining = notesInActiveSection.filter(
+        (n) => n.id !== draggedId && Boolean(n.pinned) === draggedPinned
+      );
       const targetIdx = remaining.findIndex((n) => n.id === targetId);
       if (targetIdx < 0) return;
 
@@ -931,11 +940,59 @@ export const App: React.FC = () => {
 
       const updatedById = new Map(updatedNotes.map((n) => [n.id, n]));
       setAllNotes((prev) => prev.map((n) => updatedById.get(n.id) || n));
-      setActiveSectionNoteSortMode(activeSection.id, 'manual');
+      // Reordering pinned notes doesn't affect the sort mode of the unpinned ones
+      if (!draggedPinned) setActiveSectionNoteSortMode(activeSection.id, 'manual');
       await backend.saveNotesOrder(updatedNotes);
       scheduleDriveSync();
     },
     [notesInActiveSection, activeSection.id, setActiveSectionNoteSortMode, scheduleDriveSync]
+  );
+
+  // Pin / unpin a note at the top of a custom section
+  const handleTogglePinNote = useCallback(
+    async (noteId: string) => {
+      const note = notesInActiveSection.find((n) => n.id === noteId);
+      if (!note) return;
+      const willPin = !note.pinned;
+      const pinnedList = notesInActiveSection.filter((n) => n.pinned && n.id !== noteId);
+      let unpinnedList = notesInActiveSection.filter((n) => !n.pinned && n.id !== noteId);
+
+      let updatedNotes: Note[];
+      if (willPin) {
+        // Newly pinned notes go at the bottom of the pinned group
+        updatedNotes = [...pinnedList, { ...note, pinned: true }].map((n, idx) => ({
+          ...n,
+          sortOrder: idx + 1,
+          updatedAt: nextUpdatedAt(n.updatedAt),
+        }));
+      } else {
+        const unpinned = { ...note, pinned: false };
+        if (activeNoteSortMode === 'manual') {
+          unpinnedList = [unpinned, ...unpinnedList];
+        } else {
+          unpinnedList = [...unpinnedList, unpinned].sort((a, b) => {
+            const ta = a.title.trim() || 'Nota senza titolo';
+            const tb = b.title.trim() || 'Nota senza titolo';
+            if (activeNoteSortMode === 'name-asc') return ta.localeCompare(tb, 'it', { sensitivity: 'base' });
+            if (activeNoteSortMode === 'name-desc') return tb.localeCompare(ta, 'it', { sensitivity: 'base' });
+            if (activeNoteSortMode === 'created-asc') return a.createdAt.localeCompare(b.createdAt);
+            return b.createdAt.localeCompare(a.createdAt);
+          });
+        }
+        updatedNotes = unpinnedList.map((n, idx) => ({
+          ...n,
+          sortOrder: idx + 1,
+          updatedAt: nextUpdatedAt(n.updatedAt),
+        }));
+      }
+
+      const updatedById = new Map(updatedNotes.map((n) => [n.id, n]));
+      setAllNotes((prev) => prev.map((n) => updatedById.get(n.id) || n));
+      await backend.saveNotesOrder(updatedNotes);
+      showToast(willPin ? 'Nota fissata in alto' : 'Nota rimossa dalle fissate');
+      scheduleDriveSync();
+    },
+    [notesInActiveSection, activeNoteSortMode, scheduleDriveSync, showToast]
   );
 
   // Atomic field-level patch: never clobbers concurrent title/body/section updates,
@@ -1123,6 +1180,7 @@ export const App: React.FC = () => {
             ? {
                 ...n,
                 sectionId: targetSectionId,
+                pinned: false,
                 updatedAt: nextUpdatedAt(n.updatedAt, updatedAt),
               }
             : n
@@ -1133,7 +1191,7 @@ export const App: React.FC = () => {
       setSelectedDateIso(sourceNote.dateIso);
       setActiveNoteId(sourceNote.id);
 
-      await backend.patchNote(noteId, { sectionId: targetSectionId, updatedAt });
+      await backend.patchNote(noteId, { sectionId: targetSectionId, pinned: false, updatedAt });
       showToast(`Nota spostata in «${targetSec.name}»`);
       scheduleDriveSync();
     },
@@ -2769,6 +2827,7 @@ export const App: React.FC = () => {
               }}
               onCreateFreeNote={() => handleCreateNote()}
               onRequestDeleteNote={handleRequestDeleteNote}
+              onTogglePinNote={handleTogglePinNote}
             />
 
             <div

@@ -52,6 +52,7 @@ impl Database {
                 linked_event_json TEXT,
                 sort_order INTEGER,
                 sync_group_id TEXT,
+                pinned INTEGER NOT NULL DEFAULT 0,
                 created_at TEXT NOT NULL,
                 updated_at TEXT NOT NULL,
                 deleted INTEGER NOT NULL DEFAULT 0,
@@ -89,6 +90,7 @@ impl Database {
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sort_order INTEGER", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sync_group_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
 
         Ok(())
     }
@@ -277,10 +279,10 @@ impl Database {
     pub fn list_notes(&self, include_deleted: bool) -> Result<Vec<Note>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let sql = if include_deleted {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned
              FROM notes ORDER BY created_at DESC, id ASC"
         } else {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned
              FROM notes WHERE deleted = 0 ORDER BY created_at DESC, id ASC"
         };
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -303,6 +305,7 @@ impl Database {
                     updated_at: row.get(9)?,
                     deleted: row.get::<_, i64>(10)? != 0,
                     deleted_at: row.get(11).ok().flatten(),
+                    pinned: row.get::<_, Option<i64>>(12).ok().flatten().unwrap_or(0) != 0,
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -321,8 +324,8 @@ impl Database {
             .as_ref()
             .and_then(|ev| serde_json::to_string(ev).ok());
         conn.execute(
-            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
              ON CONFLICT(id) DO UPDATE SET
                section_id = excluded.section_id,
                date_iso = excluded.date_iso,
@@ -333,7 +336,8 @@ impl Database {
                sync_group_id = excluded.sync_group_id,
                updated_at = excluded.updated_at,
                deleted = excluded.deleted,
-               deleted_at = excluded.deleted_at",
+               deleted_at = excluded.deleted_at,
+               pinned = excluded.pinned",
             params![
                 note.id,
                 note.section_id,
@@ -346,7 +350,8 @@ impl Database {
                 note.created_at,
                 note.updated_at,
                 if note.deleted { 1 } else { 0 },
-                note.deleted_at
+                note.deleted_at,
+                if note.pinned { 1 } else { 0 }
             ],
         )
         .map_err(|e| e.to_string())?;

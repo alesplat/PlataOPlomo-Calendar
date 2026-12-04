@@ -52,6 +52,8 @@ export interface Note {
   linkedEvent?: CalendarEvent | null;
   sortOrder?: number;
   syncGroupId?: string | null;
+  /** Pinned at the top of custom sections (ignored in Giornata) */
+  pinned?: boolean;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
