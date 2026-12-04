@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
@@ -15,6 +15,8 @@ import {
   Type,
   AlignJustify,
   RotateCcw,
+  Check,
+  ChevronDown,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -310,11 +312,33 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onForcePullFromDrive,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
+  const [openPrefMenu, setOpenPrefMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(
+    null
+  );
+  const prefSectionRef = useRef<HTMLDivElement | null>(null);
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
   const [microsoftClientId, setMicrosoftClientId] = useState(oauthConfig.microsoftClientId);
   const [oauthWorkerUrl, setOauthWorkerUrl] = useState(oauthConfig.oauthWorkerUrl || '');
   const [saved, setSaved] = useState(false);
+
+  useEffect(() => {
+    if (!openPrefMenu) return;
+    const onOutside = (e: MouseEvent) => {
+      if (prefSectionRef.current && !prefSectionRef.current.contains(e.target as Node)) {
+        setOpenPrefMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setOpenPrefMenu(null);
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openPrefMenu]);
 
   const persistConfig = async () => {
     await onSaveOAuthConfig({
@@ -464,7 +488,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
 
             {/* Default Note Typography */}
-            <div className="settings-section-card">
+            <div className="settings-section-card" ref={prefSectionRef}>
               <div className="settings-row">
                 <div className="settings-row-info">
                   <div className="settings-row-title">
@@ -475,19 +499,77 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Stile del carattere applicato di default a tutte le note
                   </div>
                 </div>
-                <select
-                  className="settings-select"
-                  aria-label="Carattere predefinito delle note"
-                  value={defaultNoteFontFamily}
-                  onChange={(e) => onChangeDefaultNoteFontFamily(e.target.value)}
-                >
-                  {FONT_FAMILY_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                      {opt.value === DEFAULT_FONT_FAMILY ? ' (attuale)' : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="m3-dropdown-anchor">
+                  <button
+                    type="button"
+                    className={`m3-dropdown-trigger settings-m3-trigger ${
+                      openPrefMenu === 'fontFamily' ? 'open' : ''
+                    }`}
+                    aria-label="Carattere predefinito delle note"
+                    aria-haspopup="listbox"
+                    aria-expanded={openPrefMenu === 'fontFamily'}
+                    onClick={() =>
+                      setOpenPrefMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))
+                    }
+                  >
+                    <span
+                      style={{
+                        fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
+                        maxWidth: 130,
+                        overflow: 'hidden',
+                        textOverflow: 'ellipsis',
+                      }}
+                    >
+                      {(
+                        FONT_FAMILY_OPTIONS.find((o) => o.value === defaultNoteFontFamily) ||
+                        FONT_FAMILY_OPTIONS[0]
+                      ).label}
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${
+                        openPrefMenu === 'fontFamily' ? 'open' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {openPrefMenu === 'fontFamily' && (
+                    <div
+                      className="m3-dropdown-menu right-aligned"
+                      style={{ minWidth: 195 }}
+                      role="listbox"
+                      aria-label="Carattere predefinito"
+                    >
+                      <div className="m3-dropdown-header">Carattere</div>
+                      <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                        {FONT_FAMILY_OPTIONS.map((opt) => {
+                          const isSelected = defaultNoteFontFamily === opt.value;
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                              onClick={() => {
+                                onChangeDefaultNoteFontFamily(opt.value);
+                                setOpenPrefMenu(null);
+                              }}
+                            >
+                              <span className="m3-dropdown-item-main">
+                                <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                                {opt.value === DEFAULT_FONT_FAMILY && (
+                                  <span className="m3-dropdown-badge">Default</span>
+                                )}
+                              </span>
+                              {isSelected && <Check size={12} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="settings-row">
@@ -500,18 +582,62 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Dimensione base applicata al testo di tutte le note
                   </div>
                 </div>
-                <select
-                  className="settings-select"
-                  aria-label="Dimensione font predefinito delle note"
-                  value={defaultNoteFontSize}
-                  onChange={(e) => onChangeDefaultNoteFontSize(Number(e.target.value))}
-                >
-                  {FONT_SIZES.map((sz) => (
-                    <option key={sz} value={sz}>
-                      {sz} px{sz === DEFAULT_FONT_SIZE ? ' (predefinito)' : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="m3-dropdown-anchor">
+                  <button
+                    type="button"
+                    className={`m3-dropdown-trigger settings-m3-trigger ${
+                      openPrefMenu === 'fontSize' ? 'open' : ''
+                    }`}
+                    aria-label="Dimensione font predefinito delle note"
+                    aria-haspopup="listbox"
+                    aria-expanded={openPrefMenu === 'fontSize'}
+                    onClick={() =>
+                      setOpenPrefMenu((m) => (m === 'fontSize' ? null : 'fontSize'))
+                    }
+                  >
+                    <span>{defaultNoteFontSize} px</span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openPrefMenu === 'fontSize' ? 'open' : ''}`}
+                    />
+                  </button>
+
+                  {openPrefMenu === 'fontSize' && (
+                    <div
+                      className="m3-dropdown-menu font-size-menu right-aligned"
+                      role="listbox"
+                      aria-label="Dimensione font"
+                    >
+                      <div className="m3-dropdown-header">Dimensione testo</div>
+                      <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                        {FONT_SIZES.map((sz) => {
+                          const isSelected = defaultNoteFontSize === sz;
+                          return (
+                            <button
+                              key={sz}
+                              type="button"
+                              role="option"
+                              aria-selected={isSelected}
+                              className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                              onClick={() => {
+                                onChangeDefaultNoteFontSize(sz);
+                                setOpenPrefMenu(null);
+                              }}
+                            >
+                              <span className="m3-dropdown-item-main">
+                                <span style={{ fontWeight: 700 }}>{sz} px</span>
+                                {sz === DEFAULT_FONT_SIZE && (
+                                  <span className="m3-dropdown-badge">Default</span>
+                                )}
+                              </span>
+                              {isSelected && <Check size={12} />}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div className="settings-row">
@@ -524,19 +650,65 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Spaziatura tra righe e paragrafi di tutte le note
                   </div>
                 </div>
-                <select
-                  className="settings-select"
-                  aria-label="Interlinea predefinita delle note"
-                  value={defaultNoteLineHeight}
-                  onChange={(e) => onChangeDefaultNoteLineHeight(e.target.value)}
-                >
-                  {LINE_HEIGHT_OPTIONS.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label} ({opt.value})
-                      {opt.value === DEFAULT_LINE_HEIGHT ? ' — predefinita' : ''}
-                    </option>
-                  ))}
-                </select>
+                <div className="m3-dropdown-anchor">
+                  <button
+                    type="button"
+                    className={`m3-dropdown-trigger settings-m3-trigger ${
+                      openPrefMenu === 'lineHeight' ? 'open' : ''
+                    }`}
+                    aria-label="Interlinea predefinita delle note"
+                    aria-haspopup="listbox"
+                    aria-expanded={openPrefMenu === 'lineHeight'}
+                    onClick={() =>
+                      setOpenPrefMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))
+                    }
+                  >
+                    <span>
+                      {(
+                        LINE_HEIGHT_OPTIONS.find((o) => o.value === defaultNoteLineHeight) ||
+                        LINE_HEIGHT_OPTIONS[0]
+                      ).label}
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${
+                        openPrefMenu === 'lineHeight' ? 'open' : ''
+                      }`}
+                    />
+                  </button>
+
+                  {openPrefMenu === 'lineHeight' && (
+                    <div
+                      className="m3-dropdown-menu line-height-menu right-aligned"
+                      role="listbox"
+                      aria-label="Opzioni interlinea"
+                    >
+                      <div className="m3-dropdown-header">Interlinea</div>
+                      {LINE_HEIGHT_OPTIONS.map((opt) => {
+                        const isSelected = defaultNoteLineHeight === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="option"
+                            aria-selected={isSelected}
+                            className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                            onClick={() => {
+                              onChangeDefaultNoteLineHeight(opt.value);
+                              setOpenPrefMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              <span>{opt.label}</span>
+                              <span className="m3-dropdown-badge">{opt.value}</span>
+                            </span>
+                            {isSelected && <Check size={12} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
 
               <div
