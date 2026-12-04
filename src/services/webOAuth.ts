@@ -1,4 +1,12 @@
-import type { CalendarEvent, Note, Section, SyncResult, UiSettings } from '../types';
+import type {
+  CalendarEvent,
+  GoogleCalendarInfo,
+  Note,
+  Section,
+  SelectedGoogleCalendar,
+  SyncResult,
+  UiSettings,
+} from '../types';
 
 const LS_GOOGLE_TOKEN = 'giorno_web_google_token_v1';
 const LS_MS_TOKEN = 'giorno_web_ms_token_v1';
@@ -1270,17 +1278,92 @@ export async function webSyncGoogleDrive(
   };
 }
 
+export async function webListGoogleCalendars(
+  googleClientId = '',
+  workerUrl = ''
+): Promise<GoogleCalendarInfo[]> {
+  let gTok = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
+  if (!gTok) return [];
+
+  try {
+    const url = 'https://www.googleapis.com/calendar/v3/users/me/calendarList?minAccessRole=reader';
+    let res = await fetch(url, {
+      headers: { Authorization: `Bearer ${gTok.accessToken}` },
+      cache: 'no-store',
+    });
+    if (res.status === 401 && (googleClientId || workerUrl)) {
+      const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
+      if (renewed) {
+        gTok = renewed;
+        res = await fetch(url, {
+          headers: { Authorization: `Bearer ${gTok.accessToken}` },
+          cache: 'no-store',
+        });
+      }
+    }
+    if (!res.ok) return [];
+    const data = await res.json();
+    const list: GoogleCalendarInfo[] = [];
+    for (const item of data.items || []) {
+      if (!item?.id || item.deleted) continue;
+      list.push({
+        id: item.primary ? 'primary' : String(item.id),
+        summary: String(item.summaryOverride || item.summary || item.id),
+        primary: Boolean(item.primary),
+        backgroundColor: typeof item.backgroundColor === 'string' ? item.backgroundColor : undefined,
+      });
+    }
+    list.sort((a, b) => {
+      if (a.primary && !b.primary) return -1;
+      if (!a.primary && b.primary) return 1;
+      return a.summary.localeCompare(b.summary, 'it', { sensitivity: 'base' });
+    });
+    return list;
+  } catch {
+    return [];
+  }
+}
+
+function formatGcalDateTimeLocal(raw: string): { dateIso: string; time: string } {
+  if (!raw) return { dateIso: '', time: '' };
+  if (raw.length === 10) {
+    return { dateIso: raw, time: 'Tutto il giorno' };
+  }
+  const d = new Date(raw);
+  if (!Number.isNaN(d.getTime())) {
+    const yyyy = d.getFullYear();
+    const mm = String(d.getMonth() + 1).padStart(2, '0');
+    const dd = String(d.getDate()).padStart(2, '0');
+    const hh = String(d.getHours()).padStart(2, '0');
+    const min = String(d.getMinutes()).padStart(2, '0');
+    return { dateIso: `${yyyy}-${mm}-${dd}`, time: `${hh}:${min}` };
+  }
+  return {
+    dateIso: raw.slice(0, 10),
+    time: raw.length >= 16 ? raw.slice(11, 16) : 'Tutto il giorno',
+  };
+}
+
 export async function webFetchCalendarEvents(
   startIso: string,
   endIso: string,
   googleClientId = '',
   microsoftClientId = '',
-  workerUrl = ''
+  workerUrl = '',
+  selectedGoogleCalendars?: SelectedGoogleCalendar[]
 ): Promise<CalendarEvent[]> {
   const all: CalendarEvent[] = [];
 
   let gTok = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
   if (gTok) {
+    const calendarsToFetch: SelectedGoogleCalendar[] =
+      Array.isArray(selectedGoogleCalendars) && selectedGoogleCalendars.length > 0
+        ? selectedGoogleCalendars
+        : [{ id: 'primary', provider: 'google' }];
+
+    const localTimeZone =
+      Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
+
     try {
       const params = new URLSearchParams({
         timeMin: `${startIso}T00:00:00Z`,
@@ -1288,42 +1371,60 @@ export async function webFetchCalendarEvents(
         singleEvents: 'true',
         orderBy: 'startTime',
         maxResults: '250',
+        timeZone: localTimeZone,
       });
-      const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/primary/events?${params.toString()}`;
-      let res = await fetch(gcalUrl, {
-        headers: { Authorization: `Bearer ${gTok.accessToken}` },
-        cache: 'no-store',
-      });
-      if (res.status === 401 && (googleClientId || workerUrl)) {
-        const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
-        if (renewed) {
-          gTok = renewed;
-          res = await fetch(gcalUrl, {
-            headers: { Authorization: `Bearer ${gTok.accessToken}` },
-            cache: 'no-store',
-          });
+
+      const fetchSingleCalendar = async (cal: SelectedGoogleCalendar): Promise<CalendarEvent[]> => {
+        const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+          cal.id
+        )}/events?${params.toString()}`;
+        let res = await fetch(gcalUrl, {
+          headers: { Authorization: `Bearer ${gTok!.accessToken}` },
+          cache: 'no-store',
+        });
+        if (res.status === 401 && (googleClientId || workerUrl)) {
+          const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
+          if (renewed) {
+            gTok = renewed;
+            res = await fetch(gcalUrl, {
+              headers: { Authorization: `Bearer ${gTok.accessToken}` },
+              cache: 'no-store',
+            });
+          }
         }
-      }
-      if (res.ok) {
+        if (!res.ok) return [];
         const data = await res.json();
+        const items: CalendarEvent[] = [];
         for (const item of data.items || []) {
-          const startStr: string = item.start?.dateTime || item.start?.date || '';
-          const endStr: string = item.end?.dateTime || item.end?.date || '';
-          const dateIso = startStr.slice(0, 10);
-          if (!dateIso) continue;
-          all.push({
-            id: `gcal_${item.id}`,
-            provider: 'google',
+          const startRaw: string = item.start?.dateTime || item.start?.date || '';
+          const endRaw: string = item.end?.dateTime || item.end?.date || '';
+          const startParsed = formatGcalDateTimeLocal(startRaw);
+          if (!startParsed.dateIso) continue;
+          const endParsed = formatGcalDateTimeLocal(endRaw);
+          const isAllDay = startRaw.length === 10;
+          const eventId =
+            cal.id === 'primary'
+              ? `gcal_${item.id}`
+              : `gcal_${cal.id.slice(0, 10)}_${item.id}`;
+          items.push({
+            id: eventId,
+            provider: cal.provider === 'teams' ? 'teams' : 'google',
             title: item.summary || '(Senza titolo)',
-            dateIso,
-            startTime: startStr.length >= 16 ? startStr.slice(11, 16) : 'Tutto il giorno',
-            endTime: endStr.length >= 16 ? endStr.slice(11, 16) : '',
+            dateIso: startParsed.dateIso,
+            startTime: isAllDay ? 'Tutto il giorno' : startParsed.time,
+            endTime: isAllDay ? '' : endParsed.time,
             joinUrl: item.hangoutLink || null,
             attendees: (item.attendees || []).map(
               (a: { displayName?: string; email?: string }) => a.displayName || a.email || ''
             ),
           });
         }
+        return items;
+      };
+
+      const perCalResults = await Promise.all(calendarsToFetch.map(fetchSingleCalendar));
+      for (const list of perCalResults) {
+        all.push(...list);
       }
     } catch {
       // ignore network error

@@ -89,6 +89,18 @@ export interface EventTimeOverride {
   endTime: string;
 }
 
+export interface GoogleCalendarInfo {
+  id: string;
+  summary: string;
+  primary?: boolean;
+  backgroundColor?: string;
+}
+
+export interface SelectedGoogleCalendar {
+  id: string;
+  provider: 'google' | 'teams';
+}
+
 export type UiFontScale = 'small' | 'default' | 'large';
 
 export interface UiSettings {
@@ -105,4 +117,5 @@ export interface UiSettings {
   eventTitleOverrides: Record<string, string>;
   eventTimeOverrides: Record<string, EventTimeOverride>;
   hiddenEventIds: string[];
+  googleCalendars: SelectedGoogleCalendar[];
 }

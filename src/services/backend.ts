@@ -4,11 +4,13 @@ import type {
   AuthStatus,
   CalendarEvent,
   EventTimeOverride,
+  GoogleCalendarInfo,
   Note,
   NoteSortMode,
   OAuthConfig,
   Section,
   SectionSortMode,
+  SelectedGoogleCalendar,
   SyncResult,
   ThemeMode,
   UiSettings,
@@ -22,6 +24,7 @@ import {
   preloadGoogleIdentityServices,
   webCheckRemoteDriveModifiedTime,
   webFetchCalendarEvents,
+  webListGoogleCalendars,
   webLoginGoogle,
   webLoginMicrosoft,
   webReconnectGoogleInteractive,
@@ -199,10 +202,29 @@ function buildDefaultUiSettings(): UiSettings {
     eventTitleOverrides,
     eventTimeOverrides,
     hiddenEventIds: [],
+    googleCalendars: [{ id: 'primary', provider: 'google' }],
   };
 }
 
 const VALID_LINE_HEIGHTS = new Set(['1.2', '1.5', '1.85', '2.15']);
+
+function normalizeGoogleCalendars(
+  raw: unknown,
+  fallback: SelectedGoogleCalendar[]
+): SelectedGoogleCalendar[] {
+  if (!Array.isArray(raw)) return fallback;
+  const seen = new Set<string>();
+  const out: SelectedGoogleCalendar[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const id = typeof (item as { id?: unknown }).id === 'string' ? (item as { id: string }).id.trim() : '';
+    if (!id || seen.has(id)) continue;
+    seen.add(id);
+    const provider = (item as { provider?: unknown }).provider === 'teams' ? 'teams' : 'google';
+    out.push({ id, provider });
+  }
+  return out;
+}
 
 function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSettings {
   const base = buildDefaultUiSettings();
@@ -253,6 +275,7 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
     hiddenEventIds: Array.isArray(raw.hiddenEventIds)
       ? Array.from(new Set(raw.hiddenEventIds.filter((id): id is string => typeof id === 'string' && Boolean(id))))
       : base.hiddenEventIds,
+    googleCalendars: normalizeGoogleCalendars(raw.googleCalendars, base.googleCalendars),
   };
 }
 
@@ -1281,6 +1304,14 @@ export const backend = {
     };
   },
 
+  async listGoogleCalendars(): Promise<GoogleCalendarInfo[]> {
+    if (isTauriRuntime()) {
+      return [];
+    }
+    const cfg = await this.getOAuthConfig();
+    return webListGoogleCalendars(cfg.googleClientId, cfg.oauthWorkerUrl || '');
+  },
+
   async fetchCalendarEvents(startIso: string, endIso: string): Promise<CalendarEvent[]> {
     if (isTauriRuntime()) {
       return invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
@@ -1291,7 +1322,8 @@ export const backend = {
       endIso,
       cfg.googleClientId,
       cfg.microsoftClientId,
-      cfg.oauthWorkerUrl || ''
+      cfg.oauthWorkerUrl || '',
+      memUiSettings.googleCalendars
     );
   },
 };

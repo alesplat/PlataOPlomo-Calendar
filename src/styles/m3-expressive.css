@@ -4797,6 +4797,130 @@ body.is-resizing-pane * {
   font-size: 0.8125rem;
 }
 
+/* ==================== SECONDARY GOOGLE CALENDARS SELECTOR ==================== */
+.gcal-selector-card {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px 14px;
+  border-radius: 16px;
+  background: var(--surface-container-low, var(--surface-2));
+  border: 1px solid var(--outline-subtle);
+}
+
+.gcal-selector-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.gcal-selector-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.8125rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.gcal-selector-desc {
+  font-size: 0.71875rem;
+  color: var(--text-secondary);
+  margin-top: 2px;
+  line-height: 1.35;
+}
+
+.gcal-selector-list {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 210px;
+  overflow-y: auto;
+}
+
+.gcal-selector-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 12px;
+  border: 1px solid var(--outline-subtle);
+  background: var(--surface-sheet);
+  transition: border-color 0.14s ease, background 0.14s ease;
+}
+
+.gcal-selector-row.enabled {
+  border-color: color-mix(in srgb, var(--accent) 45%, var(--outline));
+  background: color-mix(in srgb, var(--accent-subtle) 45%, var(--surface-sheet));
+}
+
+.gcal-selector-main {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1;
+  min-width: 0;
+  text-align: left;
+  cursor: pointer;
+}
+
+.gcal-selector-main .link-sync-check {
+  margin-top: 0;
+}
+
+.gcal-selector-name {
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.gcal-provider-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border-radius: 999px;
+  background: var(--surface-container, var(--surface-2));
+  border: 1px solid var(--outline-subtle);
+  flex-shrink: 0;
+}
+
+.gcal-provider-btn {
+  padding: 2px 8px;
+  border-radius: 999px;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.gcal-provider-btn.active.google {
+  background: #e8f0fe;
+  color: #1967d2;
+}
+
+.gcal-provider-btn.active.teams {
+  background: #ede9fe;
+  color: #5b21b6;
+}
+
+[data-theme='dark'] .gcal-provider-btn.active.google {
+  background: rgba(59, 130, 246, 0.25);
+  color: #93c5fd;
+}
+
+[data-theme='dark'] .gcal-provider-btn.active.teams {
+  background: rgba(139, 92, 246, 0.28);
+  color: #c4b5fd;
+}
+
+
 
 
 

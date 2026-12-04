@@ -47,12 +47,14 @@ import type {
   AuthStatus,
   CalendarEvent,
   EventTimeOverride,
+  GoogleCalendarInfo,
   Note,
   NoteSortMode,
   OAuthConfig,
   Section,
   SectionColorKey,
   SectionSortMode,
+  SelectedGoogleCalendar,
   ThemeMode,
   UiFontScale,
   UiSettings,
@@ -199,6 +201,13 @@ export const App: React.FC = () => {
   const [hiddenEventIds, setHiddenEventIds] = useState<string[]>(initialUi.hiddenEventIds || []);
   const hiddenEventIdsRef = useRef<string[]>(hiddenEventIds);
   hiddenEventIdsRef.current = hiddenEventIds;
+  const [googleCalendars, setGoogleCalendars] = useState<SelectedGoogleCalendar[]>(
+    initialUi.googleCalendars || [{ id: 'primary', provider: 'google' }]
+  );
+  const [availableGoogleCalendars, setAvailableGoogleCalendars] = useState<GoogleCalendarInfo[]>(
+    []
+  );
+  const [loadingGoogleCalendars, setLoadingGoogleCalendars] = useState<boolean>(false);
 
   // Live refs so callbacks never read stale closures
   const allNotesRef = useRef<Note[]>(allNotes);
@@ -219,6 +228,7 @@ export const App: React.FC = () => {
     setEventTitleOverrides(ui.eventTitleOverrides);
     setEventTimeOverrides(ui.eventTimeOverrides);
     setHiddenEventIds(ui.hiddenEventIds || []);
+    setGoogleCalendars(ui.googleCalendars || [{ id: 'primary', provider: 'google' }]);
   }, []);
 
   const showToast = useCallback(
@@ -557,6 +567,45 @@ export const App: React.FC = () => {
     });
   }, [applyUiSettingsToState]);
 
+  const refreshAvailableGoogleCalendars = useCallback(async () => {
+    if (!auth.google.connected) {
+      setAvailableGoogleCalendars([]);
+      return;
+    }
+    setLoadingGoogleCalendars(true);
+    try {
+      const list = await backend.listGoogleCalendars();
+      setAvailableGoogleCalendars(list);
+    } catch {
+      // ignore
+    } finally {
+      setLoadingGoogleCalendars(false);
+    }
+  }, [auth.google.connected]);
+
+  const handleChangeGoogleCalendars = useCallback(
+    (next: SelectedGoogleCalendar[]) => {
+      setGoogleCalendars(next);
+      backend.patchUiSettings({ googleCalendars: next });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  // Load Google Calendar list when Google is connected (and whenever Settings modal opens)
+  useEffect(() => {
+    if (cloudBootStage !== 'ready' || !auth.google.connected) return;
+    if (showSettings || availableGoogleCalendars.length === 0) {
+      refreshAvailableGoogleCalendars();
+    }
+  }, [
+    cloudBootStage,
+    auth.google.connected,
+    showSettings,
+    availableGoogleCalendars.length,
+    refreshAvailableGoogleCalendars,
+  ]);
+
   // Fetch calendar events for previous, current, and next month
   const currentMonthKey = selectedDateIso.slice(0, 7);
   useEffect(() => {
@@ -568,7 +617,13 @@ export const App: React.FC = () => {
       .fetchCalendarEvents(startIso, endIso)
       .then((list) => setEvents(list))
       .catch(() => {});
-  }, [cloudBootStage, currentMonthKey, auth.google.connected, auth.microsoft.connected]);
+  }, [
+    cloudBootStage,
+    currentMonthKey,
+    auth.google.connected,
+    auth.microsoft.connected,
+    googleCalendars,
+  ]);
 
   // Continuous live cloud sync: focus, visibility, online, 15s remote watcher, hidden/unload flush, and user-gesture token keepalive
   useEffect(() => {
@@ -2852,6 +2907,11 @@ export const App: React.FC = () => {
             const ok = await runGoogleDriveSync({ force: true, mode: 'force-pull' }).catch(() => false);
             if (ok) showToast('Dati aggiornati scaricati da Google Drive');
           }}
+          availableGoogleCalendars={availableGoogleCalendars}
+          selectedGoogleCalendars={googleCalendars}
+          loadingGoogleCalendars={loadingGoogleCalendars}
+          onRefreshGoogleCalendars={refreshAvailableGoogleCalendars}
+          onChangeGoogleCalendars={handleChangeGoogleCalendars}
         />
       )}
 

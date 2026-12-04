@@ -30,10 +30,12 @@ import {
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import type {
   AuthStatus,
+  GoogleCalendarInfo,
   Note,
   OAuthConfig,
   Section,
   SectionColorKey,
+  SelectedGoogleCalendar,
   ThemeMode,
   UiFontScale,
 } from '../types';
@@ -274,6 +276,11 @@ interface SettingsModalProps {
   onSyncNow: () => Promise<void>;
   onForcePushToDrive?: () => Promise<void>;
   onForcePullFromDrive?: () => Promise<void>;
+  availableGoogleCalendars?: GoogleCalendarInfo[];
+  selectedGoogleCalendars?: SelectedGoogleCalendar[];
+  loadingGoogleCalendars?: boolean;
+  onRefreshGoogleCalendars?: () => Promise<void>;
+  onChangeGoogleCalendars?: (next: SelectedGoogleCalendar[]) => void;
 }
 
 const NOTE_GAP_PREVIEW: Record<string, string> = {
@@ -310,6 +317,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onSyncNow,
   onForcePushToDrive,
   onForcePullFromDrive,
+  availableGoogleCalendars = [],
+  selectedGoogleCalendars = [{ id: 'primary', provider: 'google' }],
+  loadingGoogleCalendars = false,
+  onRefreshGoogleCalendars,
+  onChangeGoogleCalendars,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
   const [openPrefMenu, setOpenPrefMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(
@@ -844,6 +856,134 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     Ricarica da Drive
                   </button>
                 )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {auth.google.connected && onChangeGoogleCalendars && (
+          <div className="gcal-selector-card">
+            <div className="gcal-selector-head">
+              <div>
+                <div className="gcal-selector-title">
+                  <Calendar size={13} />
+                  Calendari Google da importare
+                </div>
+                <div className="gcal-selector-desc">
+                  Scegli i calendari (inclusi quelli secondari, es. Teams via Power Automate) e il
+                  relativo badge in Giornata
+                </div>
+              </div>
+              {onRefreshGoogleCalendars && (
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  title="Aggiorna elenco calendari Google"
+                  disabled={loadingGoogleCalendars}
+                  onClick={() => onRefreshGoogleCalendars()}
+                >
+                  <RefreshCw size={13} className={loadingGoogleCalendars ? 'spin' : ''} />
+                </button>
+              )}
+            </div>
+
+            {loadingGoogleCalendars && availableGoogleCalendars.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
+                Caricamento calendari Google...
+              </div>
+            ) : availableGoogleCalendars.length === 0 ? (
+              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
+                Nessun calendario trovato. Clicca il pulsante aggiorna qui sopra.
+              </div>
+            ) : (
+              <div className="gcal-selector-list">
+                {availableGoogleCalendars.map((cal) => {
+                  const sel = selectedGoogleCalendars.find((c) => c.id === cal.id);
+                  const isEnabled = Boolean(sel);
+                  const currentProvider = sel?.provider || 'google';
+                  const toggleCal = () => {
+                    if (isEnabled) {
+                      onChangeGoogleCalendars(
+                        selectedGoogleCalendars.filter((c) => c.id !== cal.id)
+                      );
+                    } else {
+                      const autoProvider: 'google' | 'teams' = /teams|lavoro|work|outlook/i.test(
+                        cal.summary
+                      )
+                        ? 'teams'
+                        : 'google';
+                      onChangeGoogleCalendars([
+                        ...selectedGoogleCalendars,
+                        { id: cal.id, provider: autoProvider },
+                      ]);
+                    }
+                  };
+                  const setCalProvider = (provider: 'google' | 'teams') => {
+                    onChangeGoogleCalendars(
+                      selectedGoogleCalendars.map((c) =>
+                        c.id === cal.id ? { ...c, provider } : c
+                      )
+                    );
+                  };
+                  return (
+                    <div
+                      key={cal.id}
+                      className={`gcal-selector-row ${isEnabled ? 'enabled' : ''}`}
+                    >
+                      <button
+                        type="button"
+                        className="gcal-selector-main"
+                        onClick={toggleCal}
+                        aria-pressed={isEnabled}
+                      >
+                        <span className={`link-sync-check ${isEnabled ? 'checked' : ''}`}>
+                          {isEnabled && <Check size={11} strokeWidth={3} />}
+                        </span>
+                        <span
+                          className="section-dot"
+                          style={{
+                            background: cal.backgroundColor || 'var(--accent)',
+                            width: 9,
+                            height: 9,
+                          }}
+                        />
+                        <span className="gcal-selector-name">{cal.summary}</span>
+                        {cal.primary && <span className="m3-dropdown-badge">Principale</span>}
+                      </button>
+
+                      {isEnabled && (
+                        <div
+                          className="gcal-provider-toggle"
+                          role="radiogroup"
+                          aria-label={`Badge per ${cal.summary}`}
+                        >
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={currentProvider === 'google'}
+                            className={`gcal-provider-btn ${
+                              currentProvider === 'google' ? 'active google' : ''
+                            }`}
+                            onClick={() => setCalProvider('google')}
+                          >
+                            Google
+                          </button>
+                          <button
+                            type="button"
+                            role="radio"
+                            aria-checked={currentProvider === 'teams'}
+                            className={`gcal-provider-btn ${
+                              currentProvider === 'teams' ? 'active teams' : ''
+                            }`}
+                            onClick={() => setCalProvider('teams')}
+                          >
+                            Teams
+                          </button>
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
               </div>
             )}
           </div>
