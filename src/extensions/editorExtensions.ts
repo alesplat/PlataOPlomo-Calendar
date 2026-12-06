@@ -36,6 +36,7 @@ import {
 import { DateSectionBlock } from './DateSectionBlock';
 import { SearchHighlight, setSearchHighlight } from './SearchHighlight';
 import { SmartArrows } from './SmartArrows';
+import { AutoCapitalize } from './AutoCapitalize';
 
 export {
   insertImageFileIntoEditor,
@@ -169,5 +170,6 @@ export const EDITOR_EXTENSIONS = [
   MultiSelection,
   SearchHighlight,
   SmartArrows,
+  AutoCapitalize,
   DateSectionBlock,
 ];

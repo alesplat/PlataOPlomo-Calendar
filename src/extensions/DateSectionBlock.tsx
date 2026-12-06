@@ -122,11 +122,17 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     typeof node.attrs.dateIso === 'string' && node.attrs.dateIso
       ? node.attrs.dateIso
       : todayIsoString();
-  const title = typeof node.attrs.title === 'string' ? node.attrs.title : '';
+  const rawTitle = typeof node.attrs.title === 'string' ? node.attrs.title : '';
   const syncGroupId =
     typeof node.attrs.syncGroupId === 'string' && node.attrs.syncGroupId
       ? node.attrs.syncGroupId
       : null;
+  const fallbackSyncedTitle = useMemo(() => {
+    if (rawTitle.trim() || !syncGroupId) return '';
+    const sibling = allNotes.find((n) => !n.deleted && n.syncGroupId === syncGroupId);
+    return sibling?.title?.trim() || sibling?.linkedEvent?.title?.trim() || '';
+  }, [rawTitle, syncGroupId, allNotes]);
+  const title = rawTitle || fallbackSyncedTitle;
   const startTime =
     typeof node.attrs.startTime === 'string' && node.attrs.startTime
       ? node.attrs.startTime

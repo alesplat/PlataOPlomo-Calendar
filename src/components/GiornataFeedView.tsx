@@ -39,6 +39,7 @@ import {
   Minus,
   PenLine,
   Plus,
+  SlidersHorizontal,
   SquarePen,
   Strikethrough,
   Trash2,
@@ -720,6 +721,50 @@ interface GiornataFeedViewProps {
   defaultNoteLineHeight?: string;
 }
 
+const GIORNATA_SCROLL_STORAGE_KEY = 'giorno:giornata-scroll-v1';
+
+interface SavedGiornataScroll {
+  rangeStartIso: string;
+  rangeEndIso: string;
+  scrollTop: number;
+}
+
+let lastGiornataScrollCache: SavedGiornataScroll | null = null;
+
+function readSavedGiornataScroll(): SavedGiornataScroll | null {
+  if (lastGiornataScrollCache) return lastGiornataScrollCache;
+  try {
+    const raw = window.localStorage.getItem(GIORNATA_SCROLL_STORAGE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedGiornataScroll>;
+    if (
+      typeof parsed.rangeStartIso === 'string' &&
+      typeof parsed.rangeEndIso === 'string' &&
+      typeof parsed.scrollTop === 'number' &&
+      Number.isFinite(parsed.scrollTop)
+    ) {
+      lastGiornataScrollCache = {
+        rangeStartIso: parsed.rangeStartIso,
+        rangeEndIso: parsed.rangeEndIso,
+        scrollTop: Math.max(0, parsed.scrollTop),
+      };
+      return lastGiornataScrollCache;
+    }
+  } catch {
+    // ignore storage errors
+  }
+  return null;
+}
+
+function writeSavedGiornataScroll(state: SavedGiornataScroll): void {
+  lastGiornataScrollCache = state;
+  try {
+    window.localStorage.setItem(GIORNATA_SCROLL_STORAGE_KEY, JSON.stringify(state));
+  } catch {
+    // ignore storage errors
+  }
+}
+
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   section,
   sections,
@@ -755,13 +800,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
 }) => {
   const todayIso = format(new Date(), 'yyyy-MM-dd');
-
-  // Continuous visible date window (initially -7 to +7 days around selectedDateIso)
-  const [rangeStartIso, setRangeStartIso] = useState<string>(() =>
-    format(subDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+  const initialSavedScrollRef = useRef<SavedGiornataScroll | null>(
+    searchJumpTarget ? null : readSavedGiornataScroll()
   );
-  const [rangeEndIso, setRangeEndIso] = useState<string>(() =>
-    format(addDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+
+  // Continuous visible date window (restore last viewed range in Giornata if available)
+  const [rangeStartIso, setRangeStartIso] = useState<string>(
+    () =>
+      initialSavedScrollRef.current?.rangeStartIso ||
+      format(subDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+  );
+  const [rangeEndIso, setRangeEndIso] = useState<string>(
+    () =>
+      initialSavedScrollRef.current?.rangeEndIso ||
+      format(addDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
   );
 
   // Calendar popover state (opened by clicking any date in the feed or header)
@@ -779,11 +831,24 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
+  const [mobileToolsExpanded, setMobileToolsExpanded] = useState(false);
 
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
   const titleInputRefs = useRef<Map<string, HTMLInputElement>>(new Map());
-  const pendingScrollDateRef = useRef<string | null>(selectedDateIso);
+  const pendingScrollDateRef = useRef<string | null>(
+    initialSavedScrollRef.current ? null : selectedDateIso
+  );
+  const pendingRestoreScrollTopRef = useRef<number | null>(
+    initialSavedScrollRef.current ? initialSavedScrollRef.current.scrollTop : null
+  );
+  const feedScrollRef = useRef<HTMLDivElement | null>(null);
+  const prevSelectedDateIsoRef = useRef<string>(selectedDateIso);
+  const rangeWindowRef = useRef<{ start: string; end: string }>({
+    start: rangeStartIso,
+    end: rangeEndIso,
+  });
+  rangeWindowRef.current = { start: rangeStartIso, end: rangeEndIso };
   const toolbarRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
@@ -961,13 +1026,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     };
   }, [openMenu, showCalendarPopover]);
 
-  // If selectedDateIso jumps outside the currently loaded range (e.g. via Ctrl+K or calendar picker), recenter
+  // If selectedDateIso changes while mounted and jumps outside the loaded range, recenter
   useEffect(() => {
+    const dateChanged = prevSelectedDateIsoRef.current !== selectedDateIso;
+    prevSelectedDateIsoRef.current = selectedDateIso;
     setCalendarMonthDate(parseISO(selectedDateIso));
+    if (!dateChanged) return;
     if (selectedDateIso < rangeStartIso || selectedDateIso > rangeEndIso) {
       const target = parseISO(selectedDateIso);
       setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
       setRangeEndIso(format(addDays(target, 7), 'yyyy-MM-dd'));
+      pendingRestoreScrollTopRef.current = null;
       pendingScrollDateRef.current = selectedDateIso;
     }
   }, [selectedDateIso, rangeStartIso, rangeEndIso]);
@@ -979,8 +1048,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return eachDayOfInterval({ start, end }).map((d) => format(d, 'yyyy-MM-dd'));
   }, [rangeStartIso, rangeEndIso, selectedDateIso]);
 
-  // Instant positioning (NO scroll animation) on mount and date jumps
+  // Restore last scroll position when returning to Giornata, or position to target date on first visit/jump
   useLayoutEffect(() => {
+    const savedTop = pendingRestoreScrollTopRef.current;
+    if (savedTop !== null) {
+      const scroller = feedScrollRef.current;
+      if (scroller) {
+        pendingRestoreScrollTopRef.current = null;
+        scroller.scrollTop = savedTop;
+        requestAnimationFrame(() => {
+          if (feedScrollRef.current) {
+            feedScrollRef.current.scrollTop = savedTop;
+          }
+        });
+      }
+      return;
+    }
     const targetIso = pendingScrollDateRef.current;
     if (!targetIso) return;
     const el = dayRefs.current.get(targetIso);
@@ -989,6 +1072,40 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       el.scrollIntoView({ behavior: 'auto', block: 'start' });
     }
   }, [visibleDays, selectedDateIso]);
+
+  // Persist exact scroll position on scroll and before unmounting Giornata
+  const scrollSaveTimerRef = useRef<number | null>(null);
+  const handleFeedScroll = useCallback(() => {
+    if (scrollSaveTimerRef.current !== null) {
+      window.clearTimeout(scrollSaveTimerRef.current);
+    }
+    scrollSaveTimerRef.current = window.setTimeout(() => {
+      scrollSaveTimerRef.current = null;
+      const scroller = feedScrollRef.current;
+      if (!scroller) return;
+      writeSavedGiornataScroll({
+        rangeStartIso: rangeWindowRef.current.start,
+        rangeEndIso: rangeWindowRef.current.end,
+        scrollTop: scroller.scrollTop,
+      });
+    }, 100);
+  }, []);
+
+  useEffect(() => {
+    return () => {
+      if (scrollSaveTimerRef.current !== null) {
+        window.clearTimeout(scrollSaveTimerRef.current);
+      }
+      const scroller = feedScrollRef.current;
+      if (scroller) {
+        writeSavedGiornataScroll({
+          rangeStartIso: rangeWindowRef.current.start,
+          rangeEndIso: rangeWindowRef.current.end,
+          scrollTop: scroller.scrollTop,
+        });
+      }
+    };
+  }, []);
 
   // Scroll directly to the exact note card / matched text when jumping from Search (Ctrl+K)
   const lastHandledSearchTokenRef = useRef<number>(0);
@@ -1398,11 +1515,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
           {/* Shared Material 3 Expressive Pill Toolbar (targets focused note/appointment) */}
           <div
-            className={`m3-toolbar giornata-toolbar ${editorReady ? '' : 'idle'}`}
+            className={`m3-toolbar giornata-toolbar ${editorReady ? '' : 'idle'} ${
+              mobileToolsExpanded ? 'mobile-expanded' : ''
+            }`}
             ref={toolbarRef}
             role="toolbar"
             aria-label="Formattazione testo"
           >
+            <span className="tb-mobile-extra-inline">
             <div className="m3-dropdown-anchor">
               <button
                 type="button"
@@ -1584,6 +1704,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             </div>
 
             <span className="tb-divider" />
+            </span>
 
             <button
               type="button"
@@ -1603,6 +1724,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Italic size={14} />
             </button>
+            <span className="tb-mobile-extra-inline">
             <button
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
@@ -1632,6 +1754,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               iconSize={14}
               onApplied={() => setToolbarTick((t) => t + 1)}
             />
+            </span>
 
             <span className="tb-divider" />
 
@@ -1653,6 +1776,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <List size={14} />
             </button>
+            <span className="tb-mobile-extra-inline">
             <SymbolPickerButton editor={activeEditor} />
 
             <span className="tb-divider" />
@@ -1718,12 +1842,24 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Code2 size={14} />
             </button>
+            </span>
+
+            <button
+              type="button"
+              className={`tb-link-btn mobile-toolbar-more-btn ${mobileToolsExpanded ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setMobileToolsExpanded((v) => !v)}
+              title={mobileToolsExpanded ? 'Nascondi strumenti aggiuntivi' : 'Mostra tutti gli strumenti di formattazione'}
+            >
+              <SlidersHorizontal size={13} />
+              <span>{mobileToolsExpanded ? 'Meno' : 'Strumenti'}</span>
+            </button>
           </div>
         </div>
       </div>
 
       {/* Continuous Scrollable Days Sheet */}
-      <div className="giornata-feed-scroll">
+      <div className="giornata-feed-scroll" ref={feedScrollRef} onScroll={handleFeedScroll}>
         <div className="giornata-feed-inner">
           <div className="giornata-range-loader">
             <button

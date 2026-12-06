@@ -5024,10 +5024,137 @@ body.is-resizing-pane * {
   transform: scale(1.06);
 }
 
+/* ==================== TABLE BLOCK DRAG & ACTIVE RESIZERS ==================== */
+.note-table-node.is-dragging {
+  opacity: 0.55;
+  transform: scale(0.99);
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
 
+.note-table-row-resizer {
+  z-index: 11;
+}
 
+.note-table-col-resizer.is-active::after,
+.note-table-row-resizer.is-active::after {
+  background: var(--accent, var(--primary));
+}
 
+.note-date-block-left {
+  flex: 1;
+}
 
+/* ==================== MOBILE DECLUTTERED CONTROLS ==================== */
+.mobile-top-more,
+.mobile-header-more-btn,
+.mobile-toolbar-more-btn {
+  display: none;
+}
 
+.editor-header-actions-bar {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
 
+.tb-mobile-extra-inline {
+  display: contents;
+}
 
+.mobile-top-more-btn {
+  position: relative;
+}
+
+.mobile-more-badge-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.mobile-more-badge-dot.error {
+  background: var(--danger);
+}
+
+.mobile-more-badge-dot.syncing {
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.mobile-topbar-menu {
+  min-width: 220px;
+}
+
+@media (max-width: 768px) {
+  .desktop-top-actions {
+    display: none;
+  }
+
+  .mobile-top-more {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .mobile-header-more-btn {
+    display: inline-flex;
+    flex-shrink: 0;
+  }
+
+  .mobile-header-more-btn.active {
+    background: var(--accent-container);
+    color: var(--accent-on-container);
+  }
+
+  .editor-header-actions-bar {
+    display: none;
+    width: 100%;
+    padding-top: 6px;
+    border-top: 1px solid var(--outline-subtle);
+  }
+
+  .editor-header-actions-bar.mobile-open {
+    display: flex;
+  }
+
+  /* Compact single-row mobile toolbar by default; tap "Strumenti" to expand all options */
+  .m3-toolbar .tb-mobile-extra-inline,
+  .giornata-toolbar .tb-mobile-extra-inline {
+    display: none;
+  }
+
+  .m3-toolbar.mobile-expanded,
+  .giornata-toolbar.mobile-expanded {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    row-gap: 4px;
+    padding: 6px 8px;
+  }
+
+  .m3-toolbar.mobile-expanded .tb-mobile-extra-inline,
+  .giornata-toolbar.mobile-expanded .tb-mobile-extra-inline {
+    display: contents;
+  }
+
+  .mobile-toolbar-more-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    margin-left: auto;
+    font-size: 0.75rem;
+    font-weight: 600;
+    padding: 0 9px;
+    height: 28px;
+    border-radius: 999px;
+    background: var(--surface-container-high);
+    color: var(--text-primary);
+  }
+
+  .mobile-toolbar-more-btn.active {
+    background: var(--accent-container);
+    color: var(--accent-on-container);
+  }
+}

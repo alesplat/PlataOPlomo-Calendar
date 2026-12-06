@@ -214,6 +214,26 @@ export const App: React.FC = () => {
   allNotesRef.current = allNotes;
   const allSectionsRef = useRef<Section[]>(allSections);
   allSectionsRef.current = allSections;
+  const eventsRef = useRef<CalendarEvent[]>(events);
+  eventsRef.current = events;
+  const eventTitleOverridesRef = useRef<Record<string, string>>(eventTitleOverrides);
+  eventTitleOverridesRef.current = eventTitleOverrides;
+
+  // Resolve the effective display title of a note (including calendar event name & Giornata overrides)
+  const getEffectiveNoteTitle = useCallback((note: Note): string => {
+    const evId = note.linkedEvent?.id;
+    if (evId) {
+      const override = eventTitleOverridesRef.current[evId];
+      if (typeof override === 'string' && override.trim()) return override.trim();
+    }
+    if (note.title.trim()) return note.title.trim();
+    if (note.linkedEvent?.title?.trim()) return note.linkedEvent.title.trim();
+    if (evId) {
+      const liveEv = eventsRef.current.find((e) => e.id === evId);
+      if (liveEv?.title?.trim()) return liveEv.title.trim();
+    }
+    return '';
+  }, []);
 
   const applyUiSettingsToState = useCallback((ui: UiSettings) => {
     setTheme(ui.theme);
@@ -1207,7 +1227,7 @@ export const App: React.FC = () => {
 
       const targetSec = allSectionsRef.current.find((s) => s.id === targetNote.sectionId);
       const now = nextUpdatedAt(sourceNote.updatedAt, targetNote.updatedAt);
-      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+      const blockTitle = getEffectiveNoteTitle(sourceNote);
 
       const nextTargetHtml = appendDateBlockToHtml(targetNote.contentHtml, {
         dateIso: sourceNote.dateIso,
@@ -1256,7 +1276,7 @@ export const App: React.FC = () => {
       if (!sourceNote || !targetSec) return;
 
       const now = nextUpdatedAt(sourceNote.updatedAt);
-      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+      const blockTitle = getEffectiveNoteTitle(sourceNote);
       const contentHtml = appendDateBlockToHtml('', {
         dateIso: sourceNote.dateIso,
         title: blockTitle,
@@ -1311,11 +1331,12 @@ export const App: React.FC = () => {
       const groupId = sourceNote.syncGroupId || createId('syncgrp');
       const needsGroupAttach = !sourceNote.syncGroupId;
 
+      const effectiveTitle = getEffectiveNoteTitle(sourceNote);
       const copiedNote: Note = {
         id: createId('note'),
         sectionId: targetSectionId,
         dateIso: sourceNote.dateIso,
-        title: sourceNote.title,
+        title: effectiveTitle,
         contentHtml: sourceNote.contentHtml,
         linkedEvent: sourceNote.linkedEvent ? { ...sourceNote.linkedEvent } : null,
         syncGroupId: groupId,
@@ -1369,7 +1390,7 @@ export const App: React.FC = () => {
       const now = nextUpdatedAt(sourceNote.updatedAt, targetNote.updatedAt);
       const groupId = sourceNote.syncGroupId || createId('syncgrp');
       const needsGroupAttach = !sourceNote.syncGroupId;
-      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+      const blockTitle = getEffectiveNoteTitle(sourceNote);
 
       const nextTargetHtml = appendDateBlockToHtml(targetNote.contentHtml, {
         dateIso: sourceNote.dateIso,
@@ -1426,7 +1447,7 @@ export const App: React.FC = () => {
       const now = nextUpdatedAt(sourceNote.updatedAt);
       const groupId = sourceNote.syncGroupId || createId('syncgrp');
       const needsGroupAttach = !sourceNote.syncGroupId;
-      const blockTitle = sourceNote.title.trim() || sourceNote.linkedEvent?.title || '';
+      const blockTitle = getEffectiveNoteTitle(sourceNote);
 
       const contentHtml = appendDateBlockToHtml('', {
         dateIso: sourceNote.dateIso,
@@ -1492,7 +1513,7 @@ export const App: React.FC = () => {
       sectionColor: sec?.color || 'slate',
       isPinnedSection: isPinned,
       dateIso: note.dateIso,
-      title: note.title.trim() || note.linkedEvent?.title || '',
+      title: getEffectiveNoteTitle(note),
       contentHtml: note.contentHtml || '',
       syncGroupId: note.syncGroupId || null,
       startTime: note.linkedEvent?.startTime || null,
@@ -1728,6 +1749,20 @@ export const App: React.FC = () => {
       });
     };
 
+    const resolveBlockTitle = (detail: DateBlockActionEventDetail): string => {
+      if (detail.title && detail.title.trim()) return detail.title.trim();
+      if (detail.syncGroupId) {
+        const sibling = allNotesRef.current.find(
+          (n) => !n.deleted && n.syncGroupId === detail.syncGroupId
+        );
+        if (sibling) {
+          const sibTitle = getEffectiveNoteTitle(sibling);
+          if (sibTitle) return sibTitle;
+        }
+      }
+      return '';
+    };
+
     const resolveBlockLinkedEvent = (detail: DateBlockActionEventDetail): CalendarEvent | null => {
       if (!detail.startTime) return null;
       const siblingWithEvent = detail.syncGroupId
@@ -1769,7 +1804,7 @@ export const App: React.FC = () => {
           id: createId('note'),
           sectionId: targetSec.id,
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           contentHtml: detail.contentHtml || '',
           linkedEvent: resolveBlockLinkedEvent(detail),
           syncGroupId: detail.syncGroupId || null,
@@ -1797,7 +1832,7 @@ export const App: React.FC = () => {
         const now = nextUpdatedAt(targetNote.updatedAt);
         const nextHtml = appendDateBlockToHtml(targetNote.contentHtml, {
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           innerHtml: detail.contentHtml || '',
           syncGroupId: detail.syncGroupId || null,
           startTime: detail.startTime || null,
@@ -1832,7 +1867,7 @@ export const App: React.FC = () => {
         const now = nextUpdatedAt();
         const contentHtml = appendDateBlockToHtml('', {
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           innerHtml: detail.contentHtml || '',
           syncGroupId: detail.syncGroupId || null,
           startTime: detail.startTime || null,
@@ -1880,7 +1915,7 @@ export const App: React.FC = () => {
           id: createId('note'),
           sectionId: targetSec.id,
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           contentHtml: detail.contentHtml || '',
           linkedEvent: resolveBlockLinkedEvent(detail),
           syncGroupId: groupId,
@@ -1911,7 +1946,7 @@ export const App: React.FC = () => {
         }
         const nextHtml = appendDateBlockToHtml(targetNote.contentHtml, {
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           innerHtml: detail.contentHtml || '',
           syncGroupId: groupId,
           startTime: detail.startTime || null,
@@ -1949,7 +1984,7 @@ export const App: React.FC = () => {
         }
         const contentHtml = appendDateBlockToHtml('', {
           dateIso: detail.dateIso,
-          title: detail.title,
+          title: resolveBlockTitle(detail),
           innerHtml: detail.contentHtml || '',
           syncGroupId: groupId,
           startTime: detail.startTime || null,
