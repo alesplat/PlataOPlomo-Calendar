@@ -184,21 +184,19 @@ export const App: React.FC = () => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileTopBarHidden, setMobileTopBarHidden] = useState(false);
 
-  // On mobile, hide TopBar when scrolling down and reveal it again when scrolling up
+  // On mobile, hide TopBar when scrolling down and reveal it again when scrolling up (passive + rAF for 120Hz smoothness)
   useEffect(() => {
     const lastScrollByEl = new WeakMap<HTMLElement, number>();
-    const onScroll = (e: Event) => {
+    let rafId = 0;
+    let pendingTarget: HTMLElement | null = null;
+
+    const processScroll = () => {
+      rafId = 0;
+      const target = pendingTarget;
+      pendingTarget = null;
+      if (!target) return;
       if (window.innerWidth > 768) {
         setMobileTopBarHidden(false);
-        return;
-      }
-      const target = e.target;
-      if (!(target instanceof HTMLElement)) return;
-      if (
-        !target.classList.contains('giornata-feed-scroll') &&
-        !target.classList.contains('editor-body-scroll') &&
-        !target.classList.contains('day-items-scroll')
-      ) {
         return;
       }
       const top = target.scrollTop;
@@ -208,14 +206,34 @@ export const App: React.FC = () => {
       const delta = top - prev;
       if (top <= 16) {
         setMobileTopBarHidden(false);
-      } else if (delta > 10 && top > 48) {
+      } else if (delta > 14 && top > 56) {
         setMobileTopBarHidden(true);
-      } else if (delta < -8) {
+      } else if (delta < -10) {
         setMobileTopBarHidden(false);
       }
     };
-    window.addEventListener('scroll', onScroll, true);
-    return () => window.removeEventListener('scroll', onScroll, true);
+
+    const onScroll = (e: Event) => {
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (
+        !target.classList.contains('giornata-feed-scroll') &&
+        !target.classList.contains('editor-body-scroll') &&
+        !target.classList.contains('day-items-scroll')
+      ) {
+        return;
+      }
+      pendingTarget = target;
+      if (!rafId) {
+        rafId = window.requestAnimationFrame(processScroll);
+      }
+    };
+
+    window.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    return () => {
+      window.removeEventListener('scroll', onScroll, { capture: true });
+      if (rafId) window.cancelAnimationFrame(rafId);
+    };
   }, []);
 
   useEffect(() => {

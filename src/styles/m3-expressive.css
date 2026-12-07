@@ -5059,7 +5059,10 @@ body.is-resizing-pane * {
 }
 
 .tb-mobile-extra-inline {
-  display: contents;
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-shrink: 0;
 }
 
 .mobile-top-more-btn {
@@ -5123,20 +5126,24 @@ body.is-resizing-pane * {
   /* Compact single-row mobile toolbar by default; tap "Strumenti" to expand all options */
   .m3-toolbar .tb-mobile-extra-inline,
   .giornata-toolbar .tb-mobile-extra-inline {
-    display: none;
+    display: none !important;
   }
 
   .m3-toolbar.mobile-expanded,
   .giornata-toolbar.mobile-expanded {
     flex-wrap: wrap;
     overflow-x: visible;
-    row-gap: 4px;
+    row-gap: 6px;
     padding: 6px 8px;
   }
 
   .m3-toolbar.mobile-expanded .tb-mobile-extra-inline,
   .giornata-toolbar.mobile-expanded .tb-mobile-extra-inline {
-    display: contents;
+    display: inline-flex !important;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 4px;
+    max-width: 100%;
   }
 
   .mobile-toolbar-more-btn {
@@ -5849,7 +5856,33 @@ body.is-resizing-pane * {
     min-height: 40px;
     font-size: 0.9375rem;
   }
+
+  /* ==================== BUTTERY GPU-ACCELERATED MOBILE SCROLLING ==================== */
+  .giornata-feed-scroll,
+  .editor-body-scroll,
+  .day-items-scroll,
+  .section-list {
+    -webkit-overflow-scrolling: touch;
+    overscroll-behavior-y: contain;
+    will-change: scroll-position;
+    transform: translateZ(0);
+    scroll-behavior: auto;
+  }
+
+  .giornata-day-block,
+  .giornata-event-card,
+  .giornata-note-card,
+  .day-card {
+    contain: layout style;
+    -webkit-transform: translateZ(0);
+  }
+
+  .giornata-day-header {
+    will-change: transform;
+    -webkit-transform: translateZ(0);
+  }
 }
+
 
 
 

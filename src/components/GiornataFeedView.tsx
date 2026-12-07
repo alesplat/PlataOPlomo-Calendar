@@ -1130,7 +1130,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         rangeEndIso: rangeWindowRef.current.end,
         scrollTop: scroller.scrollTop,
       });
-    }, 100);
+    }, 280);
   }, []);
 
   useEffect(() => {
