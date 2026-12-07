@@ -5157,4 +5157,165 @@ body.is-resizing-pane * {
     background: var(--accent-container);
     color: var(--accent-on-container);
   }
+
+  /* ==================== MOBILE ANTI-ZOOM & LARGER TOUCH TARGETS ==================== */
+  html,
+  body,
+  button,
+  a,
+  input,
+  textarea,
+  select,
+  [role='button'] {
+    touch-action: manipulation;
+  }
+
+  /* Ensure >= 16px font-size on all editable controls so iOS Safari never auto-zooms on tap */
+  input,
+  textarea,
+  select,
+  .ProseMirror,
+  .editor-body-scroll .ProseMirror,
+  .giornata-note-body .ProseMirror,
+  .note-date-block-body .ProseMirror,
+  .note-date-title-input,
+  .giornata-event-title-input,
+  .giornata-note-title-input {
+    font-size: max(16px, var(--note-font-size, 16px)) !important;
+  }
+
+  .editor-title-input {
+    font-size: 1.375rem !important;
+  }
+
+  /* Bigger, finger-friendly buttons across TopBar, Toolbar, Headers & Menus */
+  .top-bar {
+    height: 54px;
+    padding: 0 10px;
+    gap: 8px;
+  }
+
+  .mobile-menu-btn,
+  .settings-icon-btn,
+  .mobile-top-more-btn {
+    width: 40px;
+    height: 40px;
+    min-width: 40px;
+    min-height: 40px;
+  }
+
+  .cmd-trigger {
+    height: 40px;
+    padding: 0 12px;
+    font-size: 0.9375rem;
+  }
+
+  .mobile-back-btn {
+    min-height: 36px;
+    padding: 0 12px;
+    font-size: 0.875rem;
+    gap: 4px;
+  }
+
+  .mobile-header-more-btn,
+  .icon-btn-sm {
+    min-width: 38px;
+    min-height: 38px;
+    width: 38px;
+    height: 38px;
+  }
+
+  .m3-toolbar,
+  .giornata-toolbar {
+    gap: 4px;
+    padding: 5px 7px;
+  }
+
+  .tb-btn {
+    min-width: 38px;
+    height: 38px;
+    border-radius: 10px;
+  }
+
+  .tb-btn svg {
+    width: 17px;
+    height: 17px;
+  }
+
+  .tb-link-btn,
+  .mobile-toolbar-more-btn,
+  .m3-dropdown-trigger {
+    min-height: 38px;
+    height: 38px;
+    padding: 0 12px;
+    font-size: 0.875rem;
+    border-radius: 10px;
+  }
+
+  .pill-btn {
+    min-height: 36px;
+    height: auto !important;
+    padding: 6px 13px !important;
+    font-size: 0.84rem !important;
+  }
+
+  .m3-dropdown-item,
+  .sort-popover-item {
+    min-height: 44px;
+    padding: 8px 12px;
+    font-size: 0.9375rem;
+  }
+
+  .symbol-picker-cell {
+    height: 38px;
+    font-size: 1.0625rem;
+  }
+
+  .note-card-pin-btn,
+  .note-card-delete-btn {
+    width: 34px;
+    height: 34px;
+  }
+
+  .note-card-pin-btn svg,
+  .note-card-delete-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .note-date-action-btn,
+  .giornata-card-action-btn {
+    min-width: 36px;
+    min-height: 36px;
+    padding: 6px;
+  }
+
+  .note-date-action-btn svg,
+  .giornata-card-action-btn svg {
+    width: 15px;
+    height: 15px;
+  }
+
+  .giornata-event-prompt,
+  .giornata-add-note-btn {
+    min-height: 38px;
+    padding: 6px 12px;
+    font-size: 0.875rem;
+  }
+
+  .day-card {
+    padding: 12px 12px;
+  }
+
+  .new-note-btn {
+    min-height: 44px;
+    font-size: 0.9375rem;
+  }
+
+  .sidebar-item {
+    min-height: 42px;
+    padding: 8px 12px;
+    font-size: 0.9375rem;
+  }
 }
+
