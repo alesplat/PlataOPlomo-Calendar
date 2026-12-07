@@ -5693,6 +5693,157 @@ body.is-resizing-pane * {
   }
 }
 
+/* ==================== STICKY DAY DATE HEADER IN GIORNATA (DESKTOP + MOBILE) ==================== */
+.giornata-day-header {
+  position: sticky;
+  top: -1px;
+  z-index: 12;
+  background: var(--surface-sheet);
+  padding: 6px 2px 7px;
+  margin: -6px -2px 2px;
+  border-bottom: 1px solid color-mix(in srgb, var(--outline-subtle) 65%, transparent);
+  border-radius: 12px 12px 0 0;
+}
+
+.giornata-day-block.is-today .giornata-day-header {
+  background: color-mix(in srgb, var(--accent-subtle) 55%, var(--surface-sheet));
+}
+
+/* ==================== AMBIENTE SELECTOR IN SIDEBAR ==================== */
+.sidebar-env-section {
+  padding: 0 2px 10px;
+  margin-bottom: 8px;
+  border-bottom: 1px solid var(--outline-subtle);
+}
+
+.sidebar-env-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 5px;
+  padding: 0 6px;
+}
+
+.env-selector-btn {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 12px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 0.14s ease, border-color 0.14s ease;
+}
+
+.env-selector-btn:hover,
+.env-selector-btn.open {
+  background: var(--surface-container);
+  border-color: var(--accent);
+}
+
+.env-selector-left {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.env-selector-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-dropdown {
+  width: 100%;
+  min-width: 205px;
+  left: 0;
+  right: auto;
+  padding: 6px;
+  z-index: 90;
+}
+
+.env-item-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  border-radius: 9px;
+  padding: 2px 4px;
+  transition: background 0.12s ease;
+}
+
+.env-item-row:hover {
+  background: var(--surface-container);
+}
+
+.env-item-row.active {
+  background: var(--accent-subtle);
+}
+
+.env-item-select-btn {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 6px;
+  font-size: 0.84rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-align: left;
+  cursor: pointer;
+}
+
+.env-item-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.env-item-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 1px;
+  flex-shrink: 0;
+}
+
+.env-rename-input {
+  width: 100%;
+  padding: 5px 8px;
+  border-radius: 8px;
+  border: 1.5px solid var(--accent);
+  background: var(--surface);
+  color: var(--text-primary);
+  font-size: 0.84rem;
+  font-weight: 600;
+  outline: none;
+}
+
+.env-create-row {
+  padding: 2px 4px;
+}
+
+@media (max-width: 768px) {
+  .env-selector-btn {
+    min-height: 44px;
+    padding: 9px 12px;
+    font-size: 0.96875rem;
+  }
+
+  .env-item-select-btn {
+    min-height: 40px;
+    font-size: 0.9375rem;
+  }
+}
+
+
 
 
 

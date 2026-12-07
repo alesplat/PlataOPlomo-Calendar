@@ -14,6 +14,7 @@ import type {
   SyncResult,
   ThemeMode,
   UiSettings,
+  WorkspaceEnvironment,
 } from '../types';
 import {
   clearStoredWebToken,
@@ -203,7 +204,45 @@ function buildDefaultUiSettings(): UiSettings {
     eventTimeOverrides,
     hiddenEventIds: [],
     googleCalendars: [{ id: 'primary', provider: 'google' }],
+    environments: DEFAULT_ENVIRONMENTS.map((e) => ({ ...e })),
+    activeEnvironmentId: DEFAULT_ENVIRONMENT_ID,
   };
+}
+
+export const DEFAULT_ENVIRONMENT_ID = 'env_lavoro';
+
+export const DEFAULT_ENVIRONMENTS: WorkspaceEnvironment[] = [
+  { id: 'env_lavoro', name: 'Lavoro', includeTeams: true },
+  { id: 'env_casa', name: 'Casa', googleCalendars: [], includeTeams: false },
+];
+
+function normalizeEnvironments(raw: unknown): WorkspaceEnvironment[] {
+  if (!Array.isArray(raw) || raw.length === 0) {
+    return DEFAULT_ENVIRONMENTS.map((e) => ({ ...e }));
+  }
+  const seen = new Set<string>();
+  const out: WorkspaceEnvironment[] = [];
+  for (const item of raw) {
+    if (!item || typeof item !== 'object') continue;
+    const obj = item as Partial<WorkspaceEnvironment>;
+    const id = typeof obj.id === 'string' ? obj.id.trim() : '';
+    const name = typeof obj.name === 'string' ? obj.name.trim() : '';
+    if (!id || !name || seen.has(id)) continue;
+    seen.add(id);
+    const env: WorkspaceEnvironment = {
+      id,
+      name,
+      includeTeams:
+        typeof obj.includeTeams === 'boolean'
+          ? obj.includeTeams
+          : id === DEFAULT_ENVIRONMENT_ID,
+    };
+    if (Array.isArray(obj.googleCalendars)) {
+      env.googleCalendars = normalizeGoogleCalendars(obj.googleCalendars, []);
+    }
+    out.push(env);
+  }
+  return out.length > 0 ? out : DEFAULT_ENVIRONMENTS.map((e) => ({ ...e }));
 }
 
 const VALID_LINE_HEIGHTS = new Set(['1.2', '1.5', '1.85', '2.15']);
@@ -276,6 +315,15 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
       ? Array.from(new Set(raw.hiddenEventIds.filter((id): id is string => typeof id === 'string' && Boolean(id))))
       : base.hiddenEventIds,
     googleCalendars: normalizeGoogleCalendars(raw.googleCalendars, base.googleCalendars),
+    ...(() => {
+      const environments = normalizeEnvironments(raw.environments);
+      const activeId =
+        typeof raw.activeEnvironmentId === 'string' &&
+        environments.some((e) => e.id === raw.activeEnvironmentId)
+          ? raw.activeEnvironmentId
+          : environments[0].id;
+      return { environments, activeEnvironmentId: activeId };
+    })(),
   };
 }
 
@@ -1314,17 +1362,28 @@ export const backend = {
   },
 
   async fetchCalendarEvents(startIso: string, endIso: string): Promise<CalendarEvent[]> {
+    const activeEnv =
+      memUiSettings.environments.find((e) => e.id === memUiSettings.activeEnvironmentId) ||
+      memUiSettings.environments[0];
+    const effectiveGoogleCals =
+      activeEnv && activeEnv.googleCalendars !== undefined
+        ? activeEnv.googleCalendars
+        : memUiSettings.googleCalendars;
+    const includeTeams = activeEnv ? activeEnv.includeTeams !== false : true;
+
     if (isTauriRuntime()) {
-      return invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
+      const list = await invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
+      return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
     }
     const cfg = await this.getOAuthConfig();
-    return webFetchCalendarEvents(
+    const list = await webFetchCalendarEvents(
       startIso,
       endIso,
       cfg.googleClientId,
-      cfg.microsoftClientId,
+      includeTeams ? cfg.microsoftClientId : '',
       cfg.oauthWorkerUrl || '',
-      memUiSettings.googleCalendars
+      effectiveGoogleCals
     );
+    return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
   },
 };

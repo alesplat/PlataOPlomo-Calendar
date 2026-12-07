@@ -11,6 +11,8 @@ import {
   Check,
   GripVertical,
   MoreVertical,
+  ChevronDown,
+  Layers,
   Palette,
   Pencil,
   X,
@@ -18,11 +20,24 @@ import {
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import { exportSectionMarkdown, exportSectionTxt } from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
-import type { AuthStatus, Note, Section, SectionColorKey, SectionSortMode } from '../types';
+import type {
+  AuthStatus,
+  Note,
+  Section,
+  SectionColorKey,
+  SectionSortMode,
+  WorkspaceEnvironment,
+} from '../types';
 
 const SECTION_DRAG_MIME = 'application/x-giorno-section-id';
 
 interface SidebarProps {
+  environments: WorkspaceEnvironment[];
+  activeEnvironmentId: string;
+  onSwitchEnvironment: (envId: string) => void;
+  onRenameEnvironment: (envId: string, nextName: string) => void;
+  onCreateEnvironment: (name: string) => void;
+  onDeleteEnvironment: (envId: string) => void;
   sections: Section[];
   notes: Note[];
   activeSectionId: string;
@@ -46,6 +61,12 @@ interface SidebarProps {
 }
 
 export const Sidebar: React.FC<SidebarProps> = ({
+  environments,
+  activeEnvironmentId,
+  onSwitchEnvironment,
+  onRenameEnvironment,
+  onCreateEnvironment,
+  onDeleteEnvironment,
   sections,
   notes,
   activeSectionId,
@@ -67,6 +88,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
   mobileOpen = false,
   onCloseMobile,
 }) => {
+  const [showEnvMenu, setShowEnvMenu] = useState(false);
+  const [renamingEnvId, setRenamingEnvId] = useState<string | null>(null);
+  const [envRenameDraft, setEnvRenameDraft] = useState('');
+  const [creatingEnv, setCreatingEnv] = useState(false);
+  const [newEnvDraft, setNewEnvDraft] = useState('');
   const [showExportMenu, setShowExportMenu] = useState(false);
   const [showSortMenu, setShowSortMenu] = useState(false);
   const [colorMenuSectionId, setColorMenuSectionId] = useState<string | null>(null);
@@ -79,14 +105,20 @@ export const Sidebar: React.FC<SidebarProps> = ({
   } | null>(null);
   const [noteDropSectionId, setNoteDropSectionId] = useState<string | null>(null);
 
+  const envMenuRef = useRef<HTMLDivElement | null>(null);
   const sortMenuRef = useRef<HTMLDivElement | null>(null);
   const colorMenuRef = useRef<HTMLDivElement | null>(null);
   const exportMenuRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
-    if (!showSortMenu && !colorMenuSectionId && !showExportMenu) return;
+    if (!showEnvMenu && !showSortMenu && !colorMenuSectionId && !showExportMenu) return;
     const handleClickOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as Node;
+      if (showEnvMenu && envMenuRef.current && !envMenuRef.current.contains(target)) {
+        setShowEnvMenu(false);
+        setRenamingEnvId(null);
+        setCreatingEnv(false);
+      }
       if (showSortMenu && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
         setShowSortMenu(false);
       }
@@ -99,6 +131,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
+        setShowEnvMenu(false);
+        setRenamingEnvId(null);
+        setCreatingEnv(false);
         setShowSortMenu(false);
         setColorMenuSectionId(null);
         setShowExportMenu(false);
@@ -112,7 +147,27 @@ export const Sidebar: React.FC<SidebarProps> = ({
       document.removeEventListener('touchstart', handleClickOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [showSortMenu, colorMenuSectionId, showExportMenu]);
+  }, [showEnvMenu, showSortMenu, colorMenuSectionId, showExportMenu]);
+
+  const activeEnv =
+    environments.find((e) => e.id === activeEnvironmentId) || environments[0];
+
+  const commitEnvRename = () => {
+    if (renamingEnvId && envRenameDraft.trim()) {
+      onRenameEnvironment(renamingEnvId, envRenameDraft.trim());
+    }
+    setRenamingEnvId(null);
+    setEnvRenameDraft('');
+  };
+
+  const commitNewEnv = () => {
+    if (newEnvDraft.trim()) {
+      onCreateEnvironment(newEnvDraft.trim());
+      setShowEnvMenu(false);
+    }
+    setCreatingEnv(false);
+    setNewEnvDraft('');
+  };
 
   const countFor = (sectionId: string) =>
     notes.filter((n) => n.sectionId === sectionId && !n.deleted).length;
@@ -132,6 +187,165 @@ export const Sidebar: React.FC<SidebarProps> = ({
         />
       )}
       <aside className={`sidebar ${mobileOpen ? 'mobile-open' : ''}`}>
+        {/* Ambiente selector (above Sezioni) */}
+        <div className="sidebar-env-section" ref={envMenuRef}>
+          <div className="sidebar-env-header">
+            <div className="sidebar-label">Ambiente</div>
+            {onCloseMobile && (
+              <button
+                type="button"
+                className="icon-btn-sm sidebar-close-btn"
+                title="Chiudi menu"
+                aria-label="Chiudi menu"
+                onClick={onCloseMobile}
+              >
+                <X size={15} />
+              </button>
+            )}
+          </div>
+          <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+            <button
+              type="button"
+              className={`env-selector-btn ${showEnvMenu ? 'open' : ''}`}
+              onClick={() => setShowEnvMenu((v) => !v)}
+              aria-haspopup="menu"
+              aria-expanded={showEnvMenu}
+              title="Cambia o rinomina ambiente (es. Lavoro, Casa)"
+            >
+              <span className="env-selector-left">
+                <Layers size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <span className="env-selector-name">{activeEnv?.name || 'Lavoro'}</span>
+              </span>
+              <ChevronDown
+                size={13}
+                className={`m3-dropdown-chevron ${showEnvMenu ? 'open' : ''}`}
+              />
+            </button>
+
+            {showEnvMenu && (
+              <div className="m3-dropdown-menu env-dropdown" role="menu" aria-label="Ambienti">
+                <div className="m3-dropdown-header">Scegli ambiente</div>
+                {environments.map((env) => {
+                  const isActive = env.id === activeEnv?.id;
+                  const isRenaming = renamingEnvId === env.id;
+                  return (
+                    <div
+                      key={env.id}
+                      className={`env-item-row ${isActive ? 'active' : ''}`}
+                    >
+                      {isRenaming ? (
+                        <input
+                          type="text"
+                          className="env-rename-input"
+                          value={envRenameDraft}
+                          autoFocus
+                          onClick={(e) => e.stopPropagation()}
+                          onChange={(e) => setEnvRenameDraft(e.target.value)}
+                          onBlur={commitEnvRename}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              commitEnvRename();
+                            } else if (e.key === 'Escape') {
+                              e.stopPropagation();
+                              setRenamingEnvId(null);
+                            }
+                          }}
+                        />
+                      ) : (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="env-item-select-btn"
+                          onClick={() => {
+                            onSwitchEnvironment(env.id);
+                            setShowEnvMenu(false);
+                          }}
+                        >
+                          <span className="env-item-name">{env.name}</span>
+                          {isActive && <Check size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />}
+                        </button>
+                      )}
+                      {!isRenaming && (
+                        <div className="env-item-actions">
+                          <button
+                            type="button"
+                            className="icon-btn-sm"
+                            title={`Rinomina «${env.name}»`}
+                            aria-label={`Rinomina ambiente ${env.name}`}
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setRenamingEnvId(env.id);
+                              setEnvRenameDraft(env.name);
+                            }}
+                          >
+                            <Pencil size={12} />
+                          </button>
+                          {environments.length > 1 && (
+                            <button
+                              type="button"
+                              className="icon-btn-sm"
+                              title={`Elimina «${env.name}»`}
+                              aria-label={`Elimina ambiente ${env.name}`}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                onDeleteEnvironment(env.id);
+                              }}
+                            >
+                              <Trash2 size={12} />
+                            </button>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+
+                <div className="table-menu-sep" style={{ margin: '6px 0' }} />
+
+                {creatingEnv ? (
+                  <div className="env-create-row">
+                    <input
+                      type="text"
+                      className="env-rename-input"
+                      placeholder="Nome ambiente..."
+                      value={newEnvDraft}
+                      autoFocus
+                      onChange={(e) => setNewEnvDraft(e.target.value)}
+                      onBlur={commitNewEnv}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter') {
+                          e.preventDefault();
+                          commitNewEnv();
+                        } else if (e.key === 'Escape') {
+                          e.stopPropagation();
+                          setCreatingEnv(false);
+                          setNewEnvDraft('');
+                        }
+                      }}
+                    />
+                  </div>
+                ) : (
+                  <button
+                    type="button"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setCreatingEnv(true);
+                      setNewEnvDraft('');
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span style={{ display: 'inline-flex', alignItems: 'center', gap: 6 }}>
+                        <Plus size={13} /> Nuovo ambiente
+                      </span>
+                    </span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
         <div className="sidebar-header-row" ref={sortMenuRef}>
           <div className="sidebar-label">Sezioni</div>
           <div style={{ display: 'flex', alignItems: 'center', gap: 2 }}>
@@ -144,17 +358,6 @@ export const Sidebar: React.FC<SidebarProps> = ({
             >
               <ArrowUpDown size={13} />
             </button>
-            {onCloseMobile && (
-              <button
-                type="button"
-                className="icon-btn-sm sidebar-close-btn"
-                title="Chiudi menu"
-                aria-label="Chiudi menu sezioni"
-                onClick={onCloseMobile}
-              >
-                <X size={15} />
-              </button>
-            )}
           </div>
 
         {showSortMenu && (

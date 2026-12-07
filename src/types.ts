@@ -26,6 +26,8 @@ export interface Section {
   color: SectionColorKey;
   isDefault: boolean;
   sortOrder: number;
+  /** Environment ID this section belongs to (undefined defaults to 'env_lavoro') */
+  environmentId?: string;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;
@@ -47,6 +49,8 @@ export interface CalendarEvent {
 export interface Note {
   id: string;
   sectionId: string;
+  /** Environment ID for Giornata notes (undefined defaults to 'env_lavoro') */
+  environmentId?: string;
   dateIso: string; // YYYY-MM-DD
   title: string;
   contentHtml: string;
@@ -106,6 +110,15 @@ export interface SelectedGoogleCalendar {
 
 export type UiFontScale = 'small' | 'default' | 'large';
 
+export interface WorkspaceEnvironment {
+  id: string;
+  name: string;
+  /** Google calendars imported in this environment (when undefined on default env, uses global googleCalendars) */
+  googleCalendars?: SelectedGoogleCalendar[];
+  /** Whether direct Microsoft Teams OAuth events are included in this environment */
+  includeTeams?: boolean;
+}
+
 export interface UiSettings {
   updatedAt: string;
   theme: ThemeMode;
@@ -121,4 +134,6 @@ export interface UiSettings {
   eventTimeOverrides: Record<string, EventTimeOverride>;
   hiddenEventIds: string[];
   googleCalendars: SelectedGoogleCalendar[];
+  environments: WorkspaceEnvironment[];
+  activeEnvironmentId: string;
 }

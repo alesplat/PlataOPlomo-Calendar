@@ -3,6 +3,8 @@ import { addMonths, endOfMonth, format, parseISO, startOfMonth, subMonths } from
 import { RefreshCw, AlertTriangle, Cloud, LogOut } from 'lucide-react';
 import {
   backend,
+  DEFAULT_ENVIRONMENT_ID,
+  DEFAULT_ENVIRONMENTS,
   isAuthExpiredError,
   nextUpdatedAt,
   onExternalStorageChange,
@@ -58,6 +60,7 @@ import type {
   ThemeMode,
   UiFontScale,
   UiSettings,
+  WorkspaceEnvironment,
 } from './types';
 
 function isPinnedSection(section: Section): boolean {
@@ -243,6 +246,14 @@ export const App: React.FC = () => {
   const [googleCalendars, setGoogleCalendars] = useState<SelectedGoogleCalendar[]>(
     initialUi.googleCalendars || [{ id: 'primary', provider: 'google' }]
   );
+  const [environments, setEnvironments] = useState<WorkspaceEnvironment[]>(
+    initialUi.environments && initialUi.environments.length > 0
+      ? initialUi.environments
+      : DEFAULT_ENVIRONMENTS
+  );
+  const [activeEnvironmentId, setActiveEnvironmentId] = useState<string>(
+    initialUi.activeEnvironmentId || DEFAULT_ENVIRONMENT_ID
+  );
   const [availableGoogleCalendars, setAvailableGoogleCalendars] = useState<GoogleCalendarInfo[]>(
     []
   );
@@ -288,6 +299,12 @@ export const App: React.FC = () => {
     setEventTimeOverrides(ui.eventTimeOverrides);
     setHiddenEventIds(ui.hiddenEventIds || []);
     setGoogleCalendars(ui.googleCalendars || [{ id: 'primary', provider: 'google' }]);
+    if (ui.environments && ui.environments.length > 0) {
+      setEnvironments(ui.environments);
+    }
+    if (ui.activeEnvironmentId) {
+      setActiveEnvironmentId(ui.activeEnvironmentId);
+    }
   }, []);
 
   const showToast = useCallback(
@@ -302,9 +319,26 @@ export const App: React.FC = () => {
     []
   );
 
-  // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0
+  const activeEnvironment = useMemo(
+    () => environments.find((e) => e.id === activeEnvironmentId) || environments[0] || DEFAULT_ENVIRONMENTS[0],
+    [environments, activeEnvironmentId]
+  );
+
+  const activeEnvGoogleCalendars = useMemo(
+    () =>
+      activeEnvironment.googleCalendars !== undefined
+        ? activeEnvironment.googleCalendars
+        : googleCalendars,
+    [activeEnvironment, googleCalendars]
+  );
+
+  // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0, custom sections scoped to activeEnvironment
   const sections = useMemo(() => {
-    const active = allSections.filter((s) => !s.deleted);
+    const active = allSections.filter(
+      (s) =>
+        !s.deleted &&
+        (isPinnedSection(s) || (s.environmentId || DEFAULT_ENVIRONMENT_ID) === activeEnvironment.id)
+    );
     return [...active].sort((a, b) => {
       const aPinned = isPinnedSection(a);
       const bPinned = isPinnedSection(b);
@@ -313,7 +347,7 @@ export const App: React.FC = () => {
       if (a.sortOrder !== b.sortOrder) return a.sortOrder - b.sortOrder;
       return a.createdAt.localeCompare(b.createdAt);
     });
-  }, [allSections]);
+  }, [allSections, activeEnvironment.id]);
   const notes = useMemo(() => allNotes.filter((n) => !n.deleted), [allNotes]);
   const trashedSections = useMemo(() => allSections.filter((s) => s.deleted), [allSections]);
   const trashedNotes = useMemo(() => allNotes.filter((n) => n.deleted), [allNotes]);
@@ -644,11 +678,88 @@ export const App: React.FC = () => {
 
   const handleChangeGoogleCalendars = useCallback(
     (next: SelectedGoogleCalendar[]) => {
-      setGoogleCalendars(next);
-      backend.patchUiSettings({ googleCalendars: next });
+      const nextEnvs = environments.map((env) =>
+        env.id === activeEnvironment.id ? { ...env, googleCalendars: next } : env
+      );
+      setEnvironments(nextEnvs);
+      if (activeEnvironment.id === DEFAULT_ENVIRONMENT_ID) {
+        setGoogleCalendars(next);
+        backend.patchUiSettings({ googleCalendars: next, environments: nextEnvs });
+      } else {
+        backend.patchUiSettings({ environments: nextEnvs });
+      }
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [environments, activeEnvironment.id, scheduleDriveSync]
+  );
+
+  const handleSwitchEnvironment = useCallback(
+    (envId: string) => {
+      if (envId === activeEnvironment.id) return;
+      if (!environments.some((e) => e.id === envId)) return;
+      setActiveEnvironmentId(envId);
+      setIsTrashView(false);
+      setActiveSectionId('giornata');
+      setMobileEditorOpen(false);
+      backend.patchUiSettings({ activeEnvironmentId: envId });
+      scheduleDriveSync();
+    },
+    [activeEnvironment.id, environments, scheduleDriveSync]
+  );
+
+  const handleRenameEnvironment = useCallback(
+    (envId: string, nextName: string) => {
+      const trimmed = nextName.trim();
+      if (!trimmed) return;
+      const nextEnvs = environments.map((e) => (e.id === envId ? { ...e, name: trimmed } : e));
+      setEnvironments(nextEnvs);
+      backend.patchUiSettings({ environments: nextEnvs });
+      scheduleDriveSync();
+      showToast(`Ambiente rinominato in «${trimmed}»`);
+    },
+    [environments, scheduleDriveSync, showToast]
+  );
+
+  const handleCreateEnvironment = useCallback(
+    (name: string) => {
+      const trimmed = name.trim();
+      if (!trimmed) return;
+      const newEnv: WorkspaceEnvironment = {
+        id: createId('env'),
+        name: trimmed,
+        googleCalendars: [],
+        includeTeams: false,
+      };
+      const nextEnvs = [...environments, newEnv];
+      setEnvironments(nextEnvs);
+      setActiveEnvironmentId(newEnv.id);
+      setIsTrashView(false);
+      setActiveSectionId('giornata');
+      setMobileEditorOpen(false);
+      backend.patchUiSettings({ environments: nextEnvs, activeEnvironmentId: newEnv.id });
+      scheduleDriveSync();
+      showToast(`Ambiente «${trimmed}» creato`);
+    },
+    [environments, scheduleDriveSync, showToast]
+  );
+
+  const handleDeleteEnvironment = useCallback(
+    (envId: string) => {
+      if (environments.length <= 1) return;
+      const target = environments.find((e) => e.id === envId);
+      if (!target) return;
+      const nextEnvs = environments.filter((e) => e.id !== envId);
+      const nextActiveId =
+        activeEnvironmentId === envId ? nextEnvs[0].id : activeEnvironmentId;
+      setEnvironments(nextEnvs);
+      setActiveEnvironmentId(nextActiveId);
+      setIsTrashView(false);
+      setActiveSectionId('giornata');
+      backend.patchUiSettings({ environments: nextEnvs, activeEnvironmentId: nextActiveId });
+      scheduleDriveSync();
+      showToast(`Ambiente «${target.name}» eliminato`);
+    },
+    [environments, activeEnvironmentId, scheduleDriveSync, showToast]
   );
 
   // Load Google Calendar list when Google is connected (and whenever Settings modal opens)
@@ -682,6 +793,8 @@ export const App: React.FC = () => {
     auth.google.connected,
     auth.microsoft.connected,
     googleCalendars,
+    activeEnvironmentId,
+    environments,
   ]);
 
   // Continuous live cloud sync: focus, visibility, online, 15s remote watcher, hidden/unload flush, and user-gesture token keepalive
@@ -832,7 +945,13 @@ export const App: React.FC = () => {
   const isGiornataActive = isPinnedSection(activeSection);
 
   const notesInActiveSection = useMemo(() => {
-    const list = notes.filter((n) => n.sectionId === activeSection.id);
+    const list = notes.filter((n) => {
+      if (n.sectionId !== activeSection.id) return false;
+      if (isGiornataActive) {
+        return (n.environmentId || DEFAULT_ENVIRONMENT_ID) === activeEnvironment.id;
+      }
+      return true;
+    });
     if (isGiornataActive) return list;
     return [...list].sort((a, b) => {
       const aPinned = Boolean(a.pinned);
@@ -847,7 +966,7 @@ export const App: React.FC = () => {
       if (!aHas && bHas) return 1;
       return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
     });
-  }, [notes, activeSection.id, isGiornataActive]);
+  }, [notes, activeSection.id, isGiornataActive, activeEnvironment.id]);
 
   const visibleEvents = useMemo(() => {
     if (hiddenEventIds.length === 0) return events;
@@ -910,6 +1029,7 @@ export const App: React.FC = () => {
       const newNote: Note = {
         id: createId('note'),
         sectionId: activeSection.id,
+        environmentId: activeEnvironment.id,
         dateIso: targetDateIso,
         title: linkedEvent ? linkedEvent.title : '',
         contentHtml: '',
@@ -930,7 +1050,7 @@ export const App: React.FC = () => {
       await backend.upsertNote(newNote);
       scheduleDriveSync();
     },
-    [activeSection, selectedDateIso, scheduleDriveSync]
+    [activeSection, activeEnvironment.id, selectedDateIso, scheduleDriveSync]
   );
 
   const handleSortNotes = useCallback(
@@ -2198,6 +2318,7 @@ export const App: React.FC = () => {
         color,
         isDefault: false,
         sortOrder: maxOrder + 1,
+        environmentId: activeEnvironment.id,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -2783,6 +2904,12 @@ export const App: React.FC = () => {
         }
       >
         <Sidebar
+          environments={environments}
+          activeEnvironmentId={activeEnvironment.id}
+          onSwitchEnvironment={handleSwitchEnvironment}
+          onRenameEnvironment={handleRenameEnvironment}
+          onCreateEnvironment={handleCreateEnvironment}
+          onDeleteEnvironment={handleDeleteEnvironment}
           sections={sections}
           notes={notes}
           activeSectionId={activeSection.id}
@@ -3041,7 +3168,8 @@ export const App: React.FC = () => {
             if (ok) showToast('Dati aggiornati scaricati da Google Drive');
           }}
           availableGoogleCalendars={availableGoogleCalendars}
-          selectedGoogleCalendars={googleCalendars}
+          activeEnvironmentName={activeEnvironment.name}
+          selectedGoogleCalendars={activeEnvGoogleCalendars}
           loadingGoogleCalendars={loadingGoogleCalendars}
           onRefreshGoogleCalendars={refreshAvailableGoogleCalendars}
           onChangeGoogleCalendars={handleChangeGoogleCalendars}

@@ -277,6 +277,7 @@ interface SettingsModalProps {
   onForcePushToDrive?: () => Promise<void>;
   onForcePullFromDrive?: () => Promise<void>;
   availableGoogleCalendars?: GoogleCalendarInfo[];
+  activeEnvironmentName?: string;
   selectedGoogleCalendars?: SelectedGoogleCalendar[];
   loadingGoogleCalendars?: boolean;
   onRefreshGoogleCalendars?: () => Promise<void>;
@@ -318,6 +319,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onForcePushToDrive,
   onForcePullFromDrive,
   availableGoogleCalendars = [],
+  activeEnvironmentName = 'Lavoro',
   selectedGoogleCalendars = [{ id: 'primary', provider: 'google' }],
   loadingGoogleCalendars = false,
   onRefreshGoogleCalendars,
@@ -867,10 +869,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div>
                 <div className="gcal-selector-title">
                   <Calendar size={13} />
-                  Calendari Google da importare
+                  Calendari Google · Ambiente «{activeEnvironmentName}»
                 </div>
                 <div className="gcal-selector-desc">
-                  Scegli quali calendari Google importare nella sezione Giornata
+                  Scegli quali calendari Google mostrare nell&apos;ambiente «{activeEnvironmentName}»
                 </div>
               </div>
               {onRefreshGoogleCalendars && (
