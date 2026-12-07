@@ -5557,6 +5557,12 @@ body.is-resizing-pane * {
     padding: 8px 12px;
     font-size: 0.9375rem;
   }
+
+  /* On mobile, require tapping the table first before row/column resize dividers respond to drag */
+  .note-table-node:not(.is-selected) .note-table-col-resizer,
+  .note-table-node:not(.is-selected) .note-table-row-resizer {
+    pointer-events: none;
+  }
 }
 
 .mobile-kbd-bridge {
