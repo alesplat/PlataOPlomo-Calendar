@@ -40,6 +40,7 @@ export interface CalendarEvent {
   startTime: string; // HH:MM
   endTime: string; // HH:MM
   joinUrl?: string | null;
+  organizer?: string | null;
   attendees: string[];
 }
 

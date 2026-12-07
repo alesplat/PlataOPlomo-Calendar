@@ -5579,6 +5579,121 @@ body.is-resizing-pane * {
   font-size: 16px;
 }
 
+/* ==================== EVENT ORGANIZER & ATTENDEES POPOVER ==================== */
+.event-people-anchor {
+  display: inline-flex;
+  flex-shrink: 0;
+}
+
+.event-people-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--surface-container-high);
+  border: 1px solid var(--outline-subtle);
+  white-space: nowrap;
+  cursor: pointer;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.event-people-pill:hover,
+.event-people-pill.open {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  border-color: var(--accent);
+}
+
+.event-people-popover {
+  min-width: 230px;
+  max-width: min(300px, calc(100vw - 28px));
+  padding: 8px 10px 10px;
+  z-index: 80;
+}
+
+.event-people-section + .event-people-section {
+  margin-top: 8px;
+  padding-top: 7px;
+  border-top: 1px solid var(--outline-subtle);
+}
+
+.event-people-org-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 6px;
+  font-size: 0.8125rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  word-break: break-word;
+}
+
+.event-people-list {
+  max-height: 170px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin-top: 2px;
+}
+
+.event-people-item {
+  padding: 4px 6px;
+  border-radius: 6px;
+  font-size: 0.8rem;
+  color: var(--text-secondary);
+  word-break: break-word;
+}
+
+.event-people-item:hover {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+/* ==================== MOBILE BREATHING ROOM & AUTO-HIDE TOPBAR ==================== */
+@media (max-width: 768px) {
+  .top-bar {
+    transition: height 0.2s ease, opacity 0.16s ease, padding 0.2s ease;
+  }
+
+  .app-shell.mobile-topbar-hidden .top-bar {
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    opacity: 0;
+    overflow: hidden;
+    border: none;
+    pointer-events: none;
+  }
+
+  .workspace {
+    padding: 0 10px 0 10px !important;
+    box-sizing: border-box;
+  }
+
+  .giornata-sheet,
+  .workspace.mobile-list-open .calendar-col,
+  .workspace.mobile-editor-open .editor-sheet,
+  .trash-view {
+    border-radius: 18px 18px 0 0 !important;
+  }
+
+  .calendar-col .day-pane {
+    padding: 12px 12px 0;
+  }
+
+  .event-people-pill {
+    padding: 4px 9px;
+    font-size: 0.78rem;
+  }
+}
+
+
 
 
 

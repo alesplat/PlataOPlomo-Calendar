@@ -151,10 +151,12 @@ struct GCalResponse {
 struct GCalItem {
     id: String,
     summary: Option<String>,
+    description: Option<String>,
     start: Option<GCalDateTime>,
     end: Option<GCalDateTime>,
     #[serde(rename = "hangoutLink")]
     hangout_link: Option<String>,
+    organizer: Option<GCalAttendee>,
     attendees: Option<Vec<GCalAttendee>>,
 }
 
@@ -227,12 +229,51 @@ pub async fn fetch_google_calendar_events(
         if date_iso.is_empty() {
             continue;
         }
-        let attendees = item
+        let native_org = item.organizer.and_then(|o| o.display_name.or(o.email));
+        let mut desc_org: Option<String> = None;
+        let mut desc_attendees: Vec<String> = Vec::new();
+        if let Some(ref raw_desc) = item.description {
+            for line in raw_desc.replace("<br>", "
+").replace("<br/>", "
+").replace("<br />", "
+").lines() {
+                let trimmed = line.trim();
+                let lower = trimmed.to_lowercase();
+                if lower.starts_with("organizzatore:") || lower.starts_with("organizer:") {
+                    if let Some((_, val)) = trimmed.split_once(':') {
+                        let v = val.trim().trim_end_matches(&[';', ','][..]).trim();
+                        if !v.is_empty() && desc_org.is_none() {
+                            desc_org = Some(v.to_string());
+                        }
+                    }
+                } else if lower.starts_with("invitati:")
+                    || lower.starts_with("partecipanti:")
+                    || lower.starts_with("attendees:")
+                    || lower.starts_with("required attendees:")
+                    || lower.starts_with("optional attendees:")
+                {
+                    if let Some((_, val)) = trimmed.split_once(':') {
+                        for part in val.split(&[';', ','][..]) {
+                            let p = part.trim();
+                            if !p.is_empty() {
+                                desc_attendees.push(p.to_string());
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        let mut attendees: Vec<String> = item
             .attendees
             .unwrap_or_default()
             .into_iter()
             .filter_map(|a| a.display_name.or(a.email))
             .collect();
+        for a in desc_attendees {
+            if !attendees.iter().any(|x| x.eq_ignore_ascii_case(&a)) {
+                attendees.push(a);
+            }
+        }
         events.push(CalendarEvent {
             id: format!("gcal_{}", item.id),
             provider: "google".to_string(),
@@ -241,6 +282,7 @@ pub async fn fetch_google_calendar_events(
             start_time,
             end_time,
             join_url: item.hangout_link,
+            organizer: desc_org.or(native_org),
             attendees,
         });
     }
@@ -260,6 +302,7 @@ struct MsEventItem {
     end: Option<MsDateTime>,
     #[serde(rename = "onlineMeeting")]
     online_meeting: Option<MsOnlineMeeting>,
+    organizer: Option<MsAttendee>,
     attendees: Option<Vec<MsAttendee>>,
 }
 
@@ -349,6 +392,10 @@ pub async fn fetch_microsoft_teams_events(
             })
             .collect();
 
+        let ms_org = item
+            .organizer
+            .and_then(|o| o.email_address)
+            .and_then(|ea| ea.name.or(ea.address));
         events.push(CalendarEvent {
             id: format!("teams_{}", item.id),
             provider: "teams".to_string(),
@@ -357,6 +404,7 @@ pub async fn fetch_microsoft_teams_events(
             start_time,
             end_time,
             join_url: item.online_meeting.and_then(|m| m.join_url),
+            organizer: ms_org,
             attendees,
         });
     }

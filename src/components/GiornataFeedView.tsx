@@ -79,6 +79,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, Note, Section } from '../types';
@@ -2125,6 +2126,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 <Video size={10} />
                                 {ev.provider === 'google' ? 'Google' : 'Teams'}
                               </span>
+                              <EventPeopleBadge
+                                organizer={ev.organizer || linkedNote?.linkedEvent?.organizer}
+                                attendees={
+                                  ev.attendees?.length
+                                    ? ev.attendees
+                                    : linkedNote?.linkedEvent?.attendees
+                                }
+                              />
                               <input
                                 type="text"
                                 className="giornata-event-title-input"
@@ -2534,6 +2543,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       <Video size={11} />
                       {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}
                     </span>
+                    <EventPeopleBadge
+                      organizer={originalFsEvent?.organizer || fsNote.linkedEvent.organizer}
+                      attendees={
+                        originalFsEvent?.attendees?.length
+                          ? originalFsEvent.attendees
+                          : fsNote.linkedEvent.attendees
+                      }
+                    />
                     <input
                       type="text"
                       className="editor-title-input"

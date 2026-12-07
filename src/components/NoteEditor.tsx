@@ -73,6 +73,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import type { CalendarEvent, Note, Section } from '../types';
 
@@ -751,6 +752,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                     },
                   });
                 }}
+              />
+              <EventPeopleBadge
+                organizer={note.linkedEvent.organizer}
+                attendees={note.linkedEvent.attendees}
               />
             </>
           )}

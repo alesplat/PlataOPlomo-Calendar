@@ -179,6 +179,45 @@ export const App: React.FC = () => {
     token: number;
   } | null>(null);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileTopBarHidden, setMobileTopBarHidden] = useState(false);
+
+  // On mobile, hide TopBar when scrolling down and reveal it again when scrolling up
+  useEffect(() => {
+    const lastScrollByEl = new WeakMap<HTMLElement, number>();
+    const onScroll = (e: Event) => {
+      if (window.innerWidth > 768) {
+        setMobileTopBarHidden(false);
+        return;
+      }
+      const target = e.target;
+      if (!(target instanceof HTMLElement)) return;
+      if (
+        !target.classList.contains('giornata-feed-scroll') &&
+        !target.classList.contains('editor-body-scroll') &&
+        !target.classList.contains('day-items-scroll')
+      ) {
+        return;
+      }
+      const top = target.scrollTop;
+      const prev = lastScrollByEl.get(target);
+      lastScrollByEl.set(target, top);
+      if (prev === undefined) return;
+      const delta = top - prev;
+      if (top <= 16) {
+        setMobileTopBarHidden(false);
+      } else if (delta > 10 && top > 48) {
+        setMobileTopBarHidden(true);
+      } else if (delta < -8) {
+        setMobileTopBarHidden(false);
+      }
+    };
+    window.addEventListener('scroll', onScroll, true);
+    return () => window.removeEventListener('scroll', onScroll, true);
+  }, []);
+
+  useEffect(() => {
+    setMobileTopBarHidden(false);
+  }, [activeSectionId, activeNoteId, mobileNavOpen, isTrashView]);
   const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
 
   useEffect(() => {
@@ -2680,7 +2719,7 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className="app-shell" style={accentVars}>
+    <div className={`app-shell ${mobileTopBarHidden ? 'mobile-topbar-hidden' : ''}`} style={accentVars}>
       <TopBar
         auth={auth}
         syncState={syncState}

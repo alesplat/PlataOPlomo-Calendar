@@ -26,6 +26,8 @@ pub struct CalendarEvent {
     pub start_time: String, // HH:MM
     pub end_time: String,   // HH:MM
     pub join_url: Option<String>,
+    #[serde(default)]
+    pub organizer: Option<String>,
     pub attendees: Vec<String>,
 }
 
