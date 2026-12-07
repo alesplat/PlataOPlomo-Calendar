@@ -181,6 +181,17 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [mobileHeaderActionsOpen, setMobileHeaderActionsOpen] = useState(false);
   const [mobileToolsExpanded, setMobileToolsExpanded] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = () => setIsMobileViewport(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const showExtraTools = !isMobileViewport || mobileToolsExpanded;
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
   const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
@@ -794,7 +805,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           role="toolbar"
           aria-label="Formattazione testo"
         >
-          <span className="tb-mobile-extra-inline">
+          {showExtraTools && (<span className="tb-mobile-extra-inline">
           {/* Font Family selector */}
           <div className="m3-dropdown-anchor">
             <button
@@ -995,7 +1006,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           </div>
 
           <span className="tb-divider" />
-          </span>
+          </span>)}
 
           <button
             type="button"
@@ -1029,7 +1040,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <Italic size={15} />
           </button>
-          <span className="tb-mobile-extra-inline">
+          {showExtraTools && (<span className="tb-mobile-extra-inline">
           <button
             type="button"
             className={`tb-btn ${editor?.isActive('underline') ? 'active' : ''}`}
@@ -1065,7 +1076,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
           <TextColorButtons editor={editor} iconSize={15} />
           <TextAlignButton editor={editor} iconSize={15} />
-          </span>
+          </span>)}
 
           <span className="tb-divider" />
 
@@ -1087,7 +1098,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <List size={15} />
           </button>
-          <span className="tb-mobile-extra-inline">
+          {showExtraTools && (<span className="tb-mobile-extra-inline">
           <SymbolPickerButton editor={editor} />
 
           <span className="tb-divider" />
@@ -1148,7 +1159,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
 
           <span className="tb-divider" />
-          </span>
+          </span>)}
 
           <div className="m3-dropdown-anchor" ref={dateBlockAnchorRef}>
             <button

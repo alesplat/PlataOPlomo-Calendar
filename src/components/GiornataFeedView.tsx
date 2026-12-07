@@ -762,48 +762,21 @@ interface GiornataFeedViewProps {
   defaultNoteLineHeight?: string;
 }
 
-const GIORNATA_SCROLL_STORAGE_KEY = 'giorno:giornata-scroll-v1';
-
 interface SavedGiornataScroll {
   rangeStartIso: string;
   rangeEndIso: string;
   scrollTop: number;
 }
 
+// In-memory only: fresh app open starts on Giornata -> today; switching sections in-app restores last scroll
 let lastGiornataScrollCache: SavedGiornataScroll | null = null;
 
 function readSavedGiornataScroll(): SavedGiornataScroll | null {
-  if (lastGiornataScrollCache) return lastGiornataScrollCache;
-  try {
-    const raw = window.localStorage.getItem(GIORNATA_SCROLL_STORAGE_KEY);
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as Partial<SavedGiornataScroll>;
-    if (
-      typeof parsed.rangeStartIso === 'string' &&
-      typeof parsed.rangeEndIso === 'string' &&
-      typeof parsed.scrollTop === 'number' &&
-      Number.isFinite(parsed.scrollTop)
-    ) {
-      lastGiornataScrollCache = {
-        rangeStartIso: parsed.rangeStartIso,
-        rangeEndIso: parsed.rangeEndIso,
-        scrollTop: Math.max(0, parsed.scrollTop),
-      };
-      return lastGiornataScrollCache;
-    }
-  } catch {
-    // ignore storage errors
-  }
-  return null;
+  return lastGiornataScrollCache;
 }
 
 function writeSavedGiornataScroll(state: SavedGiornataScroll): void {
   lastGiornataScrollCache = state;
-  try {
-    window.localStorage.setItem(GIORNATA_SCROLL_STORAGE_KEY, JSON.stringify(state));
-  } catch {
-    // ignore storage errors
-  }
 }
 
 export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
@@ -873,6 +846,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [, setToolbarTick] = useState(0);
   const [autoFocusNoteId, setAutoFocusNoteId] = useState<string | null>(null);
   const [mobileToolsExpanded, setMobileToolsExpanded] = useState(false);
+  const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
+  );
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 768px)');
+    const onChange = () => setIsMobileViewport(mq.matches);
+    onChange();
+    mq.addEventListener('change', onChange);
+    return () => mq.removeEventListener('change', onChange);
+  }, []);
+  const showExtraTools = !isMobileViewport || mobileToolsExpanded;
 
   const dayRefs = useRef<Map<string, HTMLElement>>(new Map());
   const noteCardRefs = useRef<Map<string, HTMLElement>>(new Map());
@@ -1570,7 +1554,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             role="toolbar"
             aria-label="Formattazione testo"
           >
-            <span className="tb-mobile-extra-inline">
+            {showExtraTools && (<span className="tb-mobile-extra-inline">
             <div className="m3-dropdown-anchor">
               <button
                 type="button"
@@ -1752,7 +1736,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             </div>
 
             <span className="tb-divider" />
-            </span>
+            </span>)}
 
             <button
               type="button"
@@ -1772,7 +1756,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Italic size={14} />
             </button>
-            <span className="tb-mobile-extra-inline">
+            {showExtraTools && (<span className="tb-mobile-extra-inline">
             <button
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
@@ -1802,7 +1786,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               iconSize={14}
               onApplied={() => setToolbarTick((t) => t + 1)}
             />
-            </span>
+            </span>)}
 
             <span className="tb-divider" />
 
@@ -1824,7 +1808,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <List size={14} />
             </button>
-            <span className="tb-mobile-extra-inline">
+            {showExtraTools && (<span className="tb-mobile-extra-inline">
             <SymbolPickerButton editor={activeEditor} />
 
             <span className="tb-divider" />
@@ -1890,7 +1874,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Code2 size={14} />
             </button>
-            </span>
+            </span>)}
 
             <button
               type="button"

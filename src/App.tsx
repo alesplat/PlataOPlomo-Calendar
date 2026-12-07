@@ -2746,15 +2746,9 @@ export const App: React.FC = () => {
 
   if (cloudBootStage === 'booting' || cloudBootStage === 'syncing') {
     return (
-      <div className="cloud-gate-screen" style={accentVars}>
-        <div className="cloud-gate-card">
-          <div className="cloud-gate-icon">
-            <RefreshCw size={22} className="spin" />
-          </div>
-          <h2 className="cloud-gate-title">Sincronizzazione con Google Drive</h2>
-          <p className="cloud-gate-desc">
-            Caricamento della versione aggiornata online di note, sezioni e impostazioni...
-          </p>
+      <div className="splash-screen" style={accentVars} aria-label="Caricamento Giorno">
+        <div className="splash-logo-wrap">
+          <img src="./icon-192.png" alt="Giorno" className="splash-logo" />
         </div>
       </div>
     );
