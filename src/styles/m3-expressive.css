@@ -5694,15 +5694,23 @@ body.is-resizing-pane * {
 }
 
 /* ==================== STICKY DAY DATE HEADER IN GIORNATA (DESKTOP + MOBILE) ==================== */
+.giornata-feed-scroll {
+  padding-top: 0 !important;
+}
+
+.giornata-feed-inner {
+  padding-top: 8px;
+}
+
 .giornata-day-header {
   position: sticky;
-  top: -1px;
+  top: 0;
   z-index: 12;
   background: var(--surface-sheet);
-  padding: 6px 2px 7px;
-  margin: -6px -2px 2px;
+  padding: 8px 2px 7px;
+  margin: -12px -2px 2px;
   border-bottom: 1px solid color-mix(in srgb, var(--outline-subtle) 65%, transparent);
-  border-radius: 12px 12px 0 0;
+  border-radius: 0;
 }
 
 .giornata-day-block.is-today .giornata-day-header {
