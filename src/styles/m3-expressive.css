@@ -5317,5 +5317,187 @@ body.is-resizing-pane * {
     padding: 8px 12px;
     font-size: 0.9375rem;
   }
+
+  /* Clean mobile card header: time + calendar badge on row 1, full-width title below, actions in "..." submenu */
+  .giornata-event-head,
+  .giornata-note-head,
+  .note-date-block-header {
+    display: flex;
+    align-items: flex-start;
+    flex-wrap: nowrap;
+    gap: 8px;
+  }
+
+  .giornata-event-head-left,
+  .giornata-note-head-left,
+  .note-date-block-left {
+    flex: 1 1 auto;
+    min-width: 0;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+  }
+
+  .editable-time-chip,
+  .editable-time-chip-btn,
+  .provider-badge,
+  .giornata-focus-pill {
+    white-space: nowrap !important;
+    flex-shrink: 0;
+  }
+
+  .editable-time-chip,
+  .editable-time-chip-btn {
+    padding: 4px 10px;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+  }
+
+  .provider-badge {
+    padding: 4px 9px;
+    font-size: 0.78rem;
+    line-height: 1.25;
+  }
+
+  .giornata-event-title-input,
+  .giornata-note-title-input,
+  .note-date-title-input {
+    flex: 1 1 100%;
+    width: 100%;
+    min-width: 0;
+    padding: 3px 4px;
+    font-weight: 700;
+  }
+
+  .giornata-card-actions,
+  .note-date-block-actions {
+    position: relative;
+    flex-shrink: 0;
+    opacity: 1 !important;
+  }
+
+  .mobile-card-more-btn {
+    display: inline-flex;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+  }
+
+  .card-actions-group {
+    display: none;
+  }
+
+  .card-actions-group.mobile-open {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    z-index: 65;
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    padding: 5px 7px;
+    border-radius: 14px;
+    background: var(--surface);
+    border: 1px solid var(--outline-subtle);
+    box-shadow: var(--shadow-lg);
+  }
 }
+
+.mobile-card-more-btn {
+  display: none;
+}
+
+.card-actions-group {
+  display: contents;
+}
+
+.date-short {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .date-full {
+    display: none;
+  }
+
+  .date-short {
+    display: inline;
+  }
+
+  .mobile-card-more-btn {
+    display: inline-flex;
+  }
+
+  .card-actions-group {
+    display: none;
+  }
+
+  .card-actions-group.mobile-open {
+    display: flex;
+  }
+
+  /* Lock horizontal pan/wobble and use 100% of viewport width & height edge-to-edge */
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100vw;
+    height: 100%;
+    overflow: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  .app-shell {
+    position: fixed;
+    inset: 0;
+    width: 100%;
+    max-width: 100vw;
+    height: 100%;
+    height: 100dvh;
+    overflow: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  .workspace {
+    padding: 0 !important;
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .giornata-sheet,
+  .workspace.mobile-list-open .calendar-col,
+  .workspace.mobile-editor-open .editor-sheet,
+  .trash-view {
+    border-radius: 16px 16px 0 0 !important;
+    width: 100%;
+    max-width: 100vw;
+    overflow-x: hidden;
+  }
+
+  .giornata-feed-scroll {
+    padding: 10px 10px calc(24px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  .editor-body-scroll {
+    padding: 4px 14px calc(28px + env(safe-area-inset-bottom)) !important;
+    overflow-x: hidden;
+    overscroll-behavior-x: none;
+  }
+
+  .day-items-scroll {
+    padding-bottom: calc(16px + env(safe-area-inset-bottom));
+    overflow-x: hidden;
+  }
+
+  .new-note-btn {
+    margin-bottom: env(safe-area-inset-bottom);
+  }
+}
+
+
 

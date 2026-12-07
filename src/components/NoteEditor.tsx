@@ -432,6 +432,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const formattedDate = format(parseISO(note.dateIso), 'EEEE, d MMMM yyyy', {
     locale: it,
   });
+  const formattedDateShort = format(parseISO(note.dateIso), 'EEE d MMM yyyy', {
+    locale: it,
+  });
 
   const activeLineHeightObj =
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
@@ -458,7 +461,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <span className="section-dot" style={{ background: palette.dot }} />
             <span style={{ fontWeight: 600, color: 'var(--text-primary)' }}>{section.name}</span>
             <span>›</span>
-            <span style={{ textTransform: 'capitalize' }}>{formattedDate}</span>
+            <span style={{ textTransform: 'capitalize' }}>
+              <span className="date-full">{formattedDate}</span>
+              <span className="date-short">{formattedDateShort}</span>
+            </span>
           </div>
 
           <button

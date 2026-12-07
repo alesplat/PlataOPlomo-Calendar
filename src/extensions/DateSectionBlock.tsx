@@ -35,6 +35,7 @@ import {
   Link2,
   Maximize2,
   Minimize2,
+  MoreHorizontal,
   Plus,
   Trash2,
   Unlink,
@@ -109,6 +110,16 @@ function formatDateHeadingIt(iso: string): string {
   }
 }
 
+function formatDateHeadingShortIt(iso: string): string {
+  try {
+    const parsed = parseISO(iso);
+    if (!isValid(parsed)) return iso;
+    return format(parsed, 'EEE d MMM yyyy', { locale: it });
+  } catch {
+    return iso;
+  }
+}
+
 const DateSectionNodeView: React.FC<NodeViewProps> = ({
   node,
   editor,
@@ -145,12 +156,14 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   const todayIso = todayIsoString();
   const isToday = dateIso === todayIso;
   const dateHeading = formatDateHeadingIt(dateIso);
+  const dateHeadingShort = formatDateHeadingShortIt(dateIso);
   const datePopoverRef = useRef<HTMLDivElement | null>(null);
   const actionsWrapRef = useRef<HTMLDivElement | null>(null);
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
   const [menu, setMenu] = useState<'move' | 'copy' | 'export' | 'sync' | 'date' | null>(null);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const [datePickerMonthDate, setDatePickerMonthDate] = useState<Date>(() => {
@@ -203,26 +216,32 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     if (!menu) {
       setMoveSectionId(null);
       setCopySectionId(null);
-      return;
     }
-    const handleOutside = (e: MouseEvent) => {
+    if (!menu && !mobileActionsOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
       const target = e.target as globalThis.Node;
       const inActions = Boolean(actionsWrapRef.current?.contains(target));
       const inDatePop = Boolean(datePopoverRef.current?.contains(target));
       if (!inActions && !inDatePop) {
         setMenu(null);
+        setMobileActionsOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
+      if (e.key === 'Escape') {
+        setMenu(null);
+        setMobileActionsOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
     document.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [menu]);
+  }, [menu, mobileActionsOpen]);
 
   const serializeInnerHtml = (): string => {
     try {
@@ -596,7 +615,10 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               >
                 {isToday && <span className="note-date-today-chip">Oggi</span>}
                 <CalendarDays size={13} className="note-date-block-icon" />
-                <span className="note-date-block-heading">{dateHeading}</span>
+                <span className="note-date-block-heading">
+                  <span className="date-full">{dateHeading}</span>
+                  <span className="date-short">{dateHeadingShort}</span>
+                </span>
               </button>
 
               {menu === 'date' && (
@@ -708,6 +730,24 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
           </div>
 
           <div className="note-date-block-actions" ref={actionsWrapRef}>
+            <button
+              type="button"
+              className={`icon-btn-sm mobile-card-more-btn ${mobileActionsOpen ? 'active-tonal' : ''}`}
+              title="Azioni box data (Sposta, Copia, Collega, Esporta, Elimina)"
+              aria-label="Azioni box data"
+              aria-expanded={mobileActionsOpen}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMobileActionsOpen((v) => {
+                  if (v) setMenu(null);
+                  return !v;
+                });
+              }}
+            >
+              <MoreHorizontal size={16} />
+            </button>
+            <div className={`card-actions-group ${mobileActionsOpen ? 'mobile-open' : ''}`}>
             {syncGroupId && otherSyncedCopies.length > 0 && (
               <div className="m3-dropdown-anchor">
                 <button
@@ -1182,6 +1222,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
             >
               <Trash2 size={12} />
             </button>
+            </div>
           </div>
         </div>
 

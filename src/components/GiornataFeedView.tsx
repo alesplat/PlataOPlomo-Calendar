@@ -37,6 +37,7 @@ import {
   Maximize2,
   Minimize2,
   Minus,
+  MoreHorizontal,
   PenLine,
   Plus,
   SlidersHorizontal,
@@ -228,29 +229,36 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
+  const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
     if (!menu) {
       setMoveSectionId(null);
       setCopySectionId(null);
-      return;
     }
-    const handleOutside = (e: MouseEvent) => {
+    if (!menu && !mobileActionsOpen) return;
+    const handleOutside = (e: MouseEvent | TouchEvent) => {
       if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
         setMenu(null);
+        setMobileActionsOpen(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMenu(null);
+      if (e.key === 'Escape') {
+        setMenu(null);
+        setMobileActionsOpen(false);
+      }
     };
     document.addEventListener('mousedown', handleOutside);
+    document.addEventListener('touchstart', handleOutside);
     document.addEventListener('keydown', handleKey);
     return () => {
       document.removeEventListener('mousedown', handleOutside);
+      document.removeEventListener('touchstart', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [menu]);
+  }, [menu, mobileActionsOpen]);
 
   const otherSections = sections.filter((s) => s.id !== section.id);
   const copyTargets = [...otherSections, section];
@@ -273,6 +281,24 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
 
   return (
     <div className="giornata-card-actions" ref={wrapRef}>
+      <button
+        type="button"
+        className={`icon-btn-sm mobile-card-more-btn ${mobileActionsOpen ? 'active-tonal' : ''}`}
+        title="Azioni nota (Schermo intero, Sposta, Copia, Collega, Esporta, Elimina)"
+        aria-label="Azioni nota"
+        aria-expanded={mobileActionsOpen}
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={(e) => {
+          e.stopPropagation();
+          setMobileActionsOpen((v) => {
+            if (v) setMenu(null);
+            return !v;
+          });
+        }}
+      >
+        <MoreHorizontal size={16} />
+      </button>
+      <div className={`card-actions-group ${mobileActionsOpen ? 'mobile-open' : ''}`}>
       {onOpenFullscreen && (
         <button
           type="button"
@@ -670,10 +696,14 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         type="button"
         className="icon-btn-sm"
         title="Sposta nel Cestino"
-        onClick={() => onRequestDeleteNote(note)}
+        onClick={() => {
+          setMobileActionsOpen(false);
+          onRequestDeleteNote(note);
+        }}
       >
         <Trash2 size={12} />
       </button>
+      </div>
     </div>
   );
 };
@@ -1957,7 +1987,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       </span>
                     )}
                     <span className="giornata-date-heading">
-                      {format(parseISO(dayIso), 'EEEE d MMMM yyyy', { locale: it })}
+                      <span className="date-full">
+                        {format(parseISO(dayIso), 'EEEE d MMMM yyyy', { locale: it })}
+                      </span>
+                      <span className="date-short">
+                        {format(parseISO(dayIso), 'EEE d MMM yyyy', { locale: it })}
+                      </span>
                     </span>
                     <Calendar size={13} className="giornata-date-cal-icon" />
                   </button>
@@ -2393,7 +2428,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <span style={{ fontWeight: 700, color: 'var(--text-primary)' }}>Giornata</span>
                   <span>›</span>
                   <span style={{ textTransform: 'capitalize' }}>
-                    {format(parseISO(fsNote.dateIso), 'EEEE d MMMM yyyy', { locale: it })}
+                    <span className="date-full">
+                      {format(parseISO(fsNote.dateIso), 'EEEE d MMMM yyyy', { locale: it })}
+                    </span>
+                    <span className="date-short">
+                      {format(parseISO(fsNote.dateIso), 'EEE d MMM yyyy', { locale: it })}
+                    </span>
                   </span>
                   <SyncedCopiesBadge
                     note={fsNote}
