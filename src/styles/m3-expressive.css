@@ -5497,7 +5497,82 @@ body.is-resizing-pane * {
   .new-note-btn {
     margin-bottom: env(safe-area-inset-bottom);
   }
+
+  /* Uniform mobile typography centered around the date heading (~15px) */
+  .giornata-date-heading,
+  .note-date-block-heading {
+    font-size: 0.9375rem !important;
+  }
+
+  input,
+  textarea,
+  select,
+  .ProseMirror,
+  .editor-body-scroll .ProseMirror,
+  .giornata-note-body .ProseMirror,
+  .note-date-block-body .ProseMirror,
+  .note-date-title-input,
+  .giornata-event-title-input,
+  .giornata-note-title-input {
+    font-size: 0.9375rem !important;
+  }
+
+  .giornata-date-btn,
+  .giornata-today-btn,
+  .giornata-event-prompt,
+  .giornata-add-note-btn,
+  .mobile-toolbar-more-btn,
+  .cmd-trigger,
+  .pill-btn {
+    font-size: 0.875rem !important;
+  }
+
+  /* Slightly larger, more readable text inside the mobile Sections sidebar drawer */
+  .sidebar .sidebar-label {
+    font-size: 0.8125rem;
+  }
+
+  .sidebar .section-item {
+    min-height: 46px;
+    padding: 10px 14px;
+    font-size: 1rem;
+  }
+
+  .sidebar .section-name {
+    font-size: 1rem;
+  }
+
+  .sidebar .section-count {
+    font-size: 0.875rem;
+  }
+
+  .sidebar .new-section-btn {
+    min-height: 44px;
+    padding: 10px 14px;
+    font-size: 0.96875rem;
+  }
+
+  .sidebar .provider-mini {
+    min-height: 40px;
+    padding: 8px 12px;
+    font-size: 0.9375rem;
+  }
 }
+
+.mobile-kbd-bridge {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+  border: 0;
+  padding: 0;
+  margin: 0;
+  font-size: 16px;
+}
+
 
 
 

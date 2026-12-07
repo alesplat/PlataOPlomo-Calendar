@@ -161,6 +161,16 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
     },
   });
 
+  // Ensure editor receives focus immediately when autoFocus is requested (including mobile keyboard handoff)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed || !autoFocus) return;
+    editor.commands.focus('end');
+    const raf = requestAnimationFrame(() => {
+      if (!editor.isDestroyed) editor.commands.focus('end');
+    });
+    return () => cancelAnimationFrame(raf);
+  }, [autoFocus, editor]);
+
   // Apply external sync updates cleanly without clobbering cursor
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
@@ -883,6 +893,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
+  const mobileKbdBridgeRef = useRef<HTMLTextAreaElement | null>(null);
   const isPickingImageRef = useRef<boolean>(false);
   const pendingImageEditorRef = useRef<Editor | null>(null);
 
@@ -1416,6 +1427,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   return (
     <main className="editor-sheet giornata-sheet">
+      <textarea
+        ref={mobileKbdBridgeRef}
+        aria-hidden="true"
+        tabIndex={-1}
+        className="mobile-kbd-bridge"
+      />
       {/* Sticky Top Header + Shared Formatting Toolbar */}
       <div className="giornata-sticky-header">
         <div className="giornata-header-bar">
@@ -2202,6 +2219,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               className="giornata-event-prompt"
                               onClick={(e) => {
                                 e.stopPropagation();
+                                // Synchronously focus hidden bridge within user gesture so iOS raises the keyboard immediately
+                                mobileKbdBridgeRef.current?.focus({ preventScroll: true });
                                 const effectiveEvent: CalendarEvent = {
                                   ...ev,
                                   title: displayEventTitle.trim() || ev.title,
