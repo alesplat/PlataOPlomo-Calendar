@@ -2959,7 +2959,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`app-shell ${
+      className={`app-shell ${isGiornataActive ? 'mobile-curtain-mode' : ''} ${
         mobileTopBarHidden && (isGiornataActive || mobileEditorOpen) ? 'mobile-topbar-hidden' : ''
       }`}
       style={accentVars}
