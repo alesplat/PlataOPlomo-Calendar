@@ -5928,11 +5928,15 @@ body.is-resizing-pane * {
 
 /* ==================== MOBILE FONT TUNING & iOS KEYBOARD TOOLBAR VISIBILITY ==================== */
 @media (max-width: 768px) {
-  /* Fit .app-shell to exact iOS visualViewport so formatting toolbar never gets pushed off-screen by virtual keyboard */
+  /* Fit .app-shell to exact iOS visualViewport via GPU transform so formatting toolbar stays pinned below Dynamic Island */
   .app-shell {
-    top: var(--vvt, 0px);
-    height: var(--vvh, 100dvh);
+    top: 0;
+    left: 0;
+    right: 0;
     bottom: auto;
+    height: var(--vvh, 100dvh);
+    transform: translateY(var(--vvt, 0px));
+    will-change: transform, height;
   }
 
   /* When virtual keyboard is open on iPhone, keep app below Dynamic Island/status bar and pin formatting toolbar right at top */

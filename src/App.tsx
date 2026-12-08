@@ -271,7 +271,18 @@ export const App: React.FC = () => {
               active.isContentEditable) &&
             !active.classList.contains('mobile-kbd-bridge')
           ) {
-            active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            const scroller = active.closest(
+              '.giornata-feed-scroll, .editor-body-scroll'
+            ) as HTMLElement | null;
+            if (scroller) {
+              const sRect = scroller.getBoundingClientRect();
+              const aRect = active.getBoundingClientRect();
+              const desiredTop = sRect.top + Math.min(90, sRect.height * 0.3);
+              const diff = aRect.top - desiredTop;
+              if (aRect.bottom > sRect.bottom - 16 || aRect.top < sRect.top + 8) {
+                scroller.scrollTop += diff;
+              }
+            }
           }
         });
       }
