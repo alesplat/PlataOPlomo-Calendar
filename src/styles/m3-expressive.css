@@ -5895,7 +5895,7 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: var(--bg);
+  background: var(--surface);
   z-index: 9999;
 }
 
@@ -6031,7 +6031,7 @@ body.is-resizing-pane * {
     left: 0;
     right: 0;
     height: env(safe-area-inset-top);
-    background: var(--bg);
+    background: var(--surface);
     z-index: 60;
     pointer-events: none;
   }
@@ -6042,7 +6042,7 @@ body.is-resizing-pane * {
     left: 0;
     right: 0;
     height: 54px !important;
-    background: var(--bg);
+    background: var(--surface);
     z-index: 45;
     transform: translateY(0);
     opacity: 1;
@@ -6083,7 +6083,7 @@ body.is-resizing-pane * {
   }
 
   .app-shell.mobile-curtain-mode .giornata-feed-inner {
-    padding-top: 148px;
+    padding-top: 158px;
   }
 
   /* Remove forced per-card translateZ so iOS sticky day headers track 1:1 with the finger without snapping */
@@ -6096,7 +6096,9 @@ body.is-resizing-pane * {
   }
 
   .app-shell.mobile-curtain-mode .giornata-day-header {
-    top: 94px;
+    top: 102px;
+    padding: 9px 2px 8px;
+    margin: 0 -2px 2px;
     background: var(--surface-sheet);
     -webkit-transform: none;
     will-change: auto;
