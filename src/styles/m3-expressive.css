@@ -6022,11 +6022,24 @@ body.is-resizing-pane * {
     font-size: 0.875rem;
   }
 
-  /* ==================== MOBILE CURTAIN SCROLL (ZERO LAYOUT SHIFT) ==================== */
+  /* ==================== MOBILE CURTAIN SCROLL (SOLID OPAQUE, ZERO LAYOUT SHIFT) ==================== */
+  /* Solid shield over iPhone status bar area (even if iOS cached black-translucent in the Home Screen icon) */
+  .app-shell::before {
+    content: '';
+    position: fixed;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: env(safe-area-inset-top);
+    background: var(--bg);
+    z-index: 60;
+    pointer-events: none;
+  }
+
   .top-bar {
-    background: color-mix(in srgb, var(--bg) 88%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--bg);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     z-index: 45;
   }
 
@@ -6063,9 +6076,9 @@ body.is-resizing-pane * {
     right: 0;
     z-index: 30;
     padding-top: 8px;
-    background: color-mix(in srgb, var(--surface-sheet) 88%, transparent);
-    backdrop-filter: blur(16px);
-    -webkit-backdrop-filter: blur(16px);
+    background: var(--surface-sheet);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     transform: translateY(54px);
     transition: transform 0.24s cubic-bezier(0.22, 1, 0.36, 1);
     will-change: transform;
@@ -6091,7 +6104,7 @@ body.is-resizing-pane * {
     padding-top: 8px;
   }
 
-  /* Frosted curtain sticky day headers & remove per-card translateZ so iOS sticky tracks 1:1 with finger */
+  /* Solid opaque sticky day headers & remove per-card translateZ so iOS sticky tracks 1:1 with finger */
   .giornata-day-block,
   .giornata-event-card,
   .giornata-note-card {
@@ -6102,15 +6115,15 @@ body.is-resizing-pane * {
 
   .giornata-day-header {
     top: 96px;
-    background: color-mix(in srgb, var(--surface-sheet) 92%, transparent);
-    backdrop-filter: blur(12px);
-    -webkit-backdrop-filter: blur(12px);
+    background: var(--surface-sheet);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
     -webkit-transform: none;
     will-change: auto;
   }
 
   .giornata-day-block.is-today .giornata-day-header {
-    background: color-mix(in srgb, var(--accent-subtle) 65%, color-mix(in srgb, var(--surface-sheet) 92%, transparent));
+    background: color-mix(in srgb, var(--accent-subtle) 55%, var(--surface-sheet));
   }
 }
 
