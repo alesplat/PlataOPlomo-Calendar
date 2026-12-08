@@ -242,17 +242,34 @@ export const App: React.FC = () => {
     const vv = window.visualViewport;
     const root = document.documentElement;
 
+    let prevKbdOpen = false;
     const syncVisualViewport = () => {
       if (window.innerWidth > 768 || !vv) {
         root.style.removeProperty('--vvh');
         root.style.removeProperty('--vvt');
         root.classList.remove('mobile-kbd-open');
+        prevKbdOpen = false;
         return;
       }
       root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
       root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
       const kbdOpen = window.innerHeight - vv.height > 120;
       root.classList.toggle('mobile-kbd-open', kbdOpen);
+      if (kbdOpen && !prevKbdOpen) {
+        window.requestAnimationFrame(() => {
+          const active = document.activeElement as HTMLElement | null;
+          if (
+            active &&
+            (active.tagName === 'INPUT' ||
+              active.tagName === 'TEXTAREA' ||
+              active.isContentEditable) &&
+            !active.classList.contains('mobile-kbd-bridge')
+          ) {
+            active.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          }
+        });
+      }
+      prevKbdOpen = kbdOpen;
     };
 
     syncVisualViewport();
@@ -319,10 +336,11 @@ export const App: React.FC = () => {
     };
   }, []);
 
+  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+
   useEffect(() => {
     setMobileTopBarHidden(false);
-  }, [activeSectionId, activeNoteId, mobileNavOpen, isTrashView]);
-  const [mobileEditorOpen, setMobileEditorOpen] = useState(false);
+  }, [activeSectionId, activeNoteId, mobileNavOpen, mobileEditorOpen, isTrashView]);
 
   useEffect(() => {
     if (!searchJumpTarget) return;
@@ -2935,7 +2953,12 @@ export const App: React.FC = () => {
   }
 
   return (
-    <div className={`app-shell ${mobileTopBarHidden ? 'mobile-topbar-hidden' : ''}`} style={accentVars}>
+    <div
+      className={`app-shell ${
+        mobileTopBarHidden && (isGiornataActive || mobileEditorOpen) ? 'mobile-topbar-hidden' : ''
+      }`}
+      style={accentVars}
+    >
       <TopBar
         auth={auth}
         syncState={syncState}

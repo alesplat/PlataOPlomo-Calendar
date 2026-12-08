@@ -5951,6 +5951,12 @@ body.is-resizing-pane * {
     padding: 5px 10px 4px;
   }
 
+  /* Extra bottom scroll space while keyboard is open so even the very last note scrolls cleanly above keyboard */
+  html.mobile-kbd-open .giornata-feed-scroll,
+  html.mobile-kbd-open .editor-body-scroll {
+    padding-bottom: 52vh !important;
+  }
+
   /* Notes list screen (CalendarColumn): +1pt larger, crisper typography */
   .calendar-col .sidebar-label {
     font-size: 0.8125rem;
