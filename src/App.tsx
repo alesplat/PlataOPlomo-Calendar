@@ -243,6 +243,8 @@ export const App: React.FC = () => {
     const root = document.documentElement;
 
     let prevKbdOpen = false;
+    let kbdTimers: number[] = [];
+
     const syncVisualViewport = () => {
       if (window.innerWidth > 768 || !vv) {
         root.style.removeProperty('--vvh');
@@ -251,9 +253,13 @@ export const App: React.FC = () => {
         prevKbdOpen = false;
         return;
       }
+      // Prevent iOS Safari from pushing the fixed layout viewport above the screen when keyboard opens
+      if (window.scrollY !== 0 || window.scrollX !== 0) {
+        window.scrollTo(0, 0);
+      }
       root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
       root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
-      const kbdOpen = window.innerHeight - vv.height > 120;
+      const kbdOpen = window.innerHeight - vv.height > 110;
       root.classList.toggle('mobile-kbd-open', kbdOpen);
       if (kbdOpen && !prevKbdOpen) {
         window.requestAnimationFrame(() => {
@@ -272,15 +278,38 @@ export const App: React.FC = () => {
       prevKbdOpen = kbdOpen;
     };
 
+    const onFocusIn = (e: FocusEvent) => {
+      if (window.innerWidth > 768) return;
+      const t = e.target as HTMLElement | null;
+      if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && !t.isContentEditable)) return;
+      kbdTimers.forEach((id) => window.clearTimeout(id));
+      kbdTimers = [
+        window.setTimeout(syncVisualViewport, 80),
+        window.setTimeout(syncVisualViewport, 220),
+        window.setTimeout(syncVisualViewport, 380),
+      ];
+    };
+
+    const onFocusOut = () => {
+      if (window.innerWidth > 768) return;
+      kbdTimers.forEach((id) => window.clearTimeout(id));
+      kbdTimers = [window.setTimeout(syncVisualViewport, 120)];
+    };
+
     syncVisualViewport();
     vv?.addEventListener('resize', syncVisualViewport);
     vv?.addEventListener('scroll', syncVisualViewport);
     window.addEventListener('resize', syncVisualViewport);
+    document.addEventListener('focusin', onFocusIn);
+    document.addEventListener('focusout', onFocusOut);
 
     return () => {
+      kbdTimers.forEach((id) => window.clearTimeout(id));
       vv?.removeEventListener('resize', syncVisualViewport);
       vv?.removeEventListener('scroll', syncVisualViewport);
       window.removeEventListener('resize', syncVisualViewport);
+      document.removeEventListener('focusin', onFocusIn);
+      document.removeEventListener('focusout', onFocusOut);
     };
   }, []);
 

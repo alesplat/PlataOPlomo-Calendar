@@ -5935,7 +5935,11 @@ body.is-resizing-pane * {
     bottom: auto;
   }
 
-  /* When virtual keyboard is open on mobile, collapse TopBar to maximize writing space & keep formatting toolbar visible */
+  /* When virtual keyboard is open on iPhone, keep app below Dynamic Island/status bar and pin formatting toolbar right at top */
+  html.mobile-kbd-open .app-shell {
+    padding-top: env(safe-area-inset-top);
+  }
+
   html.mobile-kbd-open .top-bar {
     height: 0 !important;
     min-height: 0 !important;
@@ -5947,8 +5951,18 @@ body.is-resizing-pane * {
     pointer-events: none;
   }
 
+  html.mobile-kbd-open .giornata-header-left,
+  html.mobile-kbd-open .editor-breadcrumb-row,
+  html.mobile-kbd-open .editor-meta-row {
+    display: none !important;
+  }
+
+  html.mobile-kbd-open .editor-header {
+    padding: 6px 14px 4px;
+  }
+
   html.mobile-kbd-open .giornata-sticky-header {
-    padding: 5px 10px 4px;
+    padding: 5px 10px 5px;
   }
 
   /* Extra bottom scroll space while keyboard is open so even the very last note scrolls cleanly above keyboard */
