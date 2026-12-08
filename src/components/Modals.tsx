@@ -107,6 +107,21 @@ interface SearchResultItem {
   matchedPeople: string[];
   snippet?: string;
   pinned?: boolean;
+  isCalendarEvent?: boolean;
+  hasNotes?: boolean;
+}
+
+function hasRealNoteContent(html: string | undefined | null): boolean {
+  if (!html) return false;
+  if (/<img\b/i.test(html) || /<table\b/i.test(html) || /data-note-textbox/i.test(html)) {
+    return true;
+  }
+  const plain = html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, '')
+    .replace(/\u200B/g, '')
+    .trim();
+  return plain.length > 0;
 }
 
 function extractEmbeddedDateIsos(html: string): string[] {
@@ -642,6 +657,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         matchedPeople: peopleCheck.matched,
         snippet: q ? buildTextSnippet(plainText, q) : undefined,
         pinned: Boolean(n.pinned),
+        isCalendarEvent: Boolean(mergedEv),
+        hasNotes: hasRealNoteContent(n.contentHtml),
       });
     }
 
@@ -694,6 +711,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           calendarLabel: calLabel,
           people,
           matchedPeople: peopleCheck.matched,
+          isCalendarEvent: true,
+          hasNotes: false,
         });
       }
     }
@@ -1521,10 +1540,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       <span style={{ textTransform: 'capitalize' }}>
                         {format(parseISO(item.dateIso), 'd MMM yyyy', { locale: it })}
                       </span>
-                      {item.kind === 'event' && (
+                      {item.isCalendarEvent && (
                         <>
                           <span>·</span>
                           <span style={{ opacity: 0.85 }}>Evento calendario</span>
+                          {item.hasNotes && (
+                            <span className="cmd-notes-pill">Con appunti</span>
+                          )}
                         </>
                       )}
                       {showEnvBadge && <span className="cmd-env-pill">{item.envName}</span>}
