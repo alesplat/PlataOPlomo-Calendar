@@ -5734,6 +5734,7 @@ body.is-resizing-pane * {
 }
 
 .giornata-day-header {
+  position: -webkit-sticky;
   position: sticky;
   top: 0;
   z-index: 12;
@@ -6037,19 +6038,36 @@ body.is-resizing-pane * {
   }
 
   /* ==================== GIORNATA MOBILE SMOOTH STICKY DAY HEADERS ==================== */
-  /* Remove forced per-card translateZ so iOS sticky day headers track 1:1 with the finger without snapping */
+  /* Keep .giornata-feed-scroll free of transform/will-change/overflow-x:hidden so iOS WebKit position:sticky pins flush at top:0 */
+  .giornata-feed-scroll {
+    padding: 0 10px calc(24px + env(safe-area-inset-bottom)) !important;
+    overflow-y: auto;
+    overflow-x: clip;
+    overscroll-behavior-x: none;
+    overscroll-behavior-y: contain;
+    -webkit-overflow-scrolling: touch;
+    transform: none;
+    -webkit-transform: none;
+    will-change: auto;
+  }
+
+  /* Remove containment & forced translateZ so iOS sticky day headers track 1:1 with the finger */
   .giornata-day-block,
   .giornata-event-card,
   .giornata-note-card {
     -webkit-transform: none;
     transform: none;
-    contain: style;
+    contain: none;
   }
 
   .giornata-day-header {
+    position: -webkit-sticky;
+    position: sticky;
     top: 0;
-    padding: 9px 2px 8px;
-    margin: 0 -2px 2px;
+    z-index: 15;
+    padding: 10px 10px 8px;
+    margin: -10px -10px 2px;
+    border-radius: 14px 14px 0 0;
     background: var(--surface-sheet);
     -webkit-transform: none;
     transform: none;
