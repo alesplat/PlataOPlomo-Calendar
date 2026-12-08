@@ -3625,25 +3625,43 @@ body.is-resizing-pane * {
     max-width: calc(100vw - 24px);
   }
 
-  /* Fullscreen overlay edge-to-edge on phone */
+  /* Fullscreen overlay edge-to-edge on phone, synced with .app-shell visualViewport height */
   .giornata-fullscreen-overlay {
     padding: 0;
+    align-items: stretch;
+    justify-content: stretch;
   }
 
   .giornata-fullscreen-sheet {
     width: 100%;
-    height: 100vh;
-    height: 100dvh;
-    max-height: 100dvh;
+    height: 100%;
+    max-height: 100%;
     border-radius: 0;
+    border: none;
     padding-top: env(safe-area-inset-top);
     padding-bottom: env(safe-area-inset-bottom);
   }
 
   .giornata-fullscreen-top {
+    position: relative;
+    z-index: 30;
     padding: 10px 12px 8px;
     flex-wrap: wrap;
     gap: 8px;
+  }
+
+  .giornata-fullscreen-top .card-actions-group.mobile-open {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 24px);
+    flex-wrap: wrap;
+  }
+
+  .giornata-fullscreen-top .card-actions-group.mobile-open .m3-dropdown-menu,
+  .giornata-fullscreen-top .card-actions-group.mobile-open .m3-dropdown-menu.right-aligned {
+    left: 0;
+    right: auto;
+    max-width: calc(100vw - 24px);
   }
 
   .giornata-fullscreen-header {
@@ -3652,6 +3670,10 @@ body.is-resizing-pane * {
 
   .giornata-fullscreen-body {
     padding: 4px 14px 28px;
+  }
+
+  .giornata-fullscreen-body .giornata-note-body .tiptap {
+    min-height: 180px;
   }
 
   /* Custom section NoteEditor on phone */
@@ -5958,8 +5980,13 @@ body.is-resizing-pane * {
 
   /* Extra bottom scroll space while keyboard is open so even the very last note scrolls cleanly above keyboard */
   html.mobile-kbd-open .giornata-feed-scroll,
-  html.mobile-kbd-open .editor-body-scroll {
+  html.mobile-kbd-open .editor-body-scroll,
+  html.mobile-kbd-open .giornata-fullscreen-body {
     padding-bottom: 52vh !important;
+  }
+
+  html.mobile-kbd-open .giornata-fullscreen-sheet {
+    padding-bottom: 0;
   }
 
   /* Notes list screen (CalendarColumn): +1pt larger, crisper typography */

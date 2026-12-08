@@ -316,7 +316,7 @@ export const App: React.FC = () => {
       }
 
       const scroller = active.closest(
-        '.giornata-feed-scroll, .editor-body-scroll'
+        '.giornata-feed-scroll, .editor-body-scroll, .giornata-fullscreen-body'
       ) as HTMLElement | null;
       if (!scroller) return;
 
@@ -479,7 +479,7 @@ export const App: React.FC = () => {
     const onTouchMove = (e: TouchEvent) => {
       if (window.innerWidth > 768) return;
       const t = e.target as HTMLElement | null;
-      if (t?.closest('.giornata-feed-scroll, .editor-body-scroll')) {
+      if (t?.closest('.giornata-feed-scroll, .editor-body-scroll, .giornata-fullscreen-body')) {
         lastUserTouchMoveAt = Date.now();
         clearFrameTimers();
       }
