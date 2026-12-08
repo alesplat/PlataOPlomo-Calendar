@@ -1467,8 +1467,28 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const activeContextDateIso = focusedNoteObj?.dateIso || selectedDateIso;
 
+  const sheetRef = useRef<HTMLElement | null>(null);
+  const stickyHeaderRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    const sheet = sheetRef.current;
+    const header = stickyHeaderRef.current;
+    if (!sheet || !header) return;
+    const syncHeaderHeight = () => {
+      const h = Math.round(header.getBoundingClientRect().height);
+      if (h > 0) {
+        sheet.style.setProperty('--giornata-header-h', `${h}px`);
+      }
+    };
+    syncHeaderHeight();
+    if (typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(syncHeaderHeight);
+    ro.observe(header);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <main className="editor-sheet giornata-sheet">
+    <main className="editor-sheet giornata-sheet" ref={sheetRef}>
       <textarea
         ref={mobileKbdBridgeRef}
         aria-hidden="true"
@@ -1476,7 +1496,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         className="mobile-kbd-bridge"
       />
       {/* Sticky Top Header + Shared Formatting Toolbar */}
-      <div className="giornata-sticky-header">
+      <div className="giornata-sticky-header" ref={stickyHeaderRef}>
         <div className="giornata-header-bar">
           <div className="giornata-header-left" ref={calPopoverRef}>
             <button
@@ -2025,8 +2045,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
               });
 
-            const isEmptyDay = dayEvents.length === 0 && freeNotes.length === 0;
-
             return (
               <section
                 key={dayIso}
@@ -2443,17 +2461,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       );
                     })}
                   </div>
-                )}
-
-                {/* Compact empty day placeholder */}
-                {isEmptyDay && (
-                  <button
-                    type="button"
-                    className="giornata-empty-day-btn"
-                    onClick={() => handleCreateAndFocus(dayIso)}
-                  >
-                    <Plus size={12} /> Aggiungi nota
-                  </button>
                 )}
               </section>
             );

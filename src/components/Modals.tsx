@@ -86,7 +86,11 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 500 }}>
+      <div
+        className="modal-card cmd-modal-card"
+        onClick={(e) => e.stopPropagation()}
+        style={{ maxWidth: 500 }}
+      >
         <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
           <Search size={16} style={{ color: 'var(--text-muted)' }} />
           <input
