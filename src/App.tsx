@@ -218,11 +218,8 @@ export const App: React.FC = () => {
     const onScroll = (e: Event) => {
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
-      // Keep TopBar always visible on the notes list (day-items-scroll); only auto-hide in Giornata & open NoteEditor
-      if (
-        !target.classList.contains('giornata-feed-scroll') &&
-        !target.classList.contains('editor-body-scroll')
-      ) {
+      // Keep TopBar always visible in Giornata & notes list; only auto-hide on scroll inside open NoteEditor
+      if (!target.classList.contains('editor-body-scroll')) {
         return;
       }
       pendingTarget = target;
@@ -3185,7 +3182,7 @@ export const App: React.FC = () => {
   return (
     <div
       className={`app-shell ${
-        mobileTopBarHidden && (isGiornataActive || mobileEditorOpen) ? 'mobile-topbar-hidden' : ''
+        mobileTopBarHidden && !isGiornataActive && mobileEditorOpen ? 'mobile-topbar-hidden' : ''
       }`}
       style={accentVars}
     >
