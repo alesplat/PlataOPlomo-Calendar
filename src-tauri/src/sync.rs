@@ -172,6 +172,7 @@ struct GCalAttendee {
     email: Option<String>,
     #[serde(rename = "displayName")]
     display_name: Option<String>,
+    optional: Option<bool>,
 }
 
 fn extract_date_and_time(dt: Option<&GCalDateTime>) -> (String, String) {
@@ -232,11 +233,14 @@ pub async fn fetch_google_calendar_events(
         let native_org = item.organizer.and_then(|o| o.display_name.or(o.email));
         let mut desc_org: Option<String> = None;
         let mut desc_attendees: Vec<String> = Vec::new();
+        let mut desc_optional: Vec<String> = Vec::new();
         if let Some(ref raw_desc) = item.description {
-            for line in raw_desc.replace("<br>", "
-").replace("<br/>", "
-").replace("<br />", "
-").lines() {
+            for line in raw_desc
+                .replace("<br>", "\n")
+                .replace("<br/>", "\n")
+                .replace("<br />", "\n")
+                .lines()
+            {
                 let trimmed = line.trim();
                 let lower = trimmed.to_lowercase();
                 if lower.starts_with("organizzatore:") || lower.starts_with("organizer:") {
@@ -246,11 +250,25 @@ pub async fn fetch_google_calendar_events(
                             desc_org = Some(v.to_string());
                         }
                     }
+                } else if lower.starts_with("opzionali:")
+                    || lower.starts_with("facoltativi:")
+                    || lower.starts_with("invitati opzionali:")
+                    || lower.starts_with("invitati facoltativi:")
+                    || lower.starts_with("optional attendees:")
+                {
+                    if let Some((_, val)) = trimmed.split_once(':') {
+                        for part in val.split(&[';', ','][..]) {
+                            let p = part.trim();
+                            if !p.is_empty() {
+                                desc_optional.push(p.to_string());
+                            }
+                        }
+                    }
                 } else if lower.starts_with("invitati:")
+                    || lower.starts_with("invitati obbligatori:")
                     || lower.starts_with("partecipanti:")
                     || lower.starts_with("attendees:")
                     || lower.starts_with("required attendees:")
-                    || lower.starts_with("optional attendees:")
                 {
                     if let Some((_, val)) = trimmed.split_once(':') {
                         for part in val.split(&[';', ','][..]) {
@@ -263,15 +281,28 @@ pub async fn fetch_google_calendar_events(
                 }
             }
         }
-        let mut attendees: Vec<String> = item
-            .attendees
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|a| a.display_name.or(a.email))
-            .collect();
+        let mut attendees: Vec<String> = Vec::new();
+        let mut optional_attendees: Vec<String> = Vec::new();
+        for a in item.attendees.unwrap_or_default() {
+            let is_opt = a.optional.unwrap_or(false);
+            if let Some(label) = a.display_name.or(a.email) {
+                if is_opt {
+                    optional_attendees.push(label);
+                } else {
+                    attendees.push(label);
+                }
+            }
+        }
         for a in desc_attendees {
             if !attendees.iter().any(|x| x.eq_ignore_ascii_case(&a)) {
                 attendees.push(a);
+            }
+        }
+        for a in desc_optional {
+            if !attendees.iter().any(|x| x.eq_ignore_ascii_case(&a))
+                && !optional_attendees.iter().any(|x| x.eq_ignore_ascii_case(&a))
+            {
+                optional_attendees.push(a);
             }
         }
         events.push(CalendarEvent {
@@ -284,6 +315,7 @@ pub async fn fetch_google_calendar_events(
             join_url: item.hangout_link,
             organizer: desc_org.or(native_org),
             attendees,
+            optional_attendees,
         });
     }
     Ok(events)
@@ -320,6 +352,8 @@ struct MsOnlineMeeting {
 
 #[derive(Deserialize)]
 struct MsAttendee {
+    #[serde(rename = "type")]
+    attendee_type: Option<String>,
     #[serde(rename = "emailAddress")]
     email_address: Option<MsEmailAddress>,
 }
@@ -382,15 +416,18 @@ pub async fn fetch_microsoft_teams_events(
         }
         let start_time = start_str.get(11..16).unwrap_or("09:00").to_string();
         let end_time = end_str.get(11..16).unwrap_or("10:00").to_string();
-        let attendees = item
-            .attendees
-            .unwrap_or_default()
-            .into_iter()
-            .filter_map(|a| {
-                a.email_address
-                    .and_then(|ea| ea.name.or(ea.address))
-            })
-            .collect();
+        let mut attendees = Vec::new();
+        let mut optional_attendees = Vec::new();
+        for a in item.attendees.unwrap_or_default() {
+            let is_opt = a.attendee_type.as_deref() == Some("optional");
+            if let Some(label) = a.email_address.and_then(|ea| ea.name.or(ea.address)) {
+                if is_opt {
+                    optional_attendees.push(label);
+                } else {
+                    attendees.push(label);
+                }
+            }
+        }
 
         let ms_org = item
             .organizer
@@ -406,6 +443,7 @@ pub async fn fetch_microsoft_teams_events(
             join_url: item.online_meeting.and_then(|m| m.join_url),
             organizer: ms_org,
             attendees,
+            optional_attendees,
         });
     }
 

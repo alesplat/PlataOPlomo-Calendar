@@ -1347,8 +1347,11 @@ function formatGcalDateTimeLocal(raw: string): { dateIso: string; time: string }
 function parsePeopleFromDescription(rawDesc?: string | null): {
   organizer: string | null;
   attendees: string[];
+  optionalAttendees: string[];
 } {
-  if (!rawDesc || typeof rawDesc !== 'string') return { organizer: null, attendees: [] };
+  if (!rawDesc || typeof rawDesc !== 'string') {
+    return { organizer: null, attendees: [], optionalAttendees: [] };
+  }
   // Convert HTML breaks/tags from Power Automate or Outlook into plain lines
   const plain = rawDesc
     .replace(/<br\s*\/?>/gi, '\n')
@@ -1361,6 +1364,7 @@ function parsePeopleFromDescription(rawDesc?: string | null): {
 
   let organizer: string | null = null;
   const attendees: string[] = [];
+  const optionalAttendees: string[] = [];
 
   for (const rawLine of plain.split(/\r?\n/)) {
     const line = rawLine.trim();
@@ -1373,8 +1377,22 @@ function parsePeopleFromDescription(rawDesc?: string | null): {
       continue;
     }
 
+    const optMatch = line.match(
+      /^(?:opzionali|facoltativi|invitati\s+(?:opzionali|facoltativi)|optional\s+attendees)\s*[:\-]\s*(.+)$/i
+    );
+    if (optMatch) {
+      const parts = optMatch[1]
+        .split(/[;,]/)
+        .map((s) => s.trim())
+        .filter(Boolean);
+      for (const p of parts) {
+        optionalAttendees.push(p);
+      }
+      continue;
+    }
+
     const attMatch = line.match(
-      /^(?:invitati(?:\s+obbligatori|\s+facoltativi)?|partecipanti|attendees|(?:required|optional)\s+attendees)\s*[:\-]\s*(.+)$/i
+      /^(?:invitati(?:\s+obbligatori)?|partecipanti|attendees|required\s+attendees)\s*[:\-]\s*(.+)$/i
     );
     if (attMatch) {
       const parts = attMatch[1]
@@ -1387,7 +1405,7 @@ function parsePeopleFromDescription(rawDesc?: string | null): {
     }
   }
 
-  return { organizer, attendees };
+  return { organizer, attendees, optionalAttendees };
 }
 
 function dedupePeople(list: string[]): string[] {
@@ -1469,11 +1487,21 @@ export async function webFetchCalendarEvents(
               ? `gcal_${item.id}`
               : `gcal_${cal.id.slice(0, 10)}_${item.id}`;
           const fromDesc = parsePeopleFromDescription(item.description);
-          const nativeAttendees: string[] = (item.attendees || []).map(
-            (a: { displayName?: string; email?: string }) => a.displayName || a.email || ''
-          );
+          const rawGcalAtt: Array<{ displayName?: string; email?: string; optional?: boolean }> =
+            item.attendees || [];
+          const nativeReqAttendees: string[] = rawGcalAtt
+            .filter((a) => !a.optional)
+            .map((a) => a.displayName || a.email || '');
+          const nativeOptAttendees: string[] = rawGcalAtt
+            .filter((a) => Boolean(a.optional))
+            .map((a) => a.displayName || a.email || '');
           const nativeOrganizer: string | null =
             item.organizer?.displayName || item.organizer?.email || null;
+          const reqList = dedupePeople([...nativeReqAttendees, ...fromDesc.attendees]);
+          const reqSet = new Set(reqList.map((x) => x.toLowerCase()));
+          const optList = dedupePeople([...nativeOptAttendees, ...fromDesc.optionalAttendees]).filter(
+            (x) => !reqSet.has(x.toLowerCase())
+          );
           items.push({
             id: eventId,
             provider: cal.provider === 'teams' ? 'teams' : 'google',
@@ -1483,7 +1511,8 @@ export async function webFetchCalendarEvents(
             endTime: isAllDay ? '' : endParsed.time,
             joinUrl: item.hangoutLink || null,
             organizer: fromDesc.organizer || nativeOrganizer,
-            attendees: dedupePeople([...nativeAttendees, ...fromDesc.attendees]),
+            attendees: reqList,
+            optionalAttendees: optList,
           });
         }
         return items;
@@ -1526,10 +1555,21 @@ export async function webFetchCalendarEvents(
           if (!dateIso) continue;
           const msOrganizer: string | null =
             item.organizer?.emailAddress?.name || item.organizer?.emailAddress?.address || null;
-          const msAttendees: string[] = (item.attendees || []).map(
-            (a: { emailAddress?: { name?: string; address?: string } }) =>
-              a.emailAddress?.name || a.emailAddress?.address || ''
+          const rawMsAtt: Array<{
+            type?: string;
+            emailAddress?: { name?: string; address?: string };
+          }> = item.attendees || [];
+          const msReq = dedupePeople(
+            rawMsAtt
+              .filter((a) => a.type !== 'optional')
+              .map((a) => a.emailAddress?.name || a.emailAddress?.address || '')
           );
+          const msReqSet = new Set(msReq.map((x) => x.toLowerCase()));
+          const msOpt = dedupePeople(
+            rawMsAtt
+              .filter((a) => a.type === 'optional')
+              .map((a) => a.emailAddress?.name || a.emailAddress?.address || '')
+          ).filter((x) => !msReqSet.has(x.toLowerCase()));
           all.push({
             id: `teams_${item.id}`,
             provider: 'teams',
@@ -1539,7 +1579,8 @@ export async function webFetchCalendarEvents(
             endTime: endStr.slice(11, 16) || '10:00',
             joinUrl: item.onlineMeeting?.joinUrl || null,
             organizer: msOrganizer,
-            attendees: dedupePeople(msAttendees),
+            attendees: msReq,
+            optionalAttendees: msOpt,
           });
         }
       }

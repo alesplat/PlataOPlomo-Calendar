@@ -2137,6 +2137,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                     ? ev.attendees
                                     : linkedNote?.linkedEvent?.attendees
                                 }
+                                optionalAttendees={
+                                  ev.optionalAttendees?.length
+                                    ? ev.optionalAttendees
+                                    : linkedNote?.linkedEvent?.optionalAttendees
+                                }
                               />
                               <input
                                 type="text"
@@ -2553,6 +2558,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                         originalFsEvent?.attendees?.length
                           ? originalFsEvent.attendees
                           : fsNote.linkedEvent.attendees
+                      }
+                      optionalAttendees={
+                        originalFsEvent?.optionalAttendees?.length
+                          ? originalFsEvent.optionalAttendees
+                          : fsNote.linkedEvent.optionalAttendees
                       }
                     />
                     <input

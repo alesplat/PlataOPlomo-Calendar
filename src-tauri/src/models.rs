@@ -29,6 +29,8 @@ pub struct CalendarEvent {
     #[serde(default)]
     pub organizer: Option<String>,
     pub attendees: Vec<String>,
+    #[serde(default)]
+    pub optional_attendees: Vec<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

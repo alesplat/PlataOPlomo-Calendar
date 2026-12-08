@@ -767,6 +767,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <EventPeopleBadge
                 organizer={note.linkedEvent.organizer}
                 attendees={note.linkedEvent.attendees}
+                optionalAttendees={note.linkedEvent.optionalAttendees}
               />
             </>
           )}

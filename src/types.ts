@@ -44,6 +44,7 @@ export interface CalendarEvent {
   joinUrl?: string | null;
   organizer?: string | null;
   attendees: string[];
+  optionalAttendees?: string[];
 }
 
 export interface Note {

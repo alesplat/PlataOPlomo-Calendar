@@ -4,14 +4,18 @@ import { Crown, Users } from 'lucide-react';
 interface EventPeopleBadgeProps {
   organizer?: string | null;
   attendees?: string[];
+  optionalAttendees?: string[];
 }
 
 export const EventPeopleBadge: React.FC<EventPeopleBadgeProps> = ({
   organizer,
   attendees = [],
+  optionalAttendees = [],
 }) => {
   const cleanOrg = organizer?.trim() || '';
   const cleanAttendees = attendees.map((a) => a.trim()).filter(Boolean);
+  const cleanOptional = optionalAttendees.map((a) => a.trim()).filter(Boolean);
+  const totalCount = cleanAttendees.length + cleanOptional.length;
   const [open, setOpen] = useState(false);
   const [alignRight, setAlignRight] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
@@ -36,7 +40,7 @@ export const EventPeopleBadge: React.FC<EventPeopleBadgeProps> = ({
     };
   }, [open]);
 
-  if (!cleanOrg && cleanAttendees.length === 0) return null;
+  if (!cleanOrg && totalCount === 0) return null;
 
   const toggle = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -50,6 +54,11 @@ export const EventPeopleBadge: React.FC<EventPeopleBadgeProps> = ({
     });
   };
 
+  const titleParts: string[] = [];
+  if (cleanOrg) titleParts.push(`Organizzatore: ${cleanOrg}`);
+  if (cleanAttendees.length > 0) titleParts.push(`${cleanAttendees.length} invitati`);
+  if (cleanOptional.length > 0) titleParts.push(`${cleanOptional.length} opzionali`);
+
   return (
     <div ref={wrapRef} className="m3-dropdown-anchor event-people-anchor">
       <button
@@ -57,16 +66,12 @@ export const EventPeopleBadge: React.FC<EventPeopleBadgeProps> = ({
         className={`event-people-pill ${open ? 'open' : ''}`}
         onClick={toggle}
         onMouseDown={(e) => e.stopPropagation()}
-        title={
-          cleanOrg
-            ? `Organizzatore: ${cleanOrg}${cleanAttendees.length > 0 ? ` · ${cleanAttendees.length} invitati` : ''}`
-            : `${cleanAttendees.length} invitati`
-        }
+        title={titleParts.join(' · ')}
         aria-haspopup="dialog"
         aria-expanded={open}
       >
         <Users size={11} />
-        {cleanAttendees.length > 0 && <span>{cleanAttendees.length}</span>}
+        {totalCount > 0 && <span>{totalCount}</span>}
       </button>
 
       {open && (
@@ -90,7 +95,20 @@ export const EventPeopleBadge: React.FC<EventPeopleBadgeProps> = ({
               <div className="m3-dropdown-header">Invitati ({cleanAttendees.length})</div>
               <div className="event-people-list">
                 {cleanAttendees.map((person, idx) => (
-                  <div key={`${person}-${idx}`} className="event-people-item">
+                  <div key={`req-${person}-${idx}`} className="event-people-item">
+                    {person}
+                  </div>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {cleanOptional.length > 0 && (
+            <div className="event-people-section">
+              <div className="m3-dropdown-header">Opzionali ({cleanOptional.length})</div>
+              <div className="event-people-list">
+                {cleanOptional.map((person, idx) => (
+                  <div key={`opt-${person}-${idx}`} className="event-people-item is-optional">
                     {person}
                   </div>
                 ))}
