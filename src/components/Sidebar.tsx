@@ -15,6 +15,7 @@ import {
   Layers,
   Palette,
   Pencil,
+  Settings,
   X,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
@@ -55,7 +56,7 @@ interface SidebarProps {
   onChangeSectionColor: (sectionId: string, color: SectionColorKey) => void;
   onRequestDeleteSection: (section: Section) => void;
   auth: AuthStatus;
-  onOpenSettings: () => void;
+  onOpenSettings: (tab?: 'preferences' | 'account') => void;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
 }
@@ -766,7 +767,35 @@ export const Sidebar: React.FC<SidebarProps> = ({
           <span className="section-count">{trashCount}</span>
         </div>
 
-        <button type="button" className="provider-mini" onClick={onOpenSettings}>
+        <div
+          className="section-item settings-sidebar-item"
+          onClick={() => {
+            onOpenSettings('preferences');
+            setShowExportMenu(false);
+            onCloseMobile?.();
+          }}
+          role="button"
+          tabIndex={0}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              onOpenSettings('preferences');
+              onCloseMobile?.();
+            }
+          }}
+          style={{ marginBottom: 6 }}
+        >
+          <Settings size={15} style={{ flexShrink: 0 }} />
+          <span className="section-name">Impostazioni</span>
+        </div>
+
+        <button
+          type="button"
+          className="provider-mini"
+          onClick={() => {
+            onOpenSettings('account');
+            onCloseMobile?.();
+          }}
+        >
           <span className="provider-mini-left">
             <span className={`status-dot ${auth.google.connected ? 'online' : ''}`} />
             Google Calendar
@@ -775,7 +804,14 @@ export const Sidebar: React.FC<SidebarProps> = ({
             {auth.google.connected ? 'Attivo' : 'Collega'}
           </span>
         </button>
-        <button type="button" className="provider-mini" onClick={onOpenSettings}>
+        <button
+          type="button"
+          className="provider-mini"
+          onClick={() => {
+            onOpenSettings('account');
+            onCloseMobile?.();
+          }}
+        >
           <span className="provider-mini-left">
             <span className={`status-dot ${auth.microsoft.connected ? 'online' : ''}`} />
             Microsoft Teams

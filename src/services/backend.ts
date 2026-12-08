@@ -216,6 +216,33 @@ export const DEFAULT_ENVIRONMENTS: WorkspaceEnvironment[] = [
   { id: 'env_casa', name: 'Casa', googleCalendars: [], includeTeams: false },
 ];
 
+export function isMobileViewport(): boolean {
+  return typeof window !== 'undefined' && window.innerWidth <= 768;
+}
+
+export function resolveDefaultEnvironmentId(
+  environments: WorkspaceEnvironment[],
+  preferredId: string | undefined,
+  isMobile: boolean
+): string {
+  const list = environments.length > 0 ? environments : DEFAULT_ENVIRONMENTS;
+  if (preferredId && list.some((e) => e.id === preferredId)) {
+    return preferredId;
+  }
+  if (isMobile) {
+    const personal =
+      list.find((e) => /personale|personal|casa/i.test(e.name)) ||
+      list.find((e) => e.id === 'env_casa') ||
+      (list.length > 1 ? list[1] : list[0]);
+    return personal.id;
+  }
+  const work =
+    list.find((e) => /lavoro|work/i.test(e.name)) ||
+    list.find((e) => e.id === DEFAULT_ENVIRONMENT_ID) ||
+    list[0];
+  return work.id;
+}
+
 function normalizeEnvironments(raw: unknown): WorkspaceEnvironment[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     return DEFAULT_ENVIRONMENTS.map((e) => ({ ...e }));
@@ -322,7 +349,22 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
         environments.some((e) => e.id === raw.activeEnvironmentId)
           ? raw.activeEnvironmentId
           : environments[0].id;
-      return { environments, activeEnvironmentId: activeId };
+      const defaultDesktopEnvironmentId =
+        typeof raw.defaultDesktopEnvironmentId === 'string' &&
+        environments.some((e) => e.id === raw.defaultDesktopEnvironmentId)
+          ? raw.defaultDesktopEnvironmentId
+          : undefined;
+      const defaultMobileEnvironmentId =
+        typeof raw.defaultMobileEnvironmentId === 'string' &&
+        environments.some((e) => e.id === raw.defaultMobileEnvironmentId)
+          ? raw.defaultMobileEnvironmentId
+          : undefined;
+      return {
+        environments,
+        activeEnvironmentId: activeId,
+        ...(defaultDesktopEnvironmentId ? { defaultDesktopEnvironmentId } : {}),
+        ...(defaultMobileEnvironmentId ? { defaultMobileEnvironmentId } : {}),
+      };
     })(),
   };
 }
@@ -1361,9 +1403,14 @@ export const backend = {
     return webListGoogleCalendars(cfg.googleClientId, cfg.oauthWorkerUrl || '');
   },
 
-  async fetchCalendarEvents(startIso: string, endIso: string): Promise<CalendarEvent[]> {
+  async fetchCalendarEvents(
+    startIso: string,
+    endIso: string,
+    environmentId?: string
+  ): Promise<CalendarEvent[]> {
+    const targetEnvId = environmentId || memUiSettings.activeEnvironmentId;
     const activeEnv =
-      memUiSettings.environments.find((e) => e.id === memUiSettings.activeEnvironmentId) ||
+      memUiSettings.environments.find((e) => e.id === targetEnvId) ||
       memUiSettings.environments[0];
     const effectiveGoogleCals =
       activeEnv && activeEnv.googleCalendars !== undefined

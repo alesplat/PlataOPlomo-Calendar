@@ -6,9 +6,11 @@ import {
   DEFAULT_ENVIRONMENT_ID,
   DEFAULT_ENVIRONMENTS,
   isAuthExpiredError,
+  isMobileViewport,
   nextUpdatedAt,
   onExternalStorageChange,
   preloadGoogleIdentityServices,
+  resolveDefaultEnvironmentId,
   type DriveSyncMode,
 } from './services/backend';
 import { SECTION_PALETTES } from './theme';
@@ -358,9 +360,25 @@ export const App: React.FC = () => {
       ? initialUi.environments
       : DEFAULT_ENVIRONMENTS
   );
-  const [activeEnvironmentId, setActiveEnvironmentId] = useState<string>(
-    initialUi.activeEnvironmentId || DEFAULT_ENVIRONMENT_ID
+  const [defaultDesktopEnvironmentId, setDefaultDesktopEnvironmentId] = useState<string | undefined>(
+    initialUi.defaultDesktopEnvironmentId
   );
+  const [defaultMobileEnvironmentId, setDefaultMobileEnvironmentId] = useState<string | undefined>(
+    initialUi.defaultMobileEnvironmentId
+  );
+  const userSwitchedEnvInSessionRef = useRef<boolean>(false);
+  const [activeEnvironmentId, setActiveEnvironmentId] = useState<string>(() => {
+    const envs =
+      initialUi.environments && initialUi.environments.length > 0
+        ? initialUi.environments
+        : DEFAULT_ENVIRONMENTS;
+    const isMobile = isMobileViewport();
+    return resolveDefaultEnvironmentId(
+      envs,
+      isMobile ? initialUi.defaultMobileEnvironmentId : initialUi.defaultDesktopEnvironmentId,
+      isMobile
+    );
+  });
   const [availableGoogleCalendars, setAvailableGoogleCalendars] = useState<GoogleCalendarInfo[]>(
     []
   );
@@ -407,11 +425,24 @@ export const App: React.FC = () => {
     setEventTimeOverrides(ui.eventTimeOverrides);
     setHiddenEventIds(ui.hiddenEventIds || []);
     setGoogleCalendars(ui.googleCalendars || [{ id: 'primary', provider: 'google' }]);
-    if (ui.environments && ui.environments.length > 0) {
-      setEnvironments(ui.environments);
-    }
-    if (ui.activeEnvironmentId) {
-      setActiveEnvironmentId(ui.activeEnvironmentId);
+    const nextEnvs =
+      ui.environments && ui.environments.length > 0 ? ui.environments : DEFAULT_ENVIRONMENTS;
+    setEnvironments(nextEnvs);
+    setDefaultDesktopEnvironmentId(ui.defaultDesktopEnvironmentId);
+    setDefaultMobileEnvironmentId(ui.defaultMobileEnvironmentId);
+    if (!userSwitchedEnvInSessionRef.current) {
+      const isMobile = isMobileViewport();
+      setActiveEnvironmentId(
+        resolveDefaultEnvironmentId(
+          nextEnvs,
+          isMobile ? ui.defaultMobileEnvironmentId : ui.defaultDesktopEnvironmentId,
+          isMobile
+        )
+      );
+    } else {
+      setActiveEnvironmentId((cur) =>
+        nextEnvs.some((e) => e.id === cur) ? cur : nextEnvs[0].id
+      );
     }
   }, []);
 
@@ -805,14 +836,28 @@ export const App: React.FC = () => {
     (envId: string) => {
       if (envId === activeEnvironment.id) return;
       if (!environments.some((e) => e.id === envId)) return;
+      userSwitchedEnvInSessionRef.current = true;
       setActiveEnvironmentId(envId);
       setIsTrashView(false);
       setActiveSectionId('giornata');
       setMobileEditorOpen(false);
-      backend.patchUiSettings({ activeEnvironmentId: envId });
+    },
+    [activeEnvironment.id, environments]
+  );
+
+  const handleChangeDefaultEnvironment = useCallback(
+    (device: 'desktop' | 'mobile', envId: string) => {
+      if (!environments.some((e) => e.id === envId)) return;
+      if (device === 'desktop') {
+        setDefaultDesktopEnvironmentId(envId);
+        backend.patchUiSettings({ defaultDesktopEnvironmentId: envId });
+      } else {
+        setDefaultMobileEnvironmentId(envId);
+        backend.patchUiSettings({ defaultMobileEnvironmentId: envId });
+      }
       scheduleDriveSync();
     },
-    [activeEnvironment.id, environments, scheduleDriveSync]
+    [environments, scheduleDriveSync]
   );
 
   const handleRenameEnvironment = useCallback(
@@ -892,7 +937,7 @@ export const App: React.FC = () => {
     const startIso = format(startOfMonth(subMonths(d, 1)), 'yyyy-MM-dd');
     const endIso = format(endOfMonth(addMonths(d, 1)), 'yyyy-MM-dd');
     backend
-      .fetchCalendarEvents(startIso, endIso)
+      .fetchCalendarEvents(startIso, endIso, activeEnvironment.id)
       .then((list) => setEvents(list))
       .catch(() => {});
   }, [
@@ -3065,10 +3110,10 @@ export const App: React.FC = () => {
           onChangeSectionColor={handleChangeSectionColor}
           onRequestDeleteSection={handleRequestDeleteSection}
           auth={auth}
-          onOpenSettings={() => {
+          onOpenSettings={(tab = 'preferences') => {
             setAuthError(null);
             setMobileNavOpen(false);
-            setSettingsInitialTab('account');
+            setSettingsInitialTab(tab);
             setShowSettings(true);
           }}
           mobileOpen={mobileNavOpen}
@@ -3293,6 +3338,18 @@ export const App: React.FC = () => {
           availableGoogleCalendars={availableGoogleCalendars}
           activeEnvironmentName={activeEnvironment.name}
           selectedGoogleCalendars={activeEnvGoogleCalendars}
+          environments={environments}
+          defaultDesktopEnvironmentId={resolveDefaultEnvironmentId(
+            environments,
+            defaultDesktopEnvironmentId,
+            false
+          )}
+          defaultMobileEnvironmentId={resolveDefaultEnvironmentId(
+            environments,
+            defaultMobileEnvironmentId,
+            true
+          )}
+          onChangeDefaultEnvironment={handleChangeDefaultEnvironment}
           loadingGoogleCalendars={loadingGoogleCalendars}
           onRefreshGoogleCalendars={refreshAvailableGoogleCalendars}
           onChangeGoogleCalendars={handleChangeGoogleCalendars}

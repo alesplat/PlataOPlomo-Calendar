@@ -6114,7 +6114,123 @@ body.is-resizing-pane * {
   .app-shell.mobile-curtain-mode .giornata-day-block.is-today .giornata-day-header {
     background: color-mix(in srgb, var(--accent-subtle) 55%, var(--surface-sheet));
   }
+
+  .app-shell.mobile-curtain-mode .giornata-day-block {
+    scroll-margin-top: 158px;
+  }
+
+  .app-shell.mobile-curtain-mode.mobile-topbar-hidden .giornata-day-block,
+  html.mobile-kbd-open .app-shell.mobile-curtain-mode .giornata-day-block {
+    scroll-margin-top: 106px;
+  }
 }
+
+/* ==================== SEARCH BAR SHELL & MOBILE DRIVE BUTTON ==================== */
+.cmd-trigger-shell {
+  display: flex;
+  align-items: center;
+  justify-self: center;
+  width: 100%;
+  max-width: 390px;
+  min-width: 0;
+}
+
+.mobile-inline-menu-btn,
+.mobile-drive-btn {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .top-bar {
+    grid-template-columns: minmax(0, 1fr) auto !important;
+    gap: 8px;
+    padding: 0 10px;
+  }
+
+  .top-bar .brand {
+    display: none !important;
+  }
+
+  .cmd-trigger-shell {
+    max-width: none;
+    height: 42px;
+    padding: 0 10px 0 4px;
+    border-radius: 999px;
+    background: var(--surface-container-low);
+    border: 1px solid var(--outline-subtle);
+    gap: 2px;
+  }
+
+  .mobile-inline-menu-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 36px;
+    height: 36px;
+    min-width: 36px;
+    min-height: 36px;
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .mobile-inline-menu-btn:active {
+    background: var(--surface-container-high);
+  }
+
+  .cmd-trigger-shell .cmd-trigger {
+    height: 100%;
+    max-width: none;
+    flex: 1;
+    min-width: 0;
+    padding: 0 6px 0 4px;
+    border: none;
+    background: transparent;
+    border-radius: 0 999px 999px 0;
+    font-size: 0.9375rem;
+  }
+
+  .cmd-trigger-shell .cmd-trigger:hover {
+    background: transparent;
+    border-color: transparent;
+  }
+
+  .cmd-trigger-shell .cmd-search-icon {
+    display: none;
+  }
+
+  .mobile-drive-btn {
+    display: inline-flex;
+    position: relative;
+    width: 42px;
+    height: 42px;
+    min-width: 42px;
+    min-height: 42px;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: var(--surface-container-low);
+    border: 1px solid var(--outline-subtle);
+    color: var(--text-primary);
+    flex-shrink: 0;
+  }
+
+  .mobile-drive-btn:active {
+    background: var(--surface-container-high);
+  }
+
+  .mobile-drive-status-dot {
+    position: absolute;
+    top: 8px;
+    right: 8px;
+    width: 8px;
+    height: 8px;
+    border: 1.5px solid var(--surface-container-low);
+    box-sizing: content-box;
+  }
+}
+
 
 
 

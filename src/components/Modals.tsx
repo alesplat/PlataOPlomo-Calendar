@@ -17,6 +17,8 @@ import {
   RotateCcw,
   Check,
   ChevronDown,
+  Monitor,
+  Smartphone,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -38,6 +40,7 @@ import type {
   SelectedGoogleCalendar,
   ThemeMode,
   UiFontScale,
+  WorkspaceEnvironment,
 } from '../types';
 
 /* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
@@ -282,6 +285,10 @@ interface SettingsModalProps {
   loadingGoogleCalendars?: boolean;
   onRefreshGoogleCalendars?: () => Promise<void>;
   onChangeGoogleCalendars?: (next: SelectedGoogleCalendar[]) => void;
+  environments?: WorkspaceEnvironment[];
+  defaultDesktopEnvironmentId?: string;
+  defaultMobileEnvironmentId?: string;
+  onChangeDefaultEnvironment?: (device: 'desktop' | 'mobile', envId: string) => void;
 }
 
 const NOTE_GAP_PREVIEW: Record<string, string> = {
@@ -324,11 +331,15 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   loadingGoogleCalendars = false,
   onRefreshGoogleCalendars,
   onChangeGoogleCalendars,
+  environments = [],
+  defaultDesktopEnvironmentId,
+  defaultMobileEnvironmentId,
+  onChangeDefaultEnvironment,
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
-  const [openPrefMenu, setOpenPrefMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(
-    null
-  );
+  const [openPrefMenu, setOpenPrefMenu] = useState<
+    'fontFamily' | 'fontSize' | 'lineHeight' | 'desktopEnv' | 'mobileEnv' | null
+  >(null);
   const prefSectionRef = useRef<HTMLDivElement | null>(null);
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
@@ -501,8 +512,146 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             </div>
 
-            {/* Default Note Typography */}
-            <div className="settings-section-card" ref={prefSectionRef}>
+            <div ref={prefSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
+              {/* Default Environment per Device */}
+              {environments.length > 0 && onChangeDefaultEnvironment && (
+                <div className="settings-section-card">
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">
+                        <Monitor size={14} />
+                        Ambiente all&apos;avvio su PC
+                      </div>
+                      <div className="settings-row-desc">
+                        Ambiente aperto automaticamente quando accedi da desktop
+                      </div>
+                    </div>
+                    <div className="m3-dropdown-anchor">
+                      <button
+                        type="button"
+                        className={`m3-select-trigger settings-select-trigger ${
+                          openPrefMenu === 'desktopEnv' ? 'open' : ''
+                        }`}
+                        style={{ minWidth: 150 }}
+                        aria-haspopup="listbox"
+                        aria-expanded={openPrefMenu === 'desktopEnv'}
+                        onClick={() =>
+                          setOpenPrefMenu((cur) => (cur === 'desktopEnv' ? null : 'desktopEnv'))
+                        }
+                      >
+                        <span className="m3-select-trigger-label">
+                          {environments.find((e) => e.id === defaultDesktopEnvironmentId)?.name ||
+                            environments[0]?.name ||
+                            'Lavoro'}
+                        </span>
+                        <ChevronDown
+                          size={13}
+                          className={`m3-dropdown-chevron ${
+                            openPrefMenu === 'desktopEnv' ? 'open' : ''
+                          }`}
+                        />
+                      </button>
+                      {openPrefMenu === 'desktopEnv' && (
+                        <div
+                          className="m3-dropdown-menu right-aligned"
+                          role="listbox"
+                          aria-label="Ambiente predefinito su PC"
+                          style={{ minWidth: 170 }}
+                        >
+                          {environments.map((env) => {
+                            const isSelected = env.id === defaultDesktopEnvironmentId;
+                            return (
+                              <button
+                                key={env.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                onClick={() => {
+                                  onChangeDefaultEnvironment('desktop', env.id);
+                                  setOpenPrefMenu(null);
+                                }}
+                              >
+                                <span className="m3-dropdown-item-main">{env.name}</span>
+                                {isSelected && <Check size={13} className="m3-dropdown-check" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="settings-row">
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">
+                        <Smartphone size={14} />
+                        Ambiente all&apos;avvio su Mobile
+                      </div>
+                      <div className="settings-row-desc">
+                        Ambiente aperto automaticamente quando accedi da smartphone
+                      </div>
+                    </div>
+                    <div className="m3-dropdown-anchor">
+                      <button
+                        type="button"
+                        className={`m3-select-trigger settings-select-trigger ${
+                          openPrefMenu === 'mobileEnv' ? 'open' : ''
+                        }`}
+                        style={{ minWidth: 150 }}
+                        aria-haspopup="listbox"
+                        aria-expanded={openPrefMenu === 'mobileEnv'}
+                        onClick={() =>
+                          setOpenPrefMenu((cur) => (cur === 'mobileEnv' ? null : 'mobileEnv'))
+                        }
+                      >
+                        <span className="m3-select-trigger-label">
+                          {environments.find((e) => e.id === defaultMobileEnvironmentId)?.name ||
+                            environments[0]?.name ||
+                            'Personale'}
+                        </span>
+                        <ChevronDown
+                          size={13}
+                          className={`m3-dropdown-chevron ${
+                            openPrefMenu === 'mobileEnv' ? 'open' : ''
+                          }`}
+                        />
+                      </button>
+                      {openPrefMenu === 'mobileEnv' && (
+                        <div
+                          className="m3-dropdown-menu right-aligned"
+                          role="listbox"
+                          aria-label="Ambiente predefinito su Mobile"
+                          style={{ minWidth: 170 }}
+                        >
+                          {environments.map((env) => {
+                            const isSelected = env.id === defaultMobileEnvironmentId;
+                            return (
+                              <button
+                                key={env.id}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                onClick={() => {
+                                  onChangeDefaultEnvironment('mobile', env.id);
+                                  setOpenPrefMenu(null);
+                                }}
+                              >
+                                <span className="m3-dropdown-item-main">{env.name}</span>
+                                {isSelected && <Check size={13} className="m3-dropdown-check" />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {/* Default Note Typography */}
+              <div className="settings-section-card">
               <div className="settings-row">
                 <div className="settings-row-info">
                   <div className="settings-row-title">
@@ -742,6 +891,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   dispositivi.
                 </p>
               </div>
+            </div>
             </div>
 
             {hasNonDefaultPrefs && (

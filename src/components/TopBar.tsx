@@ -1,13 +1,10 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React from 'react';
 import {
   Search,
   Cloud,
   RefreshCw,
-  Settings,
   Menu,
   X,
-  MoreHorizontal,
-  User,
 } from 'lucide-react';
 import type { AuthStatus } from '../types';
 
@@ -32,29 +29,6 @@ export const TopBar: React.FC<TopBarProps> = ({
   mobileMenuOpen = false,
   onToggleMobileMenu,
 }) => {
-  const [mobileMoreOpen, setMobileMoreOpen] = useState(false);
-  const mobileMoreRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!mobileMoreOpen) return;
-    const onOutside = (e: MouseEvent | TouchEvent) => {
-      if (mobileMoreRef.current && !mobileMoreRef.current.contains(e.target as Node)) {
-        setMobileMoreOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setMobileMoreOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('touchstart', onOutside);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('touchstart', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [mobileMoreOpen]);
-
   const initials = auth.google.name
     ? auth.google.name
         .split(' ')
@@ -63,6 +37,24 @@ export const TopBar: React.FC<TopBarProps> = ({
         .join('')
         .toUpperCase()
     : 'G';
+
+  const dotClass = !auth.google.connected
+    ? ''
+    : syncState === 'syncing'
+      ? 'syncing'
+      : syncState === 'error'
+        ? 'error'
+        : 'online';
+
+  const driveTitle = !auth.google.connected
+    ? 'Accedi a Google Drive'
+    : syncState === 'syncing'
+      ? 'Sincronizzazione su Google Drive...'
+      : syncState === 'error'
+        ? 'Sincronizzazione sospesa — tocca per riconnettere e sincronizzare ora'
+        : lastSyncedLabel
+          ? `Google Drive sincronizzato (${lastSyncedLabel}) — tocca per sincronizzare ora`
+          : 'Sincronizza ora su Google Drive';
 
   return (
     <header className="top-bar">
@@ -84,36 +76,35 @@ export const TopBar: React.FC<TopBarProps> = ({
         <span className="brand-name">Giorno</span>
       </div>
 
-      <button className="cmd-trigger" onClick={onOpenSearch} type="button">
-        <Search size={14} style={{ flexShrink: 0 }} />
-        <span>Cerca note, date o riunioni...</span>
-        <span className="kbd-chip">Ctrl+K</span>
-      </button>
+      <div className="cmd-trigger-shell">
+        {onToggleMobileMenu && (
+          <button
+            type="button"
+            className="mobile-inline-menu-btn"
+            onClick={onToggleMobileMenu}
+            aria-label={mobileMenuOpen ? 'Chiudi menu' : 'Apri menu'}
+            aria-expanded={mobileMenuOpen}
+          >
+            {mobileMenuOpen ? <X size={18} /> : <Menu size={18} />}
+          </button>
+        )}
+        <button className="cmd-trigger" onClick={onOpenSearch} type="button">
+          <Search size={14} className="cmd-search-icon" style={{ flexShrink: 0 }} />
+          <span>Cerca note, date o riunioni...</span>
+          <span className="kbd-chip">Ctrl+K</span>
+        </button>
+      </div>
 
-      {/* Desktop full actions */}
+      {/* Desktop actions (Settings moved into Sidebar) */}
       <div className="top-actions desktop-top-actions">
         {auth.google.connected ? (
           <button
             className={`pill-btn top-sync-btn ${syncState === 'error' ? 'tonal' : ''}`}
             onClick={onSyncNow}
-            title={
-              syncState === 'error'
-                ? 'Sincronizzazione sospesa — clicca per riconnettere e sincronizzare ora'
-                : lastSyncedLabel
-                  ? `Ultimo sync: ${lastSyncedLabel}`
-                  : 'Sincronizza ora su Google Drive'
-            }
+            title={driveTitle}
             type="button"
           >
-            <span
-              className={`status-dot ${
-                syncState === 'syncing'
-                  ? 'syncing'
-                  : syncState === 'error'
-                    ? 'error'
-                    : 'online'
-              }`}
-            />
+            <span className={`status-dot ${dotClass}`} />
             {syncState === 'syncing' ? (
               <>
                 <RefreshCw size={12} className="spin" />
@@ -143,16 +134,6 @@ export const TopBar: React.FC<TopBarProps> = ({
         )}
 
         <button
-          className="settings-icon-btn"
-          onClick={() => onOpenSettings('preferences')}
-          title="Impostazioni (tema, font interfaccia, font note)"
-          aria-label="Impostazioni"
-          type="button"
-        >
-          <Settings size={15} />
-        </button>
-
-        <button
           className="avatar-btn"
           onClick={() => onOpenSettings('account')}
           title="Account, Google Drive e Calendari OAuth"
@@ -168,106 +149,17 @@ export const TopBar: React.FC<TopBarProps> = ({
         </button>
       </div>
 
-      {/* Mobile compact overflow menu */}
-      <div className="m3-dropdown-anchor mobile-top-more" ref={mobileMoreRef}>
-        <button
-          type="button"
-          className={`settings-icon-btn mobile-top-more-btn ${mobileMoreOpen ? 'active' : ''}`}
-          onClick={() => setMobileMoreOpen((v) => !v)}
-          aria-label="Altre opzioni"
-          aria-expanded={mobileMoreOpen}
-          title="Altre opzioni (Drive, Impostazioni, Account)"
-        >
-          <MoreHorizontal size={18} />
-          {syncState === 'error' && <span className="mobile-more-badge-dot error" />}
-          {syncState === 'syncing' && <span className="mobile-more-badge-dot syncing" />}
-        </button>
-
-        {mobileMoreOpen && (
-          <div className="m3-dropdown-menu right-aligned mobile-topbar-menu" role="menu">
-            <div className="m3-dropdown-header">Opzioni</div>
-            {auth.google.connected ? (
-              <button
-                type="button"
-                role="menuitem"
-                className="m3-dropdown-item"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  onSyncNow();
-                }}
-              >
-                <span className="m3-dropdown-item-main">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <span
-                      className={`status-dot ${
-                        syncState === 'syncing'
-                          ? 'syncing'
-                          : syncState === 'error'
-                            ? 'error'
-                            : 'online'
-                      }`}
-                    />
-                    {syncState === 'syncing'
-                      ? 'Sincronizzazione...'
-                      : syncState === 'error'
-                        ? 'Riconnetti Google Drive'
-                        : 'Sincronizza Drive'}
-                  </span>
-                  {lastSyncedLabel && (
-                    <span className="m3-dropdown-badge">{lastSyncedLabel}</span>
-                  )}
-                </span>
-              </button>
-            ) : (
-              <button
-                type="button"
-                role="menuitem"
-                className="m3-dropdown-item"
-                onClick={() => {
-                  setMobileMoreOpen(false);
-                  onOpenSettings('account');
-                }}
-              >
-                <span className="m3-dropdown-item-main">
-                  <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                    <Cloud size={14} /> Accedi a Google Drive
-                  </span>
-                </span>
-              </button>
-            )}
-            <button
-              type="button"
-              role="menuitem"
-              className="m3-dropdown-item"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                onOpenSettings('preferences');
-              }}
-            >
-              <span className="m3-dropdown-item-main">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <Settings size={14} /> Impostazioni
-                </span>
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="m3-dropdown-item"
-              onClick={() => {
-                setMobileMoreOpen(false);
-                onOpenSettings('account');
-              }}
-            >
-              <span className="m3-dropdown-item-main">
-                <span style={{ display: 'inline-flex', alignItems: 'center', gap: 7 }}>
-                  <User size={14} /> Account e Calendari
-                </span>
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
+      {/* Mobile right action: only Google Drive cloud icon with sync status dot */}
+      <button
+        type="button"
+        className="settings-icon-btn mobile-drive-btn"
+        onClick={() => (auth.google.connected ? onSyncNow() : onOpenSettings('account'))}
+        aria-label={driveTitle}
+        title={driveTitle}
+      >
+        <Cloud size={19} />
+        <span className={`mobile-drive-status-dot status-dot ${dotClass}`} />
+      </button>
     </header>
   );
 };

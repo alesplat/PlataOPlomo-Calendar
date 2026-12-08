@@ -1078,6 +1078,43 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return eachDayOfInterval({ start, end }).map((d) => format(d, 'yyyy-MM-dd'));
   }, [rangeStartIso, rangeEndIso, selectedDateIso]);
 
+  const scrollToDayElement = useCallback((el: HTMLElement) => {
+    const scroller = feedScrollRef.current;
+    if (!scroller) {
+      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      return;
+    }
+    const scrollerRect = scroller.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const rawOffsetFromTop = scroller.scrollTop + (elRect.top - scrollerRect.top);
+    let topInset = 4;
+    if (window.innerWidth <= 768) {
+      const stickyHeader = scroller.parentElement?.querySelector(
+        '.giornata-sticky-header'
+      ) as HTMLElement | null;
+      if (stickyHeader) {
+        const headerRect = stickyHeader.getBoundingClientRect();
+        const headerHeight = stickyHeader.offsetHeight || Math.round(headerRect.height);
+        const isKbdOpen = document.documentElement.classList.contains('mobile-kbd-open');
+        const currentOverlap = Math.max(0, headerRect.bottom - scrollerRect.top);
+        const estTarget = Math.max(0, rawOffsetFromTop - currentOverlap - 4);
+        const delta = estTarget - scroller.scrollTop;
+        let expectedOverlap = currentOverlap;
+        if (isKbdOpen) {
+          expectedOverlap = headerHeight;
+        } else if (estTarget <= 16 || delta < -10) {
+          expectedOverlap = headerHeight + 52;
+        } else if (delta > 14 && estTarget > 56) {
+          expectedOverlap = headerHeight;
+        }
+        if (expectedOverlap > 0) {
+          topInset = Math.ceil(expectedOverlap) + 4;
+        }
+      }
+    }
+    scroller.scrollTop = Math.max(0, rawOffsetFromTop - topInset);
+  }, []);
+
   // Restore last scroll position when returning to Giornata, or position to target date on first visit/jump
   useLayoutEffect(() => {
     const savedTop = pendingRestoreScrollTopRef.current;
@@ -1099,14 +1136,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const el = dayRefs.current.get(targetIso);
     if (el) {
       pendingScrollDateRef.current = null;
-      const scroller = feedScrollRef.current;
-      if (scroller) {
-        scroller.scrollTop = Math.max(0, el.offsetTop - 4);
-      } else {
-        el.scrollIntoView({ behavior: 'auto', block: 'start' });
-      }
+      scrollToDayElement(el);
     }
-  }, [visibleDays, selectedDateIso, allEvents.length, notesInSection.length]);
+  }, [visibleDays, selectedDateIso, allEvents.length, notesInSection.length, scrollToDayElement]);
 
   const cancelInitialPin = useCallback(() => {
     pinToInitialDateRef.current = null;
@@ -1231,6 +1263,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const jumpToDate = useCallback(
     (iso: string) => {
       setShowCalendarPopover(false);
+      pinToInitialDateRef.current = null;
+      if (
+        window.innerWidth <= 768 &&
+        document.activeElement instanceof HTMLElement &&
+        document.activeElement.isContentEditable
+      ) {
+        document.activeElement.blur();
+      }
       onSelectDate(iso);
       setCalendarMonthDate(parseISO(iso));
       pendingScrollDateRef.current = iso;
@@ -1238,11 +1278,15 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         const el = dayRefs.current.get(iso);
         if (el) {
           pendingScrollDateRef.current = null;
-          el.scrollIntoView({ behavior: 'auto', block: 'start' });
+          scrollToDayElement(el);
+          requestAnimationFrame(() => {
+            const latestEl = dayRefs.current.get(iso);
+            if (latestEl) scrollToDayElement(latestEl);
+          });
         }
       }
     },
-    [onSelectDate, rangeStartIso, rangeEndIso]
+    [onSelectDate, rangeStartIso, rangeEndIso, scrollToDayElement]
   );
 
   const openCalendarOnDate = useCallback((iso: string) => {

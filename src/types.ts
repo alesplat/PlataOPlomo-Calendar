@@ -137,4 +137,6 @@ export interface UiSettings {
   googleCalendars: SelectedGoogleCalendar[];
   environments: WorkspaceEnvironment[];
   activeEnvironmentId: string;
+  defaultDesktopEnvironmentId?: string;
+  defaultMobileEnvironmentId?: string;
 }
