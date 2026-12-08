@@ -277,62 +277,10 @@ export const App: React.FC = () => {
     vv?.addEventListener('scroll', syncVisualViewport);
     window.addEventListener('resize', syncVisualViewport);
 
-    let touchStartY = 0;
-    let startedOutsideFocused = false;
-    const onTouchStart = (e: TouchEvent) => {
-      if (window.innerWidth > 768 || e.touches.length !== 1) return;
-      const active = document.activeElement as HTMLElement | null;
-      if (!active) {
-        startedOutsideFocused = false;
-        return;
-      }
-      const isEditable =
-        active.tagName === 'INPUT' ||
-        active.tagName === 'TEXTAREA' ||
-        active.isContentEditable;
-      if (!isEditable) {
-        startedOutsideFocused = false;
-        return;
-      }
-      const touchTarget = e.target as HTMLElement | null;
-      // Don't dismiss if tapping toolbar controls or inside the currently focused note editor
-      if (
-        touchTarget &&
-        (active.contains(touchTarget) ||
-          touchTarget.closest('.m3-toolbar, .giornata-toolbar, .m3-dropdown-menu'))
-      ) {
-        startedOutsideFocused = false;
-        return;
-      }
-      touchStartY = e.touches[0].clientY;
-      startedOutsideFocused = true;
-    };
-
-    const onTouchMove = (e: TouchEvent) => {
-      if (!startedOutsideFocused || e.touches.length !== 1) return;
-      const dy = Math.abs(e.touches[0].clientY - touchStartY);
-      if (dy > 32) {
-        startedOutsideFocused = false;
-        const active = document.activeElement as HTMLElement | null;
-        active?.blur();
-      }
-    };
-
-    const onTouchEnd = () => {
-      startedOutsideFocused = false;
-    };
-
-    document.addEventListener('touchstart', onTouchStart, { passive: true });
-    document.addEventListener('touchmove', onTouchMove, { passive: true });
-    document.addEventListener('touchend', onTouchEnd, { passive: true });
-
     return () => {
       vv?.removeEventListener('resize', syncVisualViewport);
       vv?.removeEventListener('scroll', syncVisualViewport);
       window.removeEventListener('resize', syncVisualViewport);
-      document.removeEventListener('touchstart', onTouchStart);
-      document.removeEventListener('touchmove', onTouchMove);
-      document.removeEventListener('touchend', onTouchEnd);
     };
   }, []);
 
