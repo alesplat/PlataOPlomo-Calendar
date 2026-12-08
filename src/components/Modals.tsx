@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { format, parseISO, startOfMonth, subDays } from 'date-fns';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subDays,
+  subMonths,
+} from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
   X,
@@ -17,6 +29,8 @@ import {
   RotateCcw,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Monitor,
   Smartphone,
   Layers,
@@ -49,7 +63,16 @@ import type {
 } from '../types';
 
 /* ==================== COMMAND PALETTE & ADVANCED SEARCH (Ctrl+K) ==================== */
-type SearchContentType = 'all' | 'free-notes' | 'event-notes' | 'events-only' | 'pinned';
+const SEARCH_WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+
+type OpenSearchFilterMenu =
+  | 'env'
+  | 'section'
+  | 'note'
+  | 'calendar'
+  | 'dateFrom'
+  | 'dateTo'
+  | null;
 
 interface CommandPaletteModalProps {
   notes: Note[];
@@ -147,8 +170,8 @@ function buildTextSnippet(plainText: string, queryLower: string): string | undef
   if (!queryLower || !plainText) return undefined;
   const idx = plainText.toLowerCase().indexOf(queryLower);
   if (idx === -1) return undefined;
-  const start = Math.max(0, idx - 34);
-  const end = Math.min(plainText.length, idx + queryLower.length + 56);
+  const start = Math.max(0, idx - 42);
+  const end = Math.min(plainText.length, idx + queryLower.length + 72);
   const slice = plainText.slice(start, end).replace(/\s+/g, ' ').trim();
   return `${start > 0 ? '…' : ''}${slice}${end < plainText.length ? '…' : ''}`;
 }
@@ -169,18 +192,48 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 }) => {
   const [query, setQuery] = useState('');
   const [showFilters, setShowFilters] = useState(false);
+  const [openMenu, setOpenMenu] = useState<OpenSearchFilterMenu>(null);
+  const filtersPanelRef = useRef<HTMLDivElement | null>(null);
 
   // Filters (default environment = currently active environment)
   const [envFilter, setEnvFilter] = useState<string>(activeEnvironmentId);
   const [sectionFilter, setSectionFilter] = useState<string>('__all__');
-  const [contentTypeFilter, setContentTypeFilter] = useState<SearchContentType>('all');
   const [noteFilter, setNoteFilter] = useState<string>('__all__');
   const [calendarFilter, setCalendarFilter] = useState<string>('__all__');
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
-  const [personQuery, setPersonQuery] = useState<string>('');
+  const [calMonthDate, setCalMonthDate] = useState<Date>(() => new Date());
+
+  // Multi-select meeting people
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
+  const [personInput, setPersonInput] = useState<string>('');
+  const [peopleMatchMode, setPeopleMatchMode] = useState<'all' | 'any'>('all');
 
   const todayIso = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+
+  // Close open M3 dropdown / mini calendar on outside click or Escape
+  useEffect(() => {
+    if (!openMenu) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (filtersPanelRef.current && !filtersPanelRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
 
   const envMap = useMemo(() => {
     const m = new Map<string, WorkspaceEnvironment>();
@@ -237,7 +290,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
   }, [sections, envFilter, defaultEnvironmentId]);
 
-  // Reset section/note filter if no longer valid for selected environment
   useEffect(() => {
     if (sectionFilter !== '__all__' && !scopedSections.some((s) => s.id === sectionFilter)) {
       setSectionFilter('__all__');
@@ -288,7 +340,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       for (const cal of cals) {
         if (seenCalIds.has(cal.id)) continue;
         seenCalIds.add(cal.id);
-        const name = googleCalNameById.get(cal.id) || (cal.id === 'primary' ? 'Calendario principale' : cal.id);
+        const name =
+          googleCalNameById.get(cal.id) || (cal.id === 'primary' ? 'Calendario principale' : cal.id);
         const tag = cal.provider === 'teams' ? 'Teams' : 'Google';
         opts.push({ value: `cal:${cal.id}`, label: `${name} (${tag})` });
       }
@@ -298,7 +351,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       }
     }
 
-    // Also include any calendar seen in live events
     for (const ev of events) {
       const cid = inferEventCalendarId(ev);
       if (cid && !seenCalIds.has(cid)) {
@@ -320,7 +372,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [calendarFilterOptions, calendarFilter]);
 
-  // Unique people across scoped notes & events for quick autocomplete chips
+  // Unique people across scoped notes & events for multi-select suggestions
   const knownPeople = useMemo(() => {
     const counts = new Map<string, { label: string; count: number }>();
     const addList = (people: string[]) => {
@@ -354,46 +406,92 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       .map((x) => x.label);
   }, [notes, events, envFilter, activeEnvironmentId, liveEventById, sectionMap, defaultEnvironmentId]);
 
+  const selectedPeopleLower = useMemo(
+    () => new Set(selectedPeople.map((p) => p.toLowerCase())),
+    [selectedPeople]
+  );
+
   const suggestedPeople = useMemo(() => {
-    const pq = personQuery.trim().toLowerCase();
-    const list = pq
-      ? knownPeople.filter((p) => p.toLowerCase().includes(pq) && p.toLowerCase() !== pq)
-      : knownPeople;
-    return list.slice(0, 8);
-  }, [knownPeople, personQuery]);
+    const pq = personInput.trim().toLowerCase();
+    return knownPeople
+      .filter((p) => !selectedPeopleLower.has(p.toLowerCase()))
+      .filter((p) => (!pq ? true : p.toLowerCase().includes(pq)))
+      .slice(0, 10);
+  }, [knownPeople, personInput, selectedPeopleLower]);
+
+  const addPersonFilter = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    if (!selectedPeopleLower.has(clean.toLowerCase())) {
+      setSelectedPeople((prev) => [...prev, clean]);
+    }
+    setPersonInput('');
+  };
+
+  const removePersonFilter = (target: string) => {
+    setSelectedPeople((prev) => prev.filter((p) => p.toLowerCase() !== target.toLowerCase()));
+  };
+
+  // Custom M3 Mini-Calendar days grid
+  const calMonthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(calMonthDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(calMonthDate), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [calMonthDate]);
+
+  const openDatePicker = (which: 'dateFrom' | 'dateTo') => {
+    if (openMenu === which) {
+      setOpenMenu(null);
+      return;
+    }
+    const seedIso = which === 'dateFrom' ? dateFrom || dateTo : dateTo || dateFrom;
+    setCalMonthDate(seedIso ? parseISO(seedIso) : new Date());
+    setOpenMenu(which);
+  };
+
+  const handlePickDate = (iso: string) => {
+    if (openMenu === 'dateFrom') {
+      setDateFrom(iso);
+      if (dateTo && iso > dateTo) setDateTo(iso);
+    } else if (openMenu === 'dateTo') {
+      setDateTo(iso);
+      if (dateFrom && iso < dateFrom) setDateFrom(iso);
+    }
+    setOpenMenu(null);
+  };
 
   // Active filter count (excluding default activeEnvironmentId)
   const activeFilterCount = useMemo(() => {
     let count = 0;
     if (envFilter !== activeEnvironmentId) count += 1;
     if (sectionFilter !== '__all__') count += 1;
-    if (contentTypeFilter !== 'all') count += 1;
     if (noteFilter !== '__all__') count += 1;
     if (calendarFilter !== '__all__') count += 1;
     if (dateFrom || dateTo) count += 1;
-    if (personQuery.trim()) count += 1;
+    if (selectedPeople.length > 0 || personInput.trim()) count += 1;
     return count;
   }, [
     envFilter,
     activeEnvironmentId,
     sectionFilter,
-    contentTypeFilter,
     noteFilter,
     calendarFilter,
     dateFrom,
     dateTo,
-    personQuery,
+    selectedPeople,
+    personInput,
   ]);
 
   const resetAllFilters = () => {
     setEnvFilter(activeEnvironmentId);
     setSectionFilter('__all__');
-    setContentTypeFilter('all');
     setNoteFilter('__all__');
     setCalendarFilter('__all__');
     setDateFrom('');
     setDateTo('');
-    setPersonQuery('');
+    setSelectedPeople([]);
+    setPersonInput('');
+    setOpenMenu(null);
   };
 
   const applyDatePreset = (preset: 'today' | '7d' | 'month' | '30d') => {
@@ -415,7 +513,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
 
   const results = useMemo<SearchResultItem[]>(() => {
     const q = query.trim().toLowerCase();
-    const pq = personQuery.trim().toLowerCase();
+    const activePeopleTokens = [
+      ...selectedPeople.map((p) => p.trim().toLowerCase()).filter(Boolean),
+      ...(personInput.trim() ? [personInput.trim().toLowerCase()] : []),
+    ];
     const items: SearchResultItem[] = [];
     const linkedEventIdsInNotes = new Set<string>();
 
@@ -430,6 +531,25 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       });
     };
 
+    const matchPeopleList = (people: string[]): { ok: boolean; matched: string[] } => {
+      if (activePeopleTokens.length === 0) {
+        const qMatched = q ? people.filter((p) => p.toLowerCase().includes(q)) : [];
+        return { ok: true, matched: qMatched };
+      }
+      const lowerPeople = people.map((p) => p.toLowerCase());
+      const tokenMatches = activePeopleTokens.map((tok) =>
+        lowerPeople.some((lp) => lp.includes(tok))
+      );
+      const ok =
+        peopleMatchMode === 'all' ? tokenMatches.every(Boolean) : tokenMatches.some(Boolean);
+      if (!ok) return { ok: false, matched: [] };
+      const matched = people.filter((p) => {
+        const lp = p.toLowerCase();
+        return activePeopleTokens.some((tok) => lp.includes(tok));
+      });
+      return { ok: true, matched };
+    };
+
     // 1. Search Notes
     for (const n of notes) {
       if (n.deleted) continue;
@@ -439,11 +559,6 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       if (envFilter !== '__all__' && nEnvId !== envFilter) continue;
       if (sectionFilter !== '__all__' && n.sectionId !== sectionFilter) continue;
       if (noteFilter !== '__all__' && n.id !== noteFilter) continue;
-
-      if (contentTypeFilter === 'free-notes' && n.linkedEvent) continue;
-      if (contentTypeFilter === 'event-notes' && !n.linkedEvent) continue;
-      if (contentTypeFilter === 'events-only' && !n.linkedEvent) continue;
-      if (contentTypeFilter === 'pinned' && !n.pinned) continue;
 
       const liveEv = n.linkedEvent ? liveEventById.get(n.linkedEvent.id) : undefined;
       const mergedEv: CalendarEvent | null = n.linkedEvent
@@ -473,16 +588,16 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       if (!matchesDateRange(n.dateIso, embeddedDates)) continue;
 
       const people = getEventAllPeople(mergedEv);
-      const matchedPeople = pq
-        ? people.filter((p) => p.toLowerCase().includes(pq))
-        : q
-          ? people.filter((p) => p.toLowerCase().includes(q))
-          : [];
-      if (pq && matchedPeople.length === 0) continue;
+      const peopleCheck = matchPeopleList(people);
+      if (!peopleCheck.ok) continue;
 
       const sec = sectionMap.get(n.sectionId);
       const secName = sec?.name || 'Giornata';
-      const plainText = n.contentHtml.replace(/<[^>]+>/g, ' ').replace(/&nbsp;/gi, ' ').replace(/\s+/g, ' ').trim();
+      const plainText = n.contentHtml
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
       const displayTitle =
         (mergedEv?.id && eventTitleOverrides[mergedEv.id]?.trim()) ||
         n.title.trim() ||
@@ -524,18 +639,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         provider: mergedEv?.provider,
         calendarLabel: calLabel,
         people,
-        matchedPeople,
+        matchedPeople: peopleCheck.matched,
         snippet: q ? buildTextSnippet(plainText, q) : undefined,
         pinned: Boolean(n.pinned),
       });
     }
 
-    // 2. Search live Calendar Events (without a note yet) when active environment & Giornata are in scope
+    // 2. Search live Calendar Events (without a note yet)
     const includeLiveEvents =
       (envFilter === '__all__' || envFilter === activeEnvironmentId) &&
       (sectionFilter === '__all__' || sectionFilter === 'giornata') &&
-      noteFilter === '__all__' &&
-      (contentTypeFilter === 'all' || contentTypeFilter === 'events-only');
+      noteFilter === '__all__';
 
     if (includeLiveEvents) {
       const giornataSec = sectionMap.get('giornata');
@@ -546,12 +660,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (!matchesDateRange(ev.dateIso)) continue;
 
         const people = getEventAllPeople(ev);
-        const matchedPeople = pq
-          ? people.filter((p) => p.toLowerCase().includes(pq))
-          : q
-            ? people.filter((p) => p.toLowerCase().includes(q))
-            : [];
-        if (pq && matchedPeople.length === 0) continue;
+        const peopleCheck = matchPeopleList(people);
+        if (!peopleCheck.ok) continue;
 
         const displayTitle = eventTitleOverrides[ev.id]?.trim() || ev.title || '(Senza titolo)';
         const calId = inferEventCalendarId(ev);
@@ -583,22 +693,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           provider: ev.provider,
           calendarLabel: calLabel,
           people,
-          matchedPeople,
+          matchedPeople: peopleCheck.matched,
         });
       }
     }
 
     return items
       .sort((a, b) => b.dateIso.localeCompare(a.dateIso) || a.title.localeCompare(b.title, 'it'))
-      .slice(0, 50);
+      .slice(0, 60);
   }, [
     notes,
     events,
     query,
-    personQuery,
+    selectedPeople,
+    personInput,
+    peopleMatchMode,
     envFilter,
     sectionFilter,
-    contentTypeFilter,
     noteFilter,
     calendarFilter,
     dateFrom,
@@ -627,7 +738,113 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       ? 'Tutti gli ambienti'
       : envMap.get(envFilter)?.name || 'Ambiente corrente';
 
+  const activeSectionLabel =
+    sectionFilter === '__all__'
+      ? 'Tutte le sezioni'
+      : sectionMap.get(sectionFilter)?.name || 'Sezione';
+
+  const activeNoteLabel = useMemo(() => {
+    if (noteFilter === '__all__') return 'Tutte le note';
+    const found = notes.find((n) => n.id === noteFilter);
+    if (!found) return 'Tutte le note';
+    return (
+      (found.linkedEvent?.id && eventTitleOverrides[found.linkedEvent.id]?.trim()) ||
+      found.title.trim() ||
+      found.linkedEvent?.title?.trim() ||
+      'Nota senza titolo'
+    );
+  }, [noteFilter, notes, eventTitleOverrides]);
+
+  const activeCalendarLabel =
+    calendarFilterOptions.find((o) => o.value === calendarFilter)?.label || 'Tutti i calendari';
+
   const isGlobalEnv = envFilter === '__all__';
+
+  const renderDateCalendarPopover = (which: 'dateFrom' | 'dateTo') => {
+    const selectedIso = which === 'dateFrom' ? dateFrom : dateTo;
+    return (
+      <div
+        className="cmd-cal-popover"
+        role="dialog"
+        aria-label={which === 'dateFrom' ? 'Scegli data iniziale' : 'Scegli data finale'}
+      >
+        <div className="mini-cal-header">
+          <div className="cal-nav-group">
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Mese precedente"
+              onClick={() => setCalMonthDate((d) => subMonths(d, 1))}
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="cal-month-title">
+              {format(calMonthDate, 'MMMM yyyy', { locale: it })}
+            </span>
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Mese successivo"
+              onClick={() => setCalMonthDate((d) => addMonths(d, 1))}
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="oggi-btn"
+              onClick={() => handlePickDate(todayIso)}
+            >
+              Oggi
+            </button>
+            {selectedIso && (
+              <button
+                type="button"
+                className="icon-btn-sm"
+                title="Rimuovi data"
+                onClick={() => {
+                  if (which === 'dateFrom') setDateFrom('');
+                  else setDateTo('');
+                  setOpenMenu(null);
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="cal-weekdays">
+          {SEARCH_WEEKDAYS_IT.map((d, idx) => (
+            <span key={idx}>{d}</span>
+          ))}
+        </div>
+
+        <div className="cal-grid">
+          {calMonthDays.map((day) => {
+            const iso = format(day, 'yyyy-MM-dd');
+            const isSelected = iso === dateFrom || iso === dateTo;
+            const inRange = Boolean(dateFrom && dateTo && iso > dateFrom && iso < dateTo);
+            const isToday = iso === todayIso;
+            const inMonth = isSameMonth(day, calMonthDate);
+            return (
+              <button
+                key={iso}
+                type="button"
+                className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                  isToday ? 'is-today' : ''
+                } ${isSelected ? 'selected' : ''} ${inRange ? 'in-range' : ''}`}
+                onClick={() => handlePickDate(iso)}
+              >
+                <span>{format(day, 'd')}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
@@ -664,7 +881,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           <button
             type="button"
             className={`cmd-filter-toggle-btn ${showFilters || activeFilterCount > 0 ? 'active' : ''}`}
-            onClick={() => setShowFilters((v) => !v)}
+            onClick={() => {
+              setShowFilters((v) => !v);
+              setOpenMenu(null);
+            }}
             aria-expanded={showFilters}
             title="Apri o chiudi i filtri di ricerca avanzata"
           >
@@ -685,7 +905,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             <button
               type="button"
               className={`cmd-chip ${isGlobalEnv ? 'active' : ''}`}
-              onClick={() => setEnvFilter((cur) => (cur === '__all__' ? activeEnvironmentId : '__all__'))}
+              onClick={() =>
+                setEnvFilter((cur) => (cur === '__all__' ? activeEnvironmentId : '__all__'))
+              }
               title="Passa tra l'ambiente attuale e la ricerca globale in tutti gli ambienti"
             >
               <Layers size={11} />
@@ -699,26 +921,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               className="cmd-chip active"
               onClick={() => setSectionFilter('__all__')}
             >
-              <span>Sezione: {sectionMap.get(sectionFilter)?.name || sectionFilter}</span>
-              <X size={11} />
-            </button>
-          )}
-
-          {contentTypeFilter !== 'all' && (
-            <button
-              type="button"
-              className="cmd-chip active"
-              onClick={() => setContentTypeFilter('all')}
-            >
-              <span>
-                {contentTypeFilter === 'free-notes'
-                  ? 'Solo note libere'
-                  : contentTypeFilter === 'event-notes'
-                    ? 'Note di riunioni'
-                    : contentTypeFilter === 'events-only'
-                      ? 'Eventi calendario'
-                      : 'Note fissate'}
-              </span>
+              <span>Sezione: {activeSectionLabel}</span>
               <X size={11} />
             </button>
           )}
@@ -731,8 +934,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             >
               <FileText size={11} />
               <span>
-                Nota:{' '}
-                {(notes.find((n) => n.id === noteFilter)?.title || 'Selezionata').slice(0, 22)}
+                Nota: {activeNoteLabel.length > 24 ? `${activeNoteLabel.slice(0, 24)}…` : activeNoteLabel}
               </span>
               <X size={11} />
             </button>
@@ -745,9 +947,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               onClick={() => setCalendarFilter('__all__')}
             >
               <Calendar size={11} />
-              <span>
-                {calendarFilterOptions.find((o) => o.value === calendarFilter)?.label || 'Calendario'}
-              </span>
+              <span>{activeCalendarLabel}</span>
               <X size={11} />
             </button>
           )}
@@ -773,17 +973,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
             </button>
           )}
 
-          {personQuery.trim() && (
+          {selectedPeople.map((person) => (
             <button
+              key={person}
               type="button"
               className="cmd-chip active"
-              onClick={() => setPersonQuery('')}
+              onClick={() => removePersonFilter(person)}
             >
               <Users size={11} />
-              <span>Persona: {personQuery.trim()}</span>
+              <span>{person}</span>
               <X size={11} />
             </button>
-          )}
+          ))}
 
           {activeFilterCount > 0 && (
             <button type="button" className="cmd-chip cmd-chip-reset" onClick={resetAllFilters}>
@@ -793,164 +994,348 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           )}
         </div>
 
-        {/* Collapsible Advanced Filters Panel */}
+        {/* Collapsible Advanced Filters Panel (Material 3 Expressive) */}
         {showFilters && (
-          <div className="cmd-filters-panel">
+          <div className="cmd-filters-panel" ref={filtersPanelRef}>
             <div className="cmd-filters-grid">
-              {/* 1. Ambiente */}
-              <label className="cmd-filter-field">
+              {/* 1. Ambiente (M3 Dropdown) */}
+              <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Ambiente</span>
-                <select
-                  className="cmd-filter-select"
-                  value={envFilter}
-                  onChange={(e) => setEnvFilter(e.target.value)}
-                >
-                  <option value="__all__">Tutti gli ambienti (globale)</option>
-                  {environments.map((env) => (
-                    <option key={env.id} value={env.id}>
-                      {env.name}
-                      {env.id === activeEnvironmentId ? ' (attuale)' : ''}
-                    </option>
-                  ))}
-                </select>
-              </label>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'env' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'env'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'env' ? null : 'env'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      <Layers size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <span className="m3-select-trigger-label">{activeEnvLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'env' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'env' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={envFilter === '__all__'}
+                        className={`m3-dropdown-item ${envFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setEnvFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutti gli ambienti (globale)</span>
+                        {envFilter === '__all__' && <Check size={13} className="m3-dropdown-check" />}
+                      </button>
+                      {environments.map((env) => {
+                        const isSel = envFilter === env.id;
+                        return (
+                          <button
+                            key={env.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setEnvFilter(env.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              {env.name}
+                              {env.id === activeEnvironmentId ? ' (attuale)' : ''}
+                            </span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-              {/* 2. Sezione */}
-              <label className="cmd-filter-field">
+              {/* 2. Sezione (M3 Dropdown) */}
+              <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Sezione</span>
-                <select
-                  className="cmd-filter-select"
-                  value={sectionFilter}
-                  onChange={(e) => setSectionFilter(e.target.value)}
-                >
-                  <option value="__all__">Tutte le sezioni</option>
-                  {scopedSections.map((sec) => {
-                    const secEnvName =
-                      envFilter === '__all__' && !sec.isDefault && sec.id !== 'giornata'
-                        ? envMap.get(sec.environmentId || defaultEnvironmentId)?.name
-                        : null;
-                    return (
-                      <option key={sec.id} value={sec.id}>
-                        {sec.name}
-                        {secEnvName ? ` (${secEnvName})` : ''}
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'section' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'section'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'section' ? null : 'section'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      {sectionFilter !== '__all__' && (
+                        <span
+                          className="section-dot"
+                          style={{
+                            background:
+                              SECTION_PALETTES[sectionMap.get(sectionFilter)?.color || 'sage'].dot,
+                            width: 7,
+                            height: 7,
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span className="m3-select-trigger-label">{activeSectionLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'section' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'section' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={sectionFilter === '__all__'}
+                        className={`m3-dropdown-item ${sectionFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setSectionFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutte le sezioni</span>
+                        {sectionFilter === '__all__' && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+                      {scopedSections.map((sec) => {
+                        const isSel = sectionFilter === sec.id;
+                        const pal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                        const secEnvName =
+                          envFilter === '__all__' && !sec.isDefault && sec.id !== 'giornata'
+                            ? envMap.get(sec.environmentId || defaultEnvironmentId)?.name
+                            : null;
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setSectionFilter(sec.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              <span
+                                className="section-dot"
+                                style={{ background: pal.dot, width: 7, height: 7, flexShrink: 0 }}
+                              />
+                              <span>
+                                {sec.name}
+                                {secEnvName ? ` (${secEnvName})` : ''}
+                              </span>
+                            </span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-              {/* 3a. Tipo di contenuto */}
-              <label className="cmd-filter-field">
-                <span className="cmd-filter-label">Tipo contenuto</span>
-                <select
-                  className="cmd-filter-select"
-                  value={contentTypeFilter}
-                  onChange={(e) => setContentTypeFilter(e.target.value as SearchContentType)}
-                >
-                  <option value="all">Tutto (note + calendario)</option>
-                  <option value="free-notes">Solo note libere</option>
-                  <option value="event-notes">Solo note di riunioni</option>
-                  <option value="events-only">Solo eventi calendario</option>
-                  <option value="pinned">Solo note fissate (Pin)</option>
-                </select>
-              </label>
-
-              {/* 3b. Nota specifica */}
-              <label className="cmd-filter-field">
+              {/* 3. Nota specifica (M3 Dropdown) */}
+              <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Nota specifica</span>
-                <select
-                  className="cmd-filter-select"
-                  value={noteFilter}
-                  onChange={(e) => setNoteFilter(e.target.value)}
-                >
-                  <option value="__all__">Tutte le note</option>
-                  {scopedNotesForPicker.map((n) => {
-                    const label =
-                      (n.linkedEvent?.id && eventTitleOverrides[n.linkedEvent.id]?.trim()) ||
-                      n.title.trim() ||
-                      n.linkedEvent?.title?.trim() ||
-                      'Nota senza titolo';
-                    return (
-                      <option key={n.id} value={n.id}>
-                        {label.length > 36 ? `${label.slice(0, 36)}…` : label} ({n.dateIso})
-                      </option>
-                    );
-                  })}
-                </select>
-              </label>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'note' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'note'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'note' ? null : 'note'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      <FileText size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      <span className="m3-select-trigger-label">{activeNoteLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'note' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'note' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={noteFilter === '__all__'}
+                        className={`m3-dropdown-item ${noteFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setNoteFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutte le note</span>
+                        {noteFilter === '__all__' && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+                      {scopedNotesForPicker.map((n) => {
+                        const isSel = noteFilter === n.id;
+                        const label =
+                          (n.linkedEvent?.id && eventTitleOverrides[n.linkedEvent.id]?.trim()) ||
+                          n.title.trim() ||
+                          n.linkedEvent?.title?.trim() ||
+                          'Nota senza titolo';
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setNoteFilter(n.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {label}
+                              </span>
+                            </span>
+                            <span className="m3-dropdown-badge">{n.dateIso}</span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
 
-              {/* 4. Calendario / Tipo evento */}
-              <label className="cmd-filter-field">
+              {/* 4. Calendario / Tipo evento (M3 Dropdown) */}
+              <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Calendario / Tipo evento</span>
-                <select
-                  className="cmd-filter-select"
-                  value={calendarFilter}
-                  onChange={(e) => setCalendarFilter(e.target.value)}
-                >
-                  {calendarFilterOptions.map((opt) => (
-                    <option key={opt.value} value={opt.value}>
-                      {opt.label}
-                    </option>
-                  ))}
-                </select>
-              </label>
-
-              {/* 5. Persone nella riunione */}
-              <label className="cmd-filter-field">
-                <span className="cmd-filter-label">Persone riunione (organizzatore / invitati)</span>
-                <input
-                  type="text"
-                  className="cmd-filter-input"
-                  placeholder="Nome o email partecipante..."
-                  value={personQuery}
-                  onChange={(e) => setPersonQuery(e.target.value)}
-                />
-              </label>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'calendar' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'calendar'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'calendar' ? null : 'calendar'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      <span className="m3-select-trigger-label">{activeCalendarLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'calendar' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'calendar' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      {calendarFilterOptions.map((opt) => {
+                        const isSel = calendarFilter === opt.value;
+                        return (
+                          <button
+                            key={opt.value}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setCalendarFilter(opt.value);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">{opt.label}</span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
             </div>
 
-            {/* People quick suggestions */}
-            {suggestedPeople.length > 0 && (
-              <div className="cmd-people-suggestions">
-                <span className="cmd-filter-sublabel">
-                  <Users size={11} /> Partecipanti:
-                </span>
-                {suggestedPeople.map((person) => (
-                  <button
-                    key={person}
-                    type="button"
-                    className="cmd-suggestion-chip"
-                    onClick={() => setPersonQuery(person)}
-                  >
-                    {person}
-                  </button>
-                ))}
-              </div>
-            )}
-
-            {/* 6. Range di date + preset rapidi */}
+            {/* 5. Range di date (M3 custom mini-calendar triggers + preset rapidi) */}
             <div className="cmd-date-range-row">
               <div className="cmd-date-inputs">
-                <label className="cmd-filter-field cmd-date-field">
+                <div className="cmd-filter-field cmd-date-field">
                   <span className="cmd-filter-label">Dal</span>
-                  <input
-                    type="date"
-                    className="cmd-filter-input"
-                    value={dateFrom}
-                    max={dateTo || undefined}
-                    onChange={(e) => setDateFrom(e.target.value)}
-                  />
-                </label>
-                <label className="cmd-filter-field cmd-date-field">
+                  <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                    <button
+                      type="button"
+                      className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateFrom' ? 'open' : ''}`}
+                      onClick={() => openDatePicker('dateFrom')}
+                    >
+                      <span className="cmd-m3-select-left">
+                        <Calendar size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        <span
+                          className="m3-select-trigger-label"
+                          style={{
+                            textTransform: dateFrom ? 'capitalize' : undefined,
+                            color: dateFrom ? 'var(--text-primary)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {dateFrom
+                            ? format(parseISO(dateFrom), 'd MMM yyyy', { locale: it })
+                            : 'Data inizio...'}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${openMenu === 'dateFrom' ? 'open' : ''}`}
+                      />
+                    </button>
+                    {openMenu === 'dateFrom' && renderDateCalendarPopover('dateFrom')}
+                  </div>
+                </div>
+
+                <div className="cmd-filter-field cmd-date-field">
                   <span className="cmd-filter-label">Al</span>
-                  <input
-                    type="date"
-                    className="cmd-filter-input"
-                    value={dateTo}
-                    min={dateFrom || undefined}
-                    onChange={(e) => setDateTo(e.target.value)}
-                  />
-                </label>
+                  <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                    <button
+                      type="button"
+                      className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateTo' ? 'open' : ''}`}
+                      onClick={() => openDatePicker('dateTo')}
+                    >
+                      <span className="cmd-m3-select-left">
+                        <Calendar size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        <span
+                          className="m3-select-trigger-label"
+                          style={{
+                            textTransform: dateTo ? 'capitalize' : undefined,
+                            color: dateTo ? 'var(--text-primary)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {dateTo
+                            ? format(parseISO(dateTo), 'd MMM yyyy', { locale: it })
+                            : 'Data fine...'}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${openMenu === 'dateTo' ? 'open' : ''}`}
+                      />
+                    </button>
+                    {openMenu === 'dateTo' && renderDateCalendarPopover('dateTo')}
+                  </div>
+                </div>
               </div>
+
               <div className="cmd-date-presets">
                 <button
                   type="button"
@@ -982,6 +1367,89 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </button>
               </div>
             </div>
+
+            {/* 6. Persone riunione (Multi-select pills + autocomplete) */}
+            <div className="cmd-filter-field">
+              <div className="cmd-people-header-row">
+                <span className="cmd-filter-label">
+                  Persone riunione (organizzatore / invitati)
+                </span>
+                {selectedPeople.length >= 2 && (
+                  <div className="cmd-people-mode-toggle" role="group" aria-label="Modalità filtro persone">
+                    <button
+                      type="button"
+                      className={`cmd-mode-pill ${peopleMatchMode === 'all' ? 'active' : ''}`}
+                      onClick={() => setPeopleMatchMode('all')}
+                      title="Mostra riunioni in cui erano presenti tutte le persone selezionate"
+                    >
+                      Tutte presenti
+                    </button>
+                    <button
+                      type="button"
+                      className={`cmd-mode-pill ${peopleMatchMode === 'any' ? 'active' : ''}`}
+                      onClick={() => setPeopleMatchMode('any')}
+                      title="Mostra riunioni in cui era presente almeno una delle persone selezionate"
+                    >
+                      Almeno una
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              <div className="cmd-people-multi-box">
+                {selectedPeople.map((person) => (
+                  <span key={person} className="cmd-selected-person-pill">
+                    <Users size={11} />
+                    <span>{person}</span>
+                    <button
+                      type="button"
+                      className="cmd-pill-remove-btn"
+                      aria-label={`Rimuovi ${person}`}
+                      onClick={() => removePersonFilter(person)}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                ))}
+                <input
+                  type="text"
+                  className="cmd-people-inline-input"
+                  placeholder={
+                    selectedPeople.length > 0
+                      ? 'Aggiungi un’altra persona...'
+                      : 'Cerca o seleziona una o più persone...'
+                  }
+                  value={personInput}
+                  onChange={(e) => setPersonInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === 'Enter' && personInput.trim()) {
+                      e.preventDefault();
+                      addPersonFilter(suggestedPeople[0] || personInput);
+                    } else if (e.key === 'Backspace' && !personInput && selectedPeople.length > 0) {
+                      setSelectedPeople((prev) => prev.slice(0, -1));
+                    }
+                  }}
+                />
+              </div>
+
+              {suggestedPeople.length > 0 && (
+                <div className="cmd-people-suggestions">
+                  <span className="cmd-filter-sublabel">
+                    <Users size={11} /> Aggiungi:
+                  </span>
+                  {suggestedPeople.map((person) => (
+                    <button
+                      key={person}
+                      type="button"
+                      className="cmd-suggestion-chip"
+                      onClick={() => addPersonFilter(person)}
+                    >
+                      + {person}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
@@ -993,7 +1461,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               : results.length === 1
                 ? '1 risultato'
                 : `${results.length} risultati`}
-            {results.length === 50 ? ' (primi 50)' : ''}
+            {results.length === 60 ? ' (primi 60)' : ''}
           </span>
           {!isGlobalEnv && environments.length > 1 && (
             <button
@@ -1009,7 +1477,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         {/* Results List */}
         <div className="cmd-list">
           {results.length === 0 ? (
-            <div style={{ padding: 20, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
               Nessun risultato trovato con i filtri selezionati.
             </div>
           ) : (
@@ -1046,14 +1514,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                           <span style={{ opacity: 0.85 }}>Evento calendario</span>
                         </>
                       )}
-                      {showEnvBadge && (
-                        <span className="cmd-env-pill">{item.envName}</span>
-                      )}
+                      {showEnvBadge && <span className="cmd-env-pill">{item.envName}</span>}
                     </div>
                     {item.matchedPeople.length > 0 && (
                       <div className="cmd-result-people">
                         <Users size={10} />
-                        <span>{item.matchedPeople.slice(0, 3).join(', ')}</span>
+                        <span>{item.matchedPeople.slice(0, 4).join(', ')}</span>
                       </div>
                     )}
                     {item.snippet && <div className="cmd-result-snippet">{item.snippet}</div>}
@@ -1061,7 +1527,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                   <div className="cmd-result-badges">
                     {item.provider && (
                       <span className={`provider-badge ${item.provider}`}>
-                        {item.calendarLabel && item.calendarLabel.length <= 18
+                        {item.calendarLabel && item.calendarLabel.length <= 22
                           ? item.calendarLabel
                           : item.provider === 'google'
                             ? 'Google'
