@@ -1278,6 +1278,8 @@ export async function webSyncGoogleDrive(
   };
 }
 
+const googleCalendarMetaCache = new Map<string, GoogleCalendarInfo>();
+
 export async function webListGoogleCalendars(
   googleClientId = '',
   workerUrl = ''
@@ -1306,12 +1308,14 @@ export async function webListGoogleCalendars(
     const list: GoogleCalendarInfo[] = [];
     for (const item of data.items || []) {
       if (!item?.id || item.deleted) continue;
-      list.push({
+      const info: GoogleCalendarInfo = {
         id: item.primary ? 'primary' : String(item.id),
         summary: String(item.summaryOverride || item.summary || item.id),
         primary: Boolean(item.primary),
         backgroundColor: typeof item.backgroundColor === 'string' ? item.backgroundColor : undefined,
-      });
+      };
+      list.push(info);
+      googleCalendarMetaCache.set(info.id, info);
     }
     list.sort((a, b) => {
       if (a.primary && !b.primary) return -1;
@@ -1453,7 +1457,12 @@ export async function webFetchCalendarEvents(
         timeZone: localTimeZone,
       });
 
+      if (googleCalendarMetaCache.size === 0) {
+        await webListGoogleCalendars(googleClientId, workerUrl).catch(() => {});
+      }
+
       const fetchSingleCalendar = async (cal: SelectedGoogleCalendar): Promise<CalendarEvent[]> => {
+        const calMeta = googleCalendarMetaCache.get(cal.id);
         const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
           cal.id
         )}/events?${params.toString()}`;
@@ -1475,6 +1484,11 @@ export async function webFetchCalendarEvents(
         if (!res.ok) return [];
         const data = await res.json();
         const items: CalendarEvent[] = [];
+        const resolvedCalName =
+          calMeta?.summary ||
+          (typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : '') ||
+          (cal.id === 'primary' ? 'Calendario principale' : cal.id);
+        const resolvedCalColor = calMeta?.backgroundColor;
         for (const item of data.items || []) {
           const startRaw: string = item.start?.dateTime || item.start?.date || '';
           const endRaw: string = item.end?.dateTime || item.end?.date || '';
@@ -1514,12 +1528,8 @@ export async function webFetchCalendarEvents(
             attendees: reqList,
             optionalAttendees: optList,
             calendarId: cal.id,
-            calendarName:
-              typeof data.summary === 'string' && data.summary.trim()
-                ? data.summary.trim()
-                : cal.id === 'primary'
-                  ? 'Calendario principale'
-                  : cal.id,
+            calendarName: resolvedCalName,
+            calendarColor: resolvedCalColor,
           });
         }
         return items;
@@ -1590,6 +1600,7 @@ export async function webFetchCalendarEvents(
             optionalAttendees: msOpt,
             calendarId: 'ms_teams',
             calendarName: 'Microsoft Teams',
+            calendarColor: '#6264A7',
           });
         }
       }

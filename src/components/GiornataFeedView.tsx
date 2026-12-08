@@ -81,8 +81,9 @@ import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
+import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
-import type { CalendarEvent, Note, Section } from '../types';
+import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
@@ -730,6 +731,7 @@ interface GiornataFeedViewProps {
   onSelectDate: (iso: string) => void;
   notesInSection: Note[];
   allEvents: CalendarEvent[];
+  availableGoogleCalendars?: GoogleCalendarInfo[];
   activeNoteId: string | null;
   onSelectNote: (noteId: string) => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
@@ -790,6 +792,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onSelectDate,
   notesInSection,
   allEvents,
+  availableGoogleCalendars = [],
   activeNoteId,
   onSelectNote,
   onPatchNote,
@@ -2169,10 +2172,27 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   handleEventTimeChange(ev, nextStart, nextEnd, linkedNote)
                                 }
                               />
-                              <span className={`provider-badge ${ev.provider}`}>
-                                <Video size={10} />
-                                {ev.provider === 'google' ? 'Google' : 'Teams'}
-                              </span>
+                              {(() => {
+                                const badge = resolveCalendarBadge(ev, availableGoogleCalendars);
+                                return (
+                                  <span
+                                    className={`provider-badge ${ev.provider}`}
+                                    style={badge.style}
+                                  >
+                                    {badge.isOfficialTeams ? (
+                                      <Video size={10} />
+                                    ) : badge.dotColor ? (
+                                      <span
+                                        className="provider-badge-dot"
+                                        style={{ background: badge.dotColor }}
+                                      />
+                                    ) : (
+                                      <Video size={10} />
+                                    )}
+                                    {badge.label}
+                                  </span>
+                                );
+                              })()}
                               <EventPeopleBadge
                                 organizer={ev.organizer || linkedNote?.linkedEvent?.organizer}
                                 attendees={
@@ -2580,10 +2600,30 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                         handleEventTimeChange(originalFsEvent, nextStart, nextEnd, fsNote)
                       }
                     />
-                    <span className={`provider-badge ${fsNote.linkedEvent.provider}`}>
-                      <Video size={11} />
-                      {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}
-                    </span>
+                    {(() => {
+                      const badge = resolveCalendarBadge(
+                        originalFsEvent || fsNote.linkedEvent,
+                        availableGoogleCalendars
+                      );
+                      return (
+                        <span
+                          className={`provider-badge ${fsNote.linkedEvent.provider}`}
+                          style={badge.style}
+                        >
+                          {badge.isOfficialTeams ? (
+                            <Video size={11} />
+                          ) : badge.dotColor ? (
+                            <span
+                              className="provider-badge-dot"
+                              style={{ background: badge.dotColor }}
+                            />
+                          ) : (
+                            <Video size={11} />
+                          )}
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
                     <EventPeopleBadge
                       organizer={originalFsEvent?.organizer || fsNote.linkedEvent.organizer}
                       attendees={

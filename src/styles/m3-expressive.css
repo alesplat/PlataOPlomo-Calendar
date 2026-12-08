@@ -988,11 +988,18 @@ body.is-resizing-pane * {
 .provider-badge {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   font-size: 0.65625rem;
   font-weight: 600;
   padding: 2px 7px;
   border-radius: 999px;
+}
+
+.provider-badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  flex-shrink: 0;
 }
 
 .provider-badge.google {

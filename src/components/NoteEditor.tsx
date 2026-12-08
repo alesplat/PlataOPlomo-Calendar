@@ -75,7 +75,8 @@ import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
-import type { CalendarEvent, Note, Section } from '../types';
+import { resolveCalendarBadge } from '../utils/calendarBadge';
+import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
@@ -88,6 +89,7 @@ interface NoteEditorProps {
   allNotes: Note[];
   selectedDateIso: string;
   availableEvents?: CalendarEvent[];
+  availableGoogleCalendars?: GoogleCalendarInfo[];
   defaultNoteFontSize?: number;
   defaultNoteFontFamily?: string;
   defaultNoteLineHeight?: string;
@@ -116,6 +118,7 @@ interface ActiveNoteEditorProps {
   section: Section;
   sections: Section[];
   allNotes: Note[];
+  availableGoogleCalendars?: GoogleCalendarInfo[];
   defaultNoteFontSize: number;
   defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
@@ -143,6 +146,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   section,
   sections,
   allNotes,
+  availableGoogleCalendars = [],
   defaultNoteFontSize,
   defaultNoteFontFamily,
   defaultNoteLineHeight,
@@ -736,19 +740,35 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         <div className="editor-meta-row">
           {note.linkedEvent && (
             <>
-              <span className={`provider-badge ${note.linkedEvent.provider}`}>
-                <Video size={11} />
-                {note.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'} ·{' '}
-                {note.linkedEvent.title}
-                <button
-                  type="button"
-                  title="Scollega appuntamento"
-                  onClick={() => onPatchNote(lockedNoteId, { linkedEvent: null })}
-                  style={{ display: 'inline-flex', marginLeft: 3 }}
-                >
-                  <X size={11} />
-                </button>
-              </span>
+              {(() => {
+                const badge = resolveCalendarBadge(note.linkedEvent, availableGoogleCalendars);
+                return (
+                  <span
+                    className={`provider-badge ${note.linkedEvent.provider}`}
+                    style={badge.style}
+                  >
+                    {badge.isOfficialTeams ? (
+                      <Video size={11} />
+                    ) : badge.dotColor ? (
+                      <span
+                        className="provider-badge-dot"
+                        style={{ background: badge.dotColor }}
+                      />
+                    ) : (
+                      <Video size={11} />
+                    )}
+                    {badge.label} · {note.linkedEvent.title}
+                    <button
+                      type="button"
+                      title="Scollega appuntamento"
+                      onClick={() => onPatchNote(lockedNoteId, { linkedEvent: null })}
+                      style={{ display: 'inline-flex', marginLeft: 3 }}
+                    >
+                      <X size={11} />
+                    </button>
+                  </span>
+                );
+              })()}
               <EditableTimeChip
                 startTime={note.linkedEvent.startTime}
                 endTime={note.linkedEvent.endTime}
@@ -1313,6 +1333,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
   sections,
   allNotes,
   selectedDateIso,
+  availableGoogleCalendars = [],
   defaultNoteFontSize = DEFAULT_SIZE,
   defaultNoteFontFamily = DEFAULT_FONT_FAMILY,
   defaultNoteLineHeight = DEFAULT_LINE_HEIGHT,
@@ -1384,6 +1405,7 @@ export const NoteEditor: React.FC<NoteEditorProps> = ({
       section={section}
       sections={sections}
       allNotes={allNotes}
+      availableGoogleCalendars={availableGoogleCalendars}
       defaultNoteFontSize={defaultNoteFontSize}
       defaultNoteFontFamily={defaultNoteFontFamily}
       defaultNoteLineHeight={defaultNoteLineHeight}

@@ -47,6 +47,7 @@ export interface CalendarEvent {
   optionalAttendees?: string[];
   calendarId?: string;
   calendarName?: string;
+  calendarColor?: string;
 }
 
 export interface Note {

@@ -48,6 +48,7 @@ import {
   resolveFontFamilyCss,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
+import { OFFICIAL_TEAMS_COLOR, resolveCalendarBadge } from '../utils/calendarBadge';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -83,6 +84,7 @@ interface CommandPaletteModalProps {
   events: CalendarEvent[];
   availableGoogleCalendars?: GoogleCalendarInfo[];
   globalGoogleCalendars?: SelectedGoogleCalendar[];
+  microsoftConnected?: boolean;
   eventTitleOverrides?: Record<string, string>;
   onClose: () => void;
   onJumpToNote: (note: Note, query?: string, targetEnvironmentId?: string) => void;
@@ -103,6 +105,8 @@ interface SearchResultItem {
   envName: string;
   provider?: 'google' | 'teams';
   calendarLabel?: string;
+  calendarColor?: string;
+  calendarStyle?: React.CSSProperties;
   people: string[];
   matchedPeople: string[];
   snippet?: string;
@@ -153,21 +157,9 @@ function getEventAllPeople(ev?: CalendarEvent | null): string[] {
   return list;
 }
 
-function inferEventCalendarId(ev: CalendarEvent): string | undefined {
-  if (ev.calendarId) return ev.calendarId;
-  if (ev.id.startsWith('teams_')) return 'ms_teams';
-  if (ev.id.startsWith('gcal_')) {
-    const rest = ev.id.slice(5);
-    if (!rest.includes('_')) return 'primary';
-  }
-  return undefined;
-}
-
 function matchesCalendarFilter(ev: CalendarEvent | null | undefined, filter: string): boolean {
   if (filter === '__all__') return true;
   if (!ev) return false;
-  if (filter === '__provider_google__') return ev.provider === 'google';
-  if (filter === '__provider_teams__') return ev.provider === 'teams';
   if (filter.startsWith('cal:')) {
     const targetCalId = filter.slice(4);
     if (ev.calendarId) return ev.calendarId === targetCalId;
@@ -200,6 +192,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   events,
   availableGoogleCalendars = [],
   globalGoogleCalendars = [{ id: 'primary', provider: 'google' }],
+  microsoftConnected = false,
   eventTitleOverrides = {},
   onClose,
   onJumpToNote,
@@ -331,52 +324,67 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [scopedNotesForPicker, noteFilter]);
 
-  // Calendar options available in the selected environment(s)
+  // Calendar options: user's real Google Calendars (name + color) + official Microsoft Teams API only if connected
   const calendarFilterOptions = useMemo(() => {
-    const opts: Array<{ value: string; label: string }> = [
+    const opts: Array<{ value: string; label: string; color?: string }> = [
       { value: '__all__', label: 'Tutti i calendari' },
-      { value: '__provider_google__', label: 'Solo Google Calendar' },
-      { value: '__provider_teams__', label: 'Solo Microsoft Teams' },
     ];
     const seenCalIds = new Set<string>();
 
-    const targetEnvs =
-      envFilter === '__all__'
-        ? environments
-        : environments.filter((e) => e.id === envFilter);
-
-    for (const env of targetEnvs) {
-      const cals =
-        env.googleCalendars !== undefined
-          ? env.googleCalendars
-          : env.id === defaultEnvironmentId
-            ? globalGoogleCalendars
-            : [];
-      for (const cal of cals) {
+    if (availableGoogleCalendars.length > 0) {
+      for (const cal of availableGoogleCalendars) {
         if (seenCalIds.has(cal.id)) continue;
         seenCalIds.add(cal.id);
-        const name =
-          googleCalNameById.get(cal.id) || (cal.id === 'primary' ? 'Calendario principale' : cal.id);
-        const tag = cal.provider === 'teams' ? 'Teams' : 'Google';
-        opts.push({ value: `cal:${cal.id}`, label: `${name} (${tag})` });
+        opts.push({
+          value: `cal:${cal.id}`,
+          label: cal.summary || (cal.primary ? 'Calendario principale' : cal.id),
+          color: cal.backgroundColor,
+        });
       }
-      if (env.includeTeams && !seenCalIds.has('ms_teams')) {
-        seenCalIds.add('ms_teams');
-        opts.push({ value: 'cal:ms_teams', label: 'Microsoft Teams (diretto)' });
+    } else {
+      const targetEnvs =
+        envFilter === '__all__'
+          ? environments
+          : environments.filter((e) => e.id === envFilter);
+      for (const env of targetEnvs) {
+        const cals =
+          env.googleCalendars !== undefined
+            ? env.googleCalendars
+            : env.id === defaultEnvironmentId
+              ? globalGoogleCalendars
+              : [];
+        for (const cal of cals) {
+          if (seenCalIds.has(cal.id)) continue;
+          seenCalIds.add(cal.id);
+          const name =
+            googleCalNameById.get(cal.id) ||
+            (cal.id === 'primary' ? 'Calendario principale' : cal.id);
+          opts.push({ value: `cal:${cal.id}`, label: name });
+        }
       }
     }
 
-    for (const ev of events) {
-      const cid = inferEventCalendarId(ev);
-      if (cid && !seenCalIds.has(cid)) {
-        seenCalIds.add(cid);
-        const name = ev.calendarName || googleCalNameById.get(cid) || cid;
-        opts.push({ value: `cal:${cid}`, label: name });
-      }
+    const hasOfficialTeamsEvents = events.some((ev) => ev.id.startsWith('teams_'));
+    if ((microsoftConnected || hasOfficialTeamsEvents) && !seenCalIds.has('ms_teams')) {
+      seenCalIds.add('ms_teams');
+      opts.push({
+        value: 'cal:ms_teams',
+        label: 'Microsoft Teams',
+        color: OFFICIAL_TEAMS_COLOR,
+      });
     }
 
     return opts;
-  }, [envFilter, environments, defaultEnvironmentId, globalGoogleCalendars, googleCalNameById, events]);
+  }, [
+    availableGoogleCalendars,
+    envFilter,
+    environments,
+    defaultEnvironmentId,
+    globalGoogleCalendars,
+    googleCalNameById,
+    microsoftConnected,
+    events,
+  ]);
 
   useEffect(() => {
     if (
@@ -592,6 +600,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                       : n.linkedEvent.optionalAttendees,
                   calendarId: liveEv.calendarId || n.linkedEvent.calendarId,
                   calendarName: liveEv.calendarName || n.linkedEvent.calendarName,
+                  calendarColor: liveEv.calendarColor || n.linkedEvent.calendarColor,
                 }
               : {}),
           }
@@ -632,11 +641,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       }
 
       const envObj = envMap.get(nEnvId);
-      const calId = mergedEv ? inferEventCalendarId(mergedEv) : undefined;
-      const calLabel = mergedEv
-        ? mergedEv.calendarName ||
-          (calId ? googleCalNameById.get(calId) : undefined) ||
-          (mergedEv.provider === 'teams' ? 'Teams' : 'Google')
+      const resolvedBadge = mergedEv
+        ? resolveCalendarBadge(mergedEv, availableGoogleCalendars)
         : undefined;
 
       items.push({
@@ -652,7 +658,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         envId: nEnvId,
         envName: envObj?.name || 'Lavoro',
         provider: mergedEv?.provider,
-        calendarLabel: calLabel,
+        calendarLabel: resolvedBadge?.label,
+        calendarColor: resolvedBadge?.dotColor,
+        calendarStyle: resolvedBadge?.style,
         people,
         matchedPeople: peopleCheck.matched,
         snippet: q ? buildTextSnippet(plainText, q) : undefined,
@@ -681,17 +689,13 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (!peopleCheck.ok) continue;
 
         const displayTitle = eventTitleOverrides[ev.id]?.trim() || ev.title || '(Senza titolo)';
-        const calId = inferEventCalendarId(ev);
-        const calLabel =
-          ev.calendarName ||
-          (calId ? googleCalNameById.get(calId) : undefined) ||
-          (ev.provider === 'teams' ? 'Teams' : 'Google');
+        const resolvedBadge = resolveCalendarBadge(ev, availableGoogleCalendars);
 
         if (q) {
           const hit =
             displayTitle.toLowerCase().includes(q) ||
             ev.dateIso.includes(q) ||
-            calLabel.toLowerCase().includes(q) ||
+            resolvedBadge.label.toLowerCase().includes(q) ||
             people.some((p) => p.toLowerCase().includes(q));
           if (!hit) continue;
         }
@@ -708,7 +712,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           envId: activeEnvironmentId,
           envName: activeEnvObj?.name || 'Lavoro',
           provider: ev.provider,
-          calendarLabel: calLabel,
+          calendarLabel: resolvedBadge.label,
+          calendarColor: resolvedBadge.dotColor,
+          calendarStyle: resolvedBadge.style,
           people,
           matchedPeople: peopleCheck.matched,
           isCalendarEvent: true,
@@ -738,7 +744,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     sectionMap,
     envMap,
     liveEventById,
-    googleCalNameById,
+    availableGoogleCalendars,
     eventTitleOverrides,
   ]);
 
@@ -1260,7 +1266,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     onClick={() => setOpenMenu((cur) => (cur === 'calendar' ? null : 'calendar'))}
                   >
                     <span className="cmd-m3-select-left">
-                      <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      {(() => {
+                        const selOpt = calendarFilterOptions.find((o) => o.value === calendarFilter);
+                        return selOpt?.color ? (
+                          <span
+                            className="section-dot"
+                            style={{ background: selOpt.color, width: 8, height: 8, flexShrink: 0 }}
+                          />
+                        ) : (
+                          <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                        );
+                      })()}
                       <span className="m3-select-trigger-label">{activeCalendarLabel}</span>
                     </span>
                     <ChevronDown
@@ -1287,7 +1303,15 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                               setOpenMenu(null);
                             }}
                           >
-                            <span className="m3-dropdown-item-main">{opt.label}</span>
+                            <span className="m3-dropdown-item-main">
+                              {opt.color && (
+                                <span
+                                  className="section-dot"
+                                  style={{ background: opt.color, width: 8, height: 8, flexShrink: 0 }}
+                                />
+                              )}
+                              <span>{opt.label}</span>
+                            </span>
                             {isSel && <Check size={13} className="m3-dropdown-check" />}
                           </button>
                         );
@@ -1560,13 +1584,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     {item.snippet && <div className="cmd-result-snippet">{item.snippet}</div>}
                   </div>
                   <div className="cmd-result-badges">
-                    {item.provider && (
-                      <span className={`provider-badge ${item.provider}`}>
-                        {item.calendarLabel && item.calendarLabel.length <= 22
-                          ? item.calendarLabel
-                          : item.provider === 'google'
-                            ? 'Google'
-                            : 'Teams'}
+                    {item.isCalendarEvent && item.calendarLabel && (
+                      <span
+                        className={`provider-badge ${item.provider || 'google'}`}
+                        style={item.calendarStyle}
+                      >
+                        {item.calendarColor && (
+                          <span
+                            className="provider-badge-dot"
+                            style={{ background: item.calendarColor }}
+                          />
+                        )}
+                        <span>{item.calendarLabel}</span>
                       </span>
                     )}
                     {item.people.length > 0 && (
@@ -2470,14 +2499,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         selectedGoogleCalendars.filter((c) => c.id !== cal.id)
                       );
                     } else {
-                      const autoProvider: 'google' | 'teams' = /teams|lavoro|work|outlook/i.test(
-                        cal.summary
-                      )
-                        ? 'teams'
-                        : 'google';
                       onChangeGoogleCalendars([
                         ...selectedGoogleCalendars,
-                        { id: cal.id, provider: autoProvider },
+                        { id: cal.id, provider: 'google' },
                       ]);
                     }
                   };

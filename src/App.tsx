@@ -3331,6 +3331,7 @@ export const App: React.FC = () => {
             onSelectDate={setSelectedDateIso}
             notesInSection={notesInActiveSection}
             allEvents={visibleEvents}
+            availableGoogleCalendars={availableGoogleCalendars}
             activeNoteId={resolvedActiveNoteId}
             onSelectNote={setActiveNoteId}
             onPatchNote={handlePatchNote}
@@ -3364,6 +3365,7 @@ export const App: React.FC = () => {
               activeSection={activeSection}
               notesInSection={notesInActiveSection}
               activeNoteId={resolvedActiveNoteId}
+              availableGoogleCalendars={availableGoogleCalendars}
               sortMode={activeNoteSortMode}
               onSortNotes={handleSortNotes}
               onReorderNotes={handleReorderNotes}
@@ -3396,6 +3398,7 @@ export const App: React.FC = () => {
               sections={sections}
               allNotes={notes}
               selectedDateIso={selectedDateIso}
+              availableGoogleCalendars={availableGoogleCalendars}
               defaultNoteFontSize={defaultNoteFontSize}
               defaultNoteFontFamily={defaultNoteFontFamily}
               defaultNoteLineHeight={defaultNoteLineHeight}
@@ -3448,6 +3451,7 @@ export const App: React.FC = () => {
           events={visibleEvents}
           availableGoogleCalendars={availableGoogleCalendars}
           globalGoogleCalendars={googleCalendars}
+          microsoftConnected={auth.microsoft.connected}
           eventTitleOverrides={eventTitleOverrides}
           onClose={() => setShowSearch(false)}
           onJumpToNote={(n, q, targetEnvId) => {
