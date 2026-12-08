@@ -6074,7 +6074,7 @@ body.is-resizing-pane * {
   }
 
   html.mobile-kbd-open .app-shell.mobile-curtain-mode .giornata-feed-inner {
-    padding-top: calc(var(--giornata-header-h, 52px) + 6px);
+    padding-top: calc(var(--giornata-header-h, 102px) + 6px);
   }
 
   /* Remove forced per-card translateZ so iOS sticky day headers track 1:1 with the finger without snapping */
@@ -6099,7 +6099,7 @@ body.is-resizing-pane * {
 
   .app-shell.mobile-curtain-mode.mobile-topbar-hidden .giornata-day-header,
   html.mobile-kbd-open .app-shell.mobile-curtain-mode .giornata-day-header {
-    top: var(--giornata-header-h, 52px);
+    top: var(--giornata-header-h, 102px);
   }
 
   .app-shell.mobile-curtain-mode .giornata-day-block.is-today .giornata-day-header {
@@ -6112,7 +6112,7 @@ body.is-resizing-pane * {
 
   .app-shell.mobile-curtain-mode.mobile-topbar-hidden .giornata-day-block,
   html.mobile-kbd-open .app-shell.mobile-curtain-mode .giornata-day-block {
-    scroll-margin-top: calc(var(--giornata-header-h, 52px) + 4px);
+    scroll-margin-top: calc(var(--giornata-header-h, 102px) + 4px);
   }
 
   /* Mobile modals (especially Search with virtual keyboard): anchor cleanly to visualViewport below status bar */

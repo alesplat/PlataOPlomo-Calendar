@@ -238,14 +238,185 @@ export const App: React.FC = () => {
     };
   }, []);
 
-  // iOS Safari visualViewport tracking: keeps the formatting toolbar visible above the virtual keyboard
-  // + native iOS swipe-to-dismiss keyboard when dragging decisively outside the focused editor
+  // iOS Safari visualViewport tracking + smart auto-framing so active note/date-box/caret stays clearly visible above keyboard
   useEffect(() => {
     const vv = window.visualViewport;
     const root = document.documentElement;
 
     let prevKbdOpen = false;
+    let prevVvHeight = vv ? vv.height : window.innerHeight;
     let kbdTimers: number[] = [];
+    let frameTimers: number[] = [];
+    let lastUserTouchMoveAt = 0;
+
+    const clearFrameTimers = () => {
+      frameTimers.forEach((id) => window.clearTimeout(id));
+      frameTimers = [];
+    };
+
+    const getSelectionAnchorElement = (): HTMLElement | null => {
+      const sel = window.getSelection();
+      if (!sel || !sel.anchorNode) return null;
+      return sel.anchorNode.nodeType === Node.ELEMENT_NODE
+        ? (sel.anchorNode as HTMLElement)
+        : sel.anchorNode.parentElement;
+    };
+
+    const getCaretRect = (active: HTMLElement): DOMRect | null => {
+      if (active.tagName === 'INPUT' || active.tagName === 'TEXTAREA') {
+        return active.getBoundingClientRect();
+      }
+      const sel = window.getSelection();
+      if (sel && sel.rangeCount > 0) {
+        const range = sel.getRangeAt(0).cloneRange();
+        range.collapse(true);
+        const rects = range.getClientRects();
+        if (rects.length > 0 && rects[0].height > 0) {
+          return rects[0];
+        }
+        const rect = range.getBoundingClientRect();
+        if (rect.height > 0 || rect.top > 0) {
+          return rect;
+        }
+        const anchorEl = getSelectionAnchorElement();
+        if (anchorEl && active.contains(anchorEl)) {
+          const r = anchorEl.getBoundingClientRect();
+          if (r.height > 0) {
+            return new DOMRect(r.left, r.top, Math.max(2, r.width), Math.min(r.height, 26));
+          }
+        }
+      }
+      return active.getBoundingClientRect();
+    };
+
+    const ensureActiveEditorVisible = (smooth: boolean, forceFrame: boolean) => {
+      if (window.innerWidth > 768) return;
+      if (Date.now() - lastUserTouchMoveAt < 750) return;
+
+      const curVv = window.visualViewport;
+      const curVvHeight = curVv ? curVv.height : window.innerHeight;
+      const curVvTop = curVv ? curVv.offsetTop : 0;
+      const kbdOpen = window.innerHeight - curVvHeight > 110;
+      if (!kbdOpen) return;
+
+      const active = document.activeElement as HTMLElement | null;
+      if (!active) return;
+      if (
+        active.classList.contains('mobile-kbd-bridge') ||
+        active.closest('.modal-overlay')
+      ) {
+        return;
+      }
+      if (
+        active.tagName !== 'INPUT' &&
+        active.tagName !== 'TEXTAREA' &&
+        !active.isContentEditable
+      ) {
+        return;
+      }
+
+      const scroller = active.closest(
+        '.giornata-feed-scroll, .editor-body-scroll'
+      ) as HTMLElement | null;
+      if (!scroller) return;
+
+      const sRect = scroller.getBoundingClientRect();
+      const vvBottom = curVvTop + curVvHeight;
+      const visibleBottom = vvBottom - 12;
+
+      let visibleTop = sRect.top + 10;
+      if (scroller.classList.contains('giornata-feed-scroll')) {
+        const sheet = scroller.parentElement;
+        const stickyHeader = sheet?.querySelector(
+          '.giornata-sticky-header'
+        ) as HTMLElement | null;
+        const headerH = stickyHeader
+          ? Math.round(stickyHeader.getBoundingClientRect().height || stickyHeader.offsetHeight)
+          : 0;
+        const dayHeader = active
+          .closest('.giornata-day-block')
+          ?.querySelector('.giornata-day-header') as HTMLElement | null;
+        const dayHeaderH = dayHeader
+          ? Math.round(dayHeader.getBoundingClientRect().height || dayHeader.offsetHeight)
+          : 48;
+        visibleTop = sRect.top + headerH + dayHeaderH + 8;
+      }
+
+      const visibleHeight = Math.max(64, visibleBottom - visibleTop);
+      const giornataCard = active.closest(
+        '.giornata-note-card, .giornata-event-card'
+      ) as HTMLElement | null;
+      const anchorEl = getSelectionAnchorElement();
+      const dateBlock = (anchorEl?.closest('.note-date-block') ||
+        active.closest('.note-date-block')) as HTMLElement | null;
+      const box = giornataCard || dateBlock;
+      const caretRect = getCaretRect(active);
+
+      let diff = 0;
+
+      if (box) {
+        const boxRect = box.getBoundingClientRect();
+        if (boxRect.height <= visibleHeight - 6) {
+          const desiredTop =
+            visibleTop + Math.min(12, Math.max(4, (visibleHeight - boxRect.height) * 0.25));
+          const outsideBounds =
+            boxRect.top < visibleTop + 2 || boxRect.bottom > visibleBottom - 2;
+          const offTarget = forceFrame && Math.abs(boxRect.top - desiredTop) > 18;
+          if (outsideBounds || offTarget) {
+            diff = boxRect.top - desiredTop;
+          }
+        } else if (caretRect) {
+          const caretNearBoxTop = caretRect.bottom - boxRect.top <= visibleHeight - 16;
+          if (caretNearBoxTop) {
+            const desiredTop = visibleTop + 6;
+            if (
+              boxRect.top < visibleTop + 2 ||
+              caretRect.bottom > visibleBottom - 14 ||
+              (forceFrame && Math.abs(boxRect.top - desiredTop) > 18)
+            ) {
+              diff = boxRect.top - desiredTop;
+            }
+          } else {
+            const desiredCaretTop = visibleTop + visibleHeight * 0.42;
+            if (
+              caretRect.top < visibleTop + 16 ||
+              caretRect.bottom > visibleBottom - 18 ||
+              (forceFrame &&
+                (caretRect.top < visibleTop + 18 || caretRect.bottom > visibleBottom - 24))
+            ) {
+              diff = caretRect.top - desiredCaretTop;
+            }
+          }
+        }
+      } else if (caretRect) {
+        const desiredCaretTop = visibleTop + visibleHeight * 0.42;
+        if (
+          caretRect.top < visibleTop + 16 ||
+          caretRect.bottom > visibleBottom - 20 ||
+          (forceFrame &&
+            (caretRect.top < visibleTop + 20 || caretRect.bottom > visibleBottom - 26))
+        ) {
+          diff = caretRect.top - desiredCaretTop;
+        }
+      }
+
+      if (Math.abs(diff) > 3) {
+        const nextTop = Math.max(0, Math.round(scroller.scrollTop + diff));
+        scroller.scrollTo({
+          top: nextTop,
+          behavior: smooth ? 'smooth' : 'auto',
+        });
+      }
+    };
+
+    const scheduleAutoFrame = (delays: number[], forceFrame: boolean) => {
+      clearFrameTimers();
+      frameTimers = delays.map((ms) =>
+        window.setTimeout(() => {
+          window.requestAnimationFrame(() => ensureActiveEditorVisible(true, forceFrame));
+        }, ms)
+      );
+    };
 
     const syncVisualViewport = () => {
       if (window.innerWidth > 768 || !vv) {
@@ -253,71 +424,65 @@ export const App: React.FC = () => {
         root.style.removeProperty('--vvt');
         root.classList.remove('mobile-kbd-open');
         prevKbdOpen = false;
+        prevVvHeight = window.innerHeight;
+        clearFrameTimers();
         return;
       }
       // Prevent iOS Safari from pushing the fixed layout viewport above the screen when keyboard opens
       if (window.scrollY !== 0 || window.scrollX !== 0) {
         window.scrollTo(0, 0);
       }
-      root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      const nextHeight = Math.round(vv.height);
+      root.style.setProperty('--vvh', `${nextHeight}px`);
       root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
       const kbdOpen = window.innerHeight - vv.height > 110;
+      const heightShrank = nextHeight < prevVvHeight - 20;
       root.classList.toggle('mobile-kbd-open', kbdOpen);
-      if (kbdOpen && !prevKbdOpen) {
-        window.requestAnimationFrame(() => {
-          const active = document.activeElement as HTMLElement | null;
-          if (
-            active &&
-            (active.tagName === 'INPUT' ||
-              active.tagName === 'TEXTAREA' ||
-              active.isContentEditable) &&
-            !active.classList.contains('mobile-kbd-bridge')
-          ) {
-            const scroller = active.closest(
-              '.giornata-feed-scroll, .editor-body-scroll'
-            ) as HTMLElement | null;
-            if (scroller) {
-              const sRect = scroller.getBoundingClientRect();
-              const card = active.closest('.giornata-note-card, .giornata-event-card') as HTMLElement | null;
-              const targetEl = card || active;
-              const aRect = targetEl.getBoundingClientRect();
-              const stickyHeader = scroller.parentElement?.querySelector(
-                '.giornata-sticky-header'
-              ) as HTMLElement | null;
-              const topSafe = stickyHeader
-                ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - sRect.top) + 44
-                : 12;
-              const visibleTop = sRect.top + topSafe;
-              const visibleBottom = sRect.bottom - 14;
-              let diff = 0;
-              if (aRect.bottom > visibleBottom) {
-                diff = aRect.bottom - visibleBottom;
-              } else if (aRect.top < visibleTop) {
-                diff = aRect.top - visibleTop;
-              }
-              if (Math.abs(diff) > 2) {
-                scroller.scrollTo({
-                  top: Math.max(0, scroller.scrollTop + diff),
-                  behavior: 'smooth',
-                });
-              }
-            }
-          }
-        });
+      if (kbdOpen && (!prevKbdOpen || heightShrank)) {
+        scheduleAutoFrame([30, 170, 340], true);
+      } else if (!kbdOpen) {
+        clearFrameTimers();
       }
       prevKbdOpen = kbdOpen;
+      prevVvHeight = nextHeight;
     };
 
     const onFocusIn = (e: FocusEvent) => {
       if (window.innerWidth > 768) return;
       const t = e.target as HTMLElement | null;
       if (!t || (t.tagName !== 'INPUT' && t.tagName !== 'TEXTAREA' && !t.isContentEditable)) return;
+      if (t.classList.contains('mobile-kbd-bridge') || t.closest('.modal-overlay')) return;
       kbdTimers.forEach((id) => window.clearTimeout(id));
       kbdTimers = [
         window.setTimeout(syncVisualViewport, 80),
         window.setTimeout(syncVisualViewport, 220),
         window.setTimeout(syncVisualViewport, 380),
       ];
+      scheduleAutoFrame([40, 190, 360], true);
+    };
+
+    const onEditorTap = (e: Event) => {
+      if (window.innerWidth > 768) return;
+      if (Date.now() - lastUserTouchMoveAt < 350) return;
+      const t = e.target as HTMLElement | null;
+      if (!t || t.closest('.modal-overlay')) return;
+      if (
+        t.closest('.ProseMirror') ||
+        t.closest('.note-date-block') ||
+        t.closest('.giornata-note-card') ||
+        t.closest('.giornata-event-card')
+      ) {
+        scheduleAutoFrame([70, 220], false);
+      }
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (window.innerWidth > 768) return;
+      const t = e.target as HTMLElement | null;
+      if (t?.closest('.giornata-feed-scroll, .editor-body-scroll')) {
+        lastUserTouchMoveAt = Date.now();
+        clearFrameTimers();
+      }
     };
 
     const onFocusOut = () => {
@@ -330,16 +495,21 @@ export const App: React.FC = () => {
     vv?.addEventListener('resize', syncVisualViewport);
     vv?.addEventListener('scroll', syncVisualViewport);
     window.addEventListener('resize', syncVisualViewport);
+    window.addEventListener('touchmove', onTouchMove, { passive: true });
     document.addEventListener('focusin', onFocusIn);
     document.addEventListener('focusout', onFocusOut);
+    document.addEventListener('click', onEditorTap);
 
     return () => {
       kbdTimers.forEach((id) => window.clearTimeout(id));
+      clearFrameTimers();
       vv?.removeEventListener('resize', syncVisualViewport);
       vv?.removeEventListener('scroll', syncVisualViewport);
       window.removeEventListener('resize', syncVisualViewport);
+      window.removeEventListener('touchmove', onTouchMove);
       document.removeEventListener('focusin', onFocusIn);
       document.removeEventListener('focusout', onFocusOut);
+      document.removeEventListener('click', onEditorTap);
     };
   }, []);
 

@@ -165,9 +165,12 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   // Ensure editor receives focus immediately when autoFocus is requested (including mobile keyboard handoff)
   useEffect(() => {
     if (!editor || editor.isDestroyed || !autoFocus) return;
-    editor.commands.focus('end');
+    const isMobile = window.innerWidth <= 768;
+    editor.commands.focus('end', isMobile ? { scrollIntoView: false } : undefined);
     const raf = requestAnimationFrame(() => {
-      if (!editor.isDestroyed) editor.commands.focus('end');
+      if (!editor.isDestroyed) {
+        editor.commands.focus('end', isMobile ? { scrollIntoView: false } : undefined);
+      }
     });
     return () => cancelAnimationFrame(raf);
   }, [autoFocus, editor]);
@@ -1426,34 +1429,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setToolbarTick((t) => t + 1);
   };
 
-  const scrollNoteCardAboveKeyboard = useCallback((noteId: string, smooth = true) => {
-    const scroller = feedScrollRef.current;
-    const card = noteCardRefs.current.get(noteId);
-    if (!scroller || !card) return;
-    const sRect = scroller.getBoundingClientRect();
-    const cRect = card.getBoundingClientRect();
-    const stickyHeader = scroller.parentElement?.querySelector(
-      '.giornata-sticky-header'
-    ) as HTMLElement | null;
-    const headerOverlap = stickyHeader
-      ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - sRect.top) + 44
-      : 120;
-    const visibleTop = sRect.top + headerOverlap;
-    const visibleBottom = sRect.bottom - 14;
-    let delta = 0;
-    if (cRect.bottom > visibleBottom) {
-      delta = cRect.bottom - visibleBottom;
-    } else if (cRect.top < visibleTop) {
-      delta = cRect.top - visibleTop;
-    }
-    if (Math.abs(delta) > 2) {
-      scroller.scrollTo({
-        top: Math.max(0, scroller.scrollTop + delta),
-        behavior: smooth ? 'smooth' : 'auto',
-      });
-    }
-  }, []);
-
   const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
     if (window.innerWidth <= 768) {
       mobileKbdBridgeRef.current?.focus({ preventScroll: true });
@@ -1469,22 +1444,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!focusTitleNoteId) return;
     const input = titleInputRefs.current.get(focusTitleNoteId);
     if (input) {
-      const targetId = focusTitleNoteId;
-      setFocusedNoteId(targetId);
+      setFocusedNoteId(focusTitleNoteId);
       input.focus({ preventScroll: true });
       onConsumeFocusTitle?.();
-      if (window.innerWidth <= 768) {
-        const raf = requestAnimationFrame(() => scrollNoteCardAboveKeyboard(targetId, true));
-        const t1 = window.setTimeout(() => scrollNoteCardAboveKeyboard(targetId, true), 160);
-        const t2 = window.setTimeout(() => scrollNoteCardAboveKeyboard(targetId, true), 340);
-        return () => {
-          cancelAnimationFrame(raf);
-          window.clearTimeout(t1);
-          window.clearTimeout(t2);
-        };
-      }
     }
-  }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle, scrollNoteCardAboveKeyboard]);
+  }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle]);
 
   useEffect(() => {
     if (autoFocusNoteId === '__next__' && activeNoteId) {
