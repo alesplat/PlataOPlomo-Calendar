@@ -6220,14 +6220,18 @@ body.is-resizing-pane * {
 
 /* ==================== ADVANCED SEARCH (COMMAND PALETTE FILTERS) ==================== */
 .modal-card.cmd-advanced-modal {
-  max-width: min(92vw, 880px);
+  max-width: min(94vw, 1060px);
   width: 100%;
-  gap: 11px;
-  padding: 20px 24px;
+  gap: 10px;
+  padding: 18px 22px;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  max-height: min(88vh, 780px);
+  max-height: min(90vh, 840px);
+}
+
+.modal-card.cmd-advanced-modal.filters-open {
+  height: min(88vh, 820px);
 }
 
 .cmd-search-bar {
@@ -6299,13 +6303,13 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   gap: 5px;
-  height: 26px;
+  height: 25px;
   padding: 0 10px;
   border-radius: 999px;
   border: 1px solid var(--outline-subtle);
   background: var(--surface-container-low);
   color: var(--text-secondary);
-  font-size: 0.74rem;
+  font-size: 0.73rem;
   font-weight: 600;
   max-width: 100%;
   transition: background 0.12s ease, border-color 0.12s ease, color 0.12s ease;
@@ -6330,9 +6334,9 @@ body.is-resizing-pane * {
 .cmd-filters-panel {
   display: flex;
   flex-direction: column;
-  gap: 12px;
-  padding: 14px 16px;
-  border-radius: 18px;
+  gap: 9px;
+  padding: 11px 14px;
+  border-radius: 16px;
   background: var(--surface-container-low);
   border: 1px solid var(--outline-subtle);
   flex-shrink: 0;
@@ -6343,19 +6347,26 @@ body.is-resizing-pane * {
 
 .cmd-filters-grid {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 10px 14px;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 8px 10px;
+}
+
+.cmd-filters-row-2 {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1.15fr);
+  gap: 8px 12px;
+  align-items: start;
 }
 
 .cmd-filter-field {
   display: flex;
   flex-direction: column;
-  gap: 5px;
+  gap: 4px;
   min-width: 0;
 }
 
 .cmd-filter-label {
-  font-size: 0.71rem;
+  font-size: 0.69rem;
   font-weight: 700;
   color: var(--text-secondary);
   letter-spacing: 0.01em;
@@ -6363,18 +6374,18 @@ body.is-resizing-pane * {
 
 .cmd-m3-select {
   width: 100%;
-  height: 36px;
-  padding: 0 11px;
-  border-radius: 12px;
+  height: 34px;
+  padding: 0 10px;
+  border-radius: 11px;
   border: 1px solid var(--outline-subtle);
   background: var(--surface-sheet);
   color: var(--text-primary);
-  font-size: 0.8125rem;
+  font-size: 0.8rem;
   font-weight: 600;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 6px;
   transition: border-color 0.14s ease, background 0.14s ease, box-shadow 0.14s ease;
 }
 
@@ -6391,7 +6402,7 @@ body.is-resizing-pane * {
 .cmd-m3-select-left {
   display: inline-flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
   flex: 1;
 }
@@ -6434,42 +6445,34 @@ body.is-resizing-pane * {
   font-weight: 700;
 }
 
-.cmd-date-range-row {
-  display: flex;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .cmd-date-inputs {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex: 1 1 320px;
-  min-width: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  width: 100%;
 }
 
 .cmd-date-field {
-  flex: 1 1 0;
+  min-width: 0;
+  width: 100%;
 }
 
 .cmd-date-presets {
-  display: flex;
+  display: inline-flex;
   align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
+  gap: 4px;
+  flex-wrap: nowrap;
 }
 
 .cmd-preset-btn {
-  height: 36px;
-  padding: 0 12px;
+  height: 20px;
+  padding: 0 7px;
   border-radius: 999px;
   border: 1px solid var(--outline-subtle);
   background: var(--surface-sheet);
   color: var(--text-secondary);
-  font-size: 0.75rem;
-  font-weight: 600;
+  font-size: 0.67rem;
+  font-weight: 700;
   transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
@@ -6484,25 +6487,25 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
-  flex-wrap: wrap;
+  gap: 6px;
+  min-height: 20px;
 }
 
 .cmd-people-mode-toggle {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
-  padding: 2px;
+  gap: 2px;
+  padding: 1px;
   border-radius: 999px;
   background: var(--surface-container);
   border: 1px solid var(--outline-subtle);
 }
 
 .cmd-mode-pill {
-  height: 22px;
-  padding: 0 8px;
+  height: 19px;
+  padding: 0 7px;
   border-radius: 999px;
-  font-size: 0.68rem;
+  font-size: 0.66rem;
   font-weight: 700;
   color: var(--text-secondary);
   background: transparent;
@@ -6517,10 +6520,12 @@ body.is-resizing-pane * {
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: 6px;
-  min-height: 38px;
-  padding: 4px 10px;
-  border-radius: 12px;
+  gap: 5px;
+  min-height: 34px;
+  max-height: 66px;
+  overflow-y: auto;
+  padding: 3px 9px;
+  border-radius: 11px;
   border: 1px solid var(--outline-subtle);
   background: var(--surface-sheet);
   transition: border-color 0.14s ease, box-shadow 0.14s ease;
@@ -6534,15 +6539,15 @@ body.is-resizing-pane * {
 .cmd-selected-person-pill {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  height: 26px;
-  padding: 0 6px 0 9px;
+  gap: 4px;
+  height: 24px;
+  padding: 0 5px 0 8px;
   border-radius: 999px;
   background: var(--accent-container);
   color: var(--accent-on-container);
-  font-size: 0.74rem;
+  font-size: 0.72rem;
   font-weight: 700;
-  max-width: 240px;
+  max-width: 220px;
 }
 
 .cmd-selected-person-pill > span {
@@ -6555,8 +6560,8 @@ body.is-resizing-pane * {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 17px;
+  height: 17px;
   border-radius: 999px;
   background: color-mix(in srgb, var(--accent) 16%, transparent);
   color: var(--accent-on-container);
@@ -6569,44 +6574,47 @@ body.is-resizing-pane * {
 }
 
 .cmd-people-inline-input {
-  flex: 1 1 150px;
-  min-width: 120px;
-  height: 28px;
+  flex: 1 1 130px;
+  min-width: 100px;
+  height: 26px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 0.8125rem;
+  font-size: 0.8rem;
 }
 
 .cmd-people-suggestions {
   display: flex;
   align-items: center;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+  overflow-x: auto;
+  scrollbar-width: thin;
   gap: 5px;
-  margin-top: 2px;
+  padding-bottom: 2px;
 }
 
 .cmd-filter-sublabel {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  font-size: 0.6875rem;
+  font-size: 0.68rem;
   font-weight: 600;
   color: var(--text-muted);
-  margin-right: 2px;
+  flex-shrink: 0;
 }
 
 .cmd-suggestion-chip {
-  height: 24px;
-  padding: 0 9px;
+  height: 22px;
+  padding: 0 8px;
   border-radius: 999px;
   border: 1px solid var(--outline-subtle);
   background: var(--surface-sheet);
   color: var(--text-secondary);
-  font-size: 0.72rem;
+  font-size: 0.7rem;
   font-weight: 600;
-  max-width: 200px;
+  max-width: 210px;
+  flex-shrink: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6644,8 +6652,8 @@ body.is-resizing-pane * {
 }
 
 .modal-card.cmd-advanced-modal .cmd-list {
-  flex: 1;
-  min-height: 0;
+  flex: 1 1 55%;
+  min-height: 220px;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
@@ -6729,9 +6737,21 @@ body.is-resizing-pane * {
   color: var(--text-muted);
 }
 
+@media (max-width: 900px) {
+  .cmd-filters-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .cmd-filters-row-2 {
+    grid-template-columns: 1fr;
+  }
+}
+
 @media (max-width: 768px) {
-  .modal-card.cmd-advanced-modal {
+  .modal-card.cmd-advanced-modal,
+  .modal-card.cmd-advanced-modal.filters-open {
     max-width: 100%;
+    height: auto;
     padding: 14px;
     gap: 8px;
   }
@@ -6742,15 +6762,15 @@ body.is-resizing-pane * {
   }
 
   .cmd-filters-panel {
-    max-height: 50vh;
+    max-height: 44vh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 11px;
-    gap: 10px;
+    padding: 10px;
+    gap: 8px;
   }
 
   .cmd-m3-select {
-    height: 40px;
+    height: 38px;
     font-size: 0.875rem;
   }
 
@@ -6765,6 +6785,10 @@ body.is-resizing-pane * {
 
   .cmd-people-inline-input {
     font-size: 16px !important;
+  }
+
+  .modal-card.cmd-advanced-modal .cmd-list {
+    min-height: 160px;
   }
 
   .cmd-filter-toggle-btn {

@@ -849,7 +849,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
-        className="modal-card cmd-modal-card cmd-advanced-modal"
+        className={`modal-card cmd-modal-card cmd-advanced-modal ${
+          showFilters ? 'filters-open' : ''
+        }`}
         onClick={(e) => e.stopPropagation()}
       >
         {/* Top Search Input Row */}
@@ -899,106 +901,110 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           </button>
         </div>
 
-        {/* Quick Scope & Active Filter Chips Row */}
-        <div className="cmd-quick-chips">
-          {environments.length > 1 && (
-            <button
-              type="button"
-              className={`cmd-chip ${isGlobalEnv ? 'active' : ''}`}
-              onClick={() =>
-                setEnvFilter((cur) => (cur === '__all__' ? activeEnvironmentId : '__all__'))
-              }
-              title="Passa tra l'ambiente attuale e la ricerca globale in tutti gli ambienti"
-            >
-              <Layers size={11} />
-              <span>{activeEnvLabel}</span>
-            </button>
-          )}
+        {/* Quick Scope & Active Filter Chips Row (hidden when Filters panel is open and no extra filters are active to maximize results space) */}
+        {(!showFilters || activeFilterCount > 0) && (
+          <div className="cmd-quick-chips">
+            {environments.length > 1 && (
+              <button
+                type="button"
+                className={`cmd-chip ${isGlobalEnv ? 'active' : ''}`}
+                onClick={() =>
+                  setEnvFilter((cur) => (cur === '__all__' ? activeEnvironmentId : '__all__'))
+                }
+                title="Passa tra l'ambiente attuale e la ricerca globale in tutti gli ambienti"
+              >
+                <Layers size={11} />
+                <span>{activeEnvLabel}</span>
+              </button>
+            )}
 
-          {sectionFilter !== '__all__' && (
-            <button
-              type="button"
-              className="cmd-chip active"
-              onClick={() => setSectionFilter('__all__')}
-            >
-              <span>Sezione: {activeSectionLabel}</span>
-              <X size={11} />
-            </button>
-          )}
+            {sectionFilter !== '__all__' && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => setSectionFilter('__all__')}
+              >
+                <span>Sezione: {activeSectionLabel}</span>
+                <X size={11} />
+              </button>
+            )}
 
-          {noteFilter !== '__all__' && (
-            <button
-              type="button"
-              className="cmd-chip active"
-              onClick={() => setNoteFilter('__all__')}
-            >
-              <FileText size={11} />
-              <span>
-                Nota: {activeNoteLabel.length > 24 ? `${activeNoteLabel.slice(0, 24)}…` : activeNoteLabel}
-              </span>
-              <X size={11} />
-            </button>
-          )}
+            {noteFilter !== '__all__' && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => setNoteFilter('__all__')}
+              >
+                <FileText size={11} />
+                <span>
+                  Nota:{' '}
+                  {activeNoteLabel.length > 24 ? `${activeNoteLabel.slice(0, 24)}…` : activeNoteLabel}
+                </span>
+                <X size={11} />
+              </button>
+            )}
 
-          {calendarFilter !== '__all__' && (
-            <button
-              type="button"
-              className="cmd-chip active"
-              onClick={() => setCalendarFilter('__all__')}
-            >
-              <Calendar size={11} />
-              <span>{activeCalendarLabel}</span>
-              <X size={11} />
-            </button>
-          )}
+            {calendarFilter !== '__all__' && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => setCalendarFilter('__all__')}
+              >
+                <Calendar size={11} />
+                <span>{activeCalendarLabel}</span>
+                <X size={11} />
+              </button>
+            )}
 
-          {(dateFrom || dateTo) && (
-            <button
-              type="button"
-              className="cmd-chip active"
-              onClick={() => {
-                setDateFrom('');
-                setDateTo('');
-              }}
-            >
-              <Calendar size={11} />
-              <span>
-                {dateFrom && dateTo
-                  ? `${format(parseISO(dateFrom), 'd MMM', { locale: it })} – ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`
-                  : dateFrom
-                    ? `Dal ${format(parseISO(dateFrom), 'd MMM yy', { locale: it })}`
-                    : `Fino al ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`}
-              </span>
-              <X size={11} />
-            </button>
-          )}
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                <Calendar size={11} />
+                <span>
+                  {dateFrom && dateTo
+                    ? `${format(parseISO(dateFrom), 'd MMM', { locale: it })} – ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`
+                    : dateFrom
+                      ? `Dal ${format(parseISO(dateFrom), 'd MMM yy', { locale: it })}`
+                      : `Fino al ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`}
+                </span>
+                <X size={11} />
+              </button>
+            )}
 
-          {selectedPeople.map((person) => (
-            <button
-              key={person}
-              type="button"
-              className="cmd-chip active"
-              onClick={() => removePersonFilter(person)}
-            >
-              <Users size={11} />
-              <span>{person}</span>
-              <X size={11} />
-            </button>
-          ))}
+            {selectedPeople.map((person) => (
+              <button
+                key={person}
+                type="button"
+                className="cmd-chip active"
+                onClick={() => removePersonFilter(person)}
+              >
+                <Users size={11} />
+                <span>{person}</span>
+                <X size={11} />
+              </button>
+            ))}
 
-          {activeFilterCount > 0 && (
-            <button type="button" className="cmd-chip cmd-chip-reset" onClick={resetAllFilters}>
-              <RotateCcw size={11} />
-              <span>Azzera</span>
-            </button>
-          )}
-        </div>
+            {activeFilterCount > 0 && (
+              <button type="button" className="cmd-chip cmd-chip-reset" onClick={resetAllFilters}>
+                <RotateCcw size={11} />
+                <span>Azzera</span>
+              </button>
+            )}
+          </div>
+        )}
 
-        {/* Collapsible Advanced Filters Panel (Material 3 Expressive) */}
+        {/* Collapsible Advanced Filters Panel (Compact 2-row Material 3 Expressive layout) */}
         {showFilters && (
           <div className="cmd-filters-panel" ref={filtersPanelRef}>
+            {/* Row 1: 4 M3 Dropdowns */}
             <div className="cmd-filters-grid">
-              {/* 1. Ambiente (M3 Dropdown) */}
+              {/* 1. Ambiente */}
               <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Ambiente</span>
                 <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
@@ -1060,7 +1066,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </div>
               </div>
 
-              {/* 2. Sezione (M3 Dropdown) */}
+              {/* 2. Sezione */}
               <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Sezione</span>
                 <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
@@ -1146,7 +1152,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </div>
               </div>
 
-              {/* 3. Nota specifica (M3 Dropdown) */}
+              {/* 3. Nota specifica */}
               <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Nota specifica</span>
                 <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
@@ -1223,9 +1229,9 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </div>
               </div>
 
-              {/* 4. Calendario / Tipo evento (M3 Dropdown) */}
+              {/* 4. Calendario / Tipo evento */}
               <div className="cmd-filter-field">
-                <span className="cmd-filter-label">Calendario / Tipo evento</span>
+                <span className="cmd-filter-label">Calendario / Evento</span>
                 <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
                   <button
                     type="button"
@@ -1244,7 +1250,10 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     />
                   </button>
                   {openMenu === 'calendar' && (
-                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                    <div
+                      className="m3-dropdown-menu right-aligned cmd-filter-dropdown"
+                      role="listbox"
+                    >
                       {calendarFilterOptions.map((opt) => {
                         const isSel = calendarFilter === opt.value;
                         return (
@@ -1270,12 +1279,45 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               </div>
             </div>
 
-            {/* 5. Range di date (M3 custom mini-calendar triggers + preset rapidi) */}
-            <div className="cmd-date-range-row">
-              <div className="cmd-date-inputs">
-                <div className="cmd-filter-field cmd-date-field">
-                  <span className="cmd-filter-label">Dal</span>
-                  <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+            {/* Row 2: Date Range (left) + Multi-select Meeting People (right) */}
+            <div className="cmd-filters-row-2">
+              {/* 5. Range di date */}
+              <div className="cmd-filter-field">
+                <div className="cmd-people-header-row">
+                  <span className="cmd-filter-label">Range di date</span>
+                  <div className="cmd-date-presets">
+                    <button
+                      type="button"
+                      className={`cmd-preset-btn ${dateFrom === todayIso && dateTo === todayIso ? 'active' : ''}`}
+                      onClick={() => applyDatePreset('today')}
+                    >
+                      Oggi
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('7d')}
+                    >
+                      7g
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('month')}
+                    >
+                      Mese
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('30d')}
+                    >
+                      30g
+                    </button>
+                  </div>
+                </div>
+                <div className="cmd-date-inputs">
+                  <div className="m3-dropdown-anchor cmd-date-field">
                     <button
                       type="button"
                       className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateFrom' ? 'open' : ''}`}
@@ -1292,7 +1334,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         >
                           {dateFrom
                             ? format(parseISO(dateFrom), 'd MMM yyyy', { locale: it })
-                            : 'Data inizio...'}
+                            : 'Dal...'}
                         </span>
                       </span>
                       <ChevronDown
@@ -1302,11 +1344,8 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     </button>
                     {openMenu === 'dateFrom' && renderDateCalendarPopover('dateFrom')}
                   </div>
-                </div>
 
-                <div className="cmd-filter-field cmd-date-field">
-                  <span className="cmd-filter-label">Al</span>
-                  <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <div className="m3-dropdown-anchor cmd-date-field">
                     <button
                       type="button"
                       className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateTo' ? 'open' : ''}`}
@@ -1323,7 +1362,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                         >
                           {dateTo
                             ? format(parseISO(dateTo), 'd MMM yyyy', { locale: it })
-                            : 'Data fine...'}
+                            : 'Al...'}
                         </span>
                       </span>
                       <ChevronDown
@@ -1336,120 +1375,94 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </div>
               </div>
 
-              <div className="cmd-date-presets">
-                <button
-                  type="button"
-                  className={`cmd-preset-btn ${dateFrom === todayIso && dateTo === todayIso ? 'active' : ''}`}
-                  onClick={() => applyDatePreset('today')}
-                >
-                  Oggi
-                </button>
-                <button
-                  type="button"
-                  className="cmd-preset-btn"
-                  onClick={() => applyDatePreset('7d')}
-                >
-                  7 gg
-                </button>
-                <button
-                  type="button"
-                  className="cmd-preset-btn"
-                  onClick={() => applyDatePreset('month')}
-                >
-                  Mese
-                </button>
-                <button
-                  type="button"
-                  className="cmd-preset-btn"
-                  onClick={() => applyDatePreset('30d')}
-                >
-                  30 gg
-                </button>
-              </div>
-            </div>
-
-            {/* 6. Persone riunione (Multi-select pills + autocomplete) */}
-            <div className="cmd-filter-field">
-              <div className="cmd-people-header-row">
-                <span className="cmd-filter-label">
-                  Persone riunione (organizzatore / invitati)
-                </span>
-                {selectedPeople.length >= 2 && (
-                  <div className="cmd-people-mode-toggle" role="group" aria-label="Modalità filtro persone">
-                    <button
-                      type="button"
-                      className={`cmd-mode-pill ${peopleMatchMode === 'all' ? 'active' : ''}`}
-                      onClick={() => setPeopleMatchMode('all')}
-                      title="Mostra riunioni in cui erano presenti tutte le persone selezionate"
-                    >
-                      Tutte presenti
-                    </button>
-                    <button
-                      type="button"
-                      className={`cmd-mode-pill ${peopleMatchMode === 'any' ? 'active' : ''}`}
-                      onClick={() => setPeopleMatchMode('any')}
-                      title="Mostra riunioni in cui era presente almeno una delle persone selezionate"
-                    >
-                      Almeno una
-                    </button>
-                  </div>
-                )}
-              </div>
-
-              <div className="cmd-people-multi-box">
-                {selectedPeople.map((person) => (
-                  <span key={person} className="cmd-selected-person-pill">
-                    <Users size={11} />
-                    <span>{person}</span>
-                    <button
-                      type="button"
-                      className="cmd-pill-remove-btn"
-                      aria-label={`Rimuovi ${person}`}
-                      onClick={() => removePersonFilter(person)}
-                    >
-                      <X size={11} />
-                    </button>
+              {/* 6. Persone riunione (Multi-select) */}
+              <div className="cmd-filter-field">
+                <div className="cmd-people-header-row">
+                  <span className="cmd-filter-label">
+                    Persone riunione (organizzatore / invitati)
                   </span>
-                ))}
-                <input
-                  type="text"
-                  className="cmd-people-inline-input"
-                  placeholder={
-                    selectedPeople.length > 0
-                      ? 'Aggiungi un’altra persona...'
-                      : 'Cerca o seleziona una o più persone...'
-                  }
-                  value={personInput}
-                  onChange={(e) => setPersonInput(e.target.value)}
-                  onKeyDown={(e) => {
-                    if (e.key === 'Enter' && personInput.trim()) {
-                      e.preventDefault();
-                      addPersonFilter(suggestedPeople[0] || personInput);
-                    } else if (e.key === 'Backspace' && !personInput && selectedPeople.length > 0) {
-                      setSelectedPeople((prev) => prev.slice(0, -1));
-                    }
-                  }}
-                />
-              </div>
-
-              {suggestedPeople.length > 0 && (
-                <div className="cmd-people-suggestions">
-                  <span className="cmd-filter-sublabel">
-                    <Users size={11} /> Aggiungi:
-                  </span>
-                  {suggestedPeople.map((person) => (
-                    <button
-                      key={person}
-                      type="button"
-                      className="cmd-suggestion-chip"
-                      onClick={() => addPersonFilter(person)}
+                  {selectedPeople.length >= 2 && (
+                    <div
+                      className="cmd-people-mode-toggle"
+                      role="group"
+                      aria-label="Modalità filtro persone"
                     >
-                      + {person}
-                    </button>
-                  ))}
+                      <button
+                        type="button"
+                        className={`cmd-mode-pill ${peopleMatchMode === 'all' ? 'active' : ''}`}
+                        onClick={() => setPeopleMatchMode('all')}
+                        title="Mostra riunioni in cui erano presenti tutte le persone selezionate"
+                      >
+                        Tutte
+                      </button>
+                      <button
+                        type="button"
+                        className={`cmd-mode-pill ${peopleMatchMode === 'any' ? 'active' : ''}`}
+                        onClick={() => setPeopleMatchMode('any')}
+                        title="Mostra riunioni in cui era presente almeno una delle persone selezionate"
+                      >
+                        Almeno una
+                      </button>
+                    </div>
+                  )}
                 </div>
-              )}
+
+                <div className="cmd-people-multi-box">
+                  {selectedPeople.map((person) => (
+                    <span key={person} className="cmd-selected-person-pill">
+                      <Users size={11} />
+                      <span>{person}</span>
+                      <button
+                        type="button"
+                        className="cmd-pill-remove-btn"
+                        aria-label={`Rimuovi ${person}`}
+                        onClick={() => removePersonFilter(person)}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    className="cmd-people-inline-input"
+                    placeholder={
+                      selectedPeople.length > 0
+                        ? 'Aggiungi persona...'
+                        : 'Cerca o seleziona una o più persone...'
+                    }
+                    value={personInput}
+                    onChange={(e) => setPersonInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && personInput.trim()) {
+                        e.preventDefault();
+                        addPersonFilter(suggestedPeople[0] || personInput);
+                      } else if (e.key === 'Backspace' && !personInput && selectedPeople.length > 0) {
+                        setSelectedPeople((prev) => prev.slice(0, -1));
+                      }
+                    }}
+                  />
+                </div>
+              </div>
             </div>
+
+            {/* Single compact horizontally scrollable people suggestions row */}
+            {suggestedPeople.length > 0 && (
+              <div className="cmd-people-suggestions">
+                <span className="cmd-filter-sublabel">
+                  <Users size={11} /> Aggiungi:
+                </span>
+                {suggestedPeople.map((person) => (
+                  <button
+                    key={person}
+                    type="button"
+                    className="cmd-suggestion-chip"
+                    onClick={() => addPersonFilter(person)}
+                  >
+                    + {person}
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         )}
 
