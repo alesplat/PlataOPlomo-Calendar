@@ -1513,6 +1513,13 @@ export async function webFetchCalendarEvents(
             organizer: fromDesc.organizer || nativeOrganizer,
             attendees: reqList,
             optionalAttendees: optList,
+            calendarId: cal.id,
+            calendarName:
+              typeof data.summary === 'string' && data.summary.trim()
+                ? data.summary.trim()
+                : cal.id === 'primary'
+                  ? 'Calendario principale'
+                  : cal.id,
           });
         }
         return items;
@@ -1581,6 +1588,8 @@ export async function webFetchCalendarEvents(
             organizer: msOrganizer,
             attendees: msReq,
             optionalAttendees: msOpt,
+            calendarId: 'ms_teams',
+            calendarName: 'Microsoft Teams',
           });
         }
       }

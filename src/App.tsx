@@ -3440,10 +3440,21 @@ export const App: React.FC = () => {
 
       {showSearch && (
         <CommandPaletteModal
-          notes={notes}
-          sections={sections}
+          notes={allNotes}
+          sections={allSections}
+          environments={environments}
+          activeEnvironmentId={activeEnvironment.id}
+          defaultEnvironmentId={DEFAULT_ENVIRONMENT_ID}
+          events={visibleEvents}
+          availableGoogleCalendars={availableGoogleCalendars}
+          globalGoogleCalendars={googleCalendars}
+          eventTitleOverrides={eventTitleOverrides}
           onClose={() => setShowSearch(false)}
-          onJumpToNote={(n, q) => {
+          onJumpToNote={(n, q, targetEnvId) => {
+            if (targetEnvId && targetEnvId !== activeEnvironment.id) {
+              userSwitchedEnvInSessionRef.current = true;
+              setActiveEnvironmentId(targetEnvId);
+            }
             setIsTrashView(false);
             setActiveSectionId(n.sectionId);
             setSelectedDateIso(n.dateIso);
@@ -3455,6 +3466,18 @@ export const App: React.FC = () => {
               query: (q || '').trim(),
               token: Date.now(),
             });
+          }}
+          onJumpToEvent={(ev, targetEnvId) => {
+            if (targetEnvId && targetEnvId !== activeEnvironment.id) {
+              userSwitchedEnvInSessionRef.current = true;
+              setActiveEnvironmentId(targetEnvId);
+            }
+            setIsTrashView(false);
+            setActiveSectionId('giornata');
+            setSelectedDateIso(ev.dateIso);
+            setActiveNoteId(null);
+            setMobileNavOpen(false);
+            setMobileEditorOpen(false);
           }}
         />
       )}
