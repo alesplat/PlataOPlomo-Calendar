@@ -211,7 +211,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   const [envFilter, setEnvFilter] = useState<string>(activeEnvironmentId);
   const [sectionFilter, setSectionFilter] = useState<string>('__all__');
   const [noteFilter, setNoteFilter] = useState<string>('__all__');
-  const [calendarFilter, setCalendarFilter] = useState<string>('__all__');
+  const [selectedCalendars, setSelectedCalendars] = useState<string[]>([]);
   const [dateFrom, setDateFrom] = useState<string>('');
   const [dateTo, setDateTo] = useState<string>('');
   const [calMonthDate, setCalMonthDate] = useState<Date>(() => new Date());
@@ -328,48 +328,47 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     }
   }, [scopedNotesForPicker, noteFilter]);
 
-  // Calendar options: user's real Google Calendars (name + color) + official Microsoft Teams API only if connected
+  // Calendar options: ONLY calendars imported in the selected environment(s) (with real name + color)
   const calendarFilterOptions = useMemo(() => {
-    const opts: Array<{ value: string; label: string; color?: string }> = [
-      { value: '__all__', label: 'Tutti i calendari' },
-    ];
+    const opts: Array<{ value: string; label: string; color?: string }> = [];
     const seenCalIds = new Set<string>();
+    const targetEnvs =
+      envFilter === '__all__'
+        ? environments
+        : environments.filter((e) => e.id === envFilter);
 
-    if (availableGoogleCalendars.length > 0) {
-      for (const cal of availableGoogleCalendars) {
+    for (const env of targetEnvs) {
+      const cals =
+        env.googleCalendars !== undefined
+          ? env.googleCalendars
+          : env.id === defaultEnvironmentId
+            ? globalGoogleCalendars
+            : [];
+      for (const cal of cals) {
         if (seenCalIds.has(cal.id)) continue;
         seenCalIds.add(cal.id);
+        const meta = availableGoogleCalendars.find(
+          (c) => c.id === cal.id || (cal.id === 'primary' && c.primary)
+        );
+        const name =
+          meta?.summary ||
+          googleCalNameById.get(cal.id) ||
+          (cal.id === 'primary' ? 'Calendario principale' : cal.id);
         opts.push({
           value: `cal:${cal.id}`,
-          label: cal.summary || (cal.primary ? 'Calendario principale' : cal.id),
-          color: cal.backgroundColor,
+          label: name,
+          color: meta?.backgroundColor,
         });
-      }
-    } else {
-      const targetEnvs =
-        envFilter === '__all__'
-          ? environments
-          : environments.filter((e) => e.id === envFilter);
-      for (const env of targetEnvs) {
-        const cals =
-          env.googleCalendars !== undefined
-            ? env.googleCalendars
-            : env.id === defaultEnvironmentId
-              ? globalGoogleCalendars
-              : [];
-        for (const cal of cals) {
-          if (seenCalIds.has(cal.id)) continue;
-          seenCalIds.add(cal.id);
-          const name =
-            googleCalNameById.get(cal.id) ||
-            (cal.id === 'primary' ? 'Calendario principale' : cal.id);
-          opts.push({ value: `cal:${cal.id}`, label: name });
-        }
       }
     }
 
+    const teamsImportedInScope = targetEnvs.some((e) => e.includeTeams !== false);
     const hasOfficialTeamsEvents = events.some((ev) => ev.id.startsWith('teams_'));
-    if ((microsoftConnected || hasOfficialTeamsEvents) && !seenCalIds.has('ms_teams')) {
+    if (
+      teamsImportedInScope &&
+      (microsoftConnected || hasOfficialTeamsEvents) &&
+      !seenCalIds.has('ms_teams')
+    ) {
       seenCalIds.add('ms_teams');
       opts.push({
         value: 'cal:ms_teams',
@@ -391,13 +390,18 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   ]);
 
   useEffect(() => {
-    if (
-      calendarFilter !== '__all__' &&
-      !calendarFilterOptions.some((o) => o.value === calendarFilter)
-    ) {
-      setCalendarFilter('__all__');
-    }
-  }, [calendarFilterOptions, calendarFilter]);
+    const valid = new Set(calendarFilterOptions.map((o) => o.value));
+    setSelectedCalendars((prev) => {
+      const next = prev.filter((v) => valid.has(v));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [calendarFilterOptions]);
+
+  const toggleCalendarSelection = (val: string) => {
+    setSelectedCalendars((prev) =>
+      prev.includes(val) ? prev.filter((v) => v !== val) : [...prev, val]
+    );
+  };
 
   // Unique people across scoped notes & events for multi-select suggestions
   const knownPeople = useMemo(() => {
@@ -493,7 +497,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     if (envFilter !== activeEnvironmentId) count += 1;
     if (sectionFilter !== '__all__') count += 1;
     if (noteFilter !== '__all__') count += 1;
-    if (calendarFilter !== '__all__') count += 1;
+    if (selectedCalendars.length > 0) count += 1;
     if (dateFrom || dateTo) count += 1;
     if (selectedPeople.length > 0 || personInput.trim()) count += 1;
     return count;
@@ -502,7 +506,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     activeEnvironmentId,
     sectionFilter,
     noteFilter,
-    calendarFilter,
+    selectedCalendars,
     dateFrom,
     dateTo,
     selectedPeople,
@@ -513,7 +517,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     setEnvFilter(activeEnvironmentId);
     setSectionFilter('__all__');
     setNoteFilter('__all__');
-    setCalendarFilter('__all__');
+    setSelectedCalendars([]);
     setDateFrom('');
     setDateTo('');
     setSelectedPeople([]);
@@ -546,6 +550,12 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     ];
     const items: SearchResultItem[] = [];
     const linkedEventIdsInNotes = new Set<string>();
+
+    const matchesSelectedCalendars = (ev: CalendarEvent | null | undefined): boolean => {
+      if (selectedCalendars.length === 0) return true;
+      if (!ev) return false;
+      return selectedCalendars.some((f) => matchesCalendarFilter(ev, f));
+    };
 
     const matchesDateRange = (primaryIso: string, extraIsos: string[] = []): boolean => {
       if (!dateFrom && !dateTo) return true;
@@ -610,21 +620,23 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           }
         : null;
 
-      if (
-        mergedEv &&
-        n.sectionId === 'giornata' &&
-        !isCalendarEventEnabledInEnvironment(
-          mergedEv,
-          envMap.get(nEnvId),
-          defaultEnvironmentId,
-          globalGoogleCalendars,
-          availableGoogleCalendars
-        )
-      ) {
-        continue;
+      const envObjForNote = envMap.get(nEnvId);
+      if (mergedEv && n.sectionId === 'giornata') {
+        if (envObjForNote?.hiddenEventIds?.includes(mergedEv.id)) continue;
+        if (
+          !isCalendarEventEnabledInEnvironment(
+            mergedEv,
+            envObjForNote,
+            defaultEnvironmentId,
+            globalGoogleCalendars,
+            availableGoogleCalendars
+          )
+        ) {
+          continue;
+        }
       }
 
-      if (!matchesCalendarFilter(mergedEv, calendarFilter)) continue;
+      if (!matchesSelectedCalendars(mergedEv)) continue;
 
       const embeddedDates = extractEmbeddedDateIsos(n.contentHtml);
       if (!matchesDateRange(n.dateIso, embeddedDates)) continue;
@@ -658,7 +670,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
         if (!hit) continue;
       }
 
-      const envObj = envMap.get(nEnvId);
+      const envObj = envObjForNote;
       const resolvedBadge = mergedEv
         ? resolveCalendarBadge(mergedEv, availableGoogleCalendars)
         : undefined;
@@ -699,7 +711,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
       const activeEnvObj = envMap.get(activeEnvironmentId);
       for (const ev of events) {
         if (linkedEventIdsInNotes.has(ev.id)) continue;
-        if (!matchesCalendarFilter(ev, calendarFilter)) continue;
+        if (!matchesSelectedCalendars(ev)) continue;
         if (!matchesDateRange(ev.dateIso)) continue;
 
         const people = getEventAllPeople(ev);
@@ -754,7 +766,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     envFilter,
     sectionFilter,
     noteFilter,
-    calendarFilter,
+    selectedCalendars,
     dateFrom,
     dateTo,
     activeEnvironmentId,
@@ -799,8 +811,17 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     );
   }, [noteFilter, notes, eventTitleOverrides]);
 
+  const selectedCalendarOptions = useMemo(
+    () => calendarFilterOptions.filter((o) => selectedCalendars.includes(o.value)),
+    [calendarFilterOptions, selectedCalendars]
+  );
+
   const activeCalendarLabel =
-    calendarFilterOptions.find((o) => o.value === calendarFilter)?.label || 'Tutti i calendari';
+    selectedCalendarOptions.length === 0
+      ? 'Tutti i calendari'
+      : selectedCalendarOptions.length === 1
+        ? selectedCalendarOptions[0].label
+        : `${selectedCalendarOptions.length} calendari`;
 
   const isGlobalEnv = envFilter === '__all__';
 
@@ -988,17 +1009,25 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
               </button>
             )}
 
-            {calendarFilter !== '__all__' && (
+            {selectedCalendarOptions.map((calOpt) => (
               <button
+                key={calOpt.value}
                 type="button"
                 className="cmd-chip active"
-                onClick={() => setCalendarFilter('__all__')}
+                onClick={() => toggleCalendarSelection(calOpt.value)}
               >
-                <Calendar size={11} />
-                <span>{activeCalendarLabel}</span>
+                {calOpt.color ? (
+                  <span
+                    className="section-dot"
+                    style={{ background: calOpt.color, width: 7, height: 7, flexShrink: 0 }}
+                  />
+                ) : (
+                  <Calendar size={11} />
+                )}
+                <span>{calOpt.label}</span>
                 <X size={11} />
               </button>
-            )}
+            ))}
 
             {(dateFrom || dateTo) && (
               <button
@@ -1273,7 +1302,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                 </div>
               </div>
 
-              {/* 4. Calendario / Tipo evento */}
+              {/* 4. Calendario / Tipo evento (multi-select solo calendari importati) */}
               <div className="cmd-filter-field">
                 <span className="cmd-filter-label">Calendario / Evento</span>
                 <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
@@ -1285,17 +1314,31 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     onClick={() => setOpenMenu((cur) => (cur === 'calendar' ? null : 'calendar'))}
                   >
                     <span className="cmd-m3-select-left">
-                      {(() => {
-                        const selOpt = calendarFilterOptions.find((o) => o.value === calendarFilter);
-                        return selOpt?.color ? (
-                          <span
-                            className="section-dot"
-                            style={{ background: selOpt.color, width: 8, height: 8, flexShrink: 0 }}
-                          />
-                        ) : (
-                          <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
-                        );
-                      })()}
+                      {selectedCalendarOptions.length === 0 ? (
+                        <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      ) : (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {selectedCalendarOptions.slice(0, 3).map((opt) => (
+                            <span
+                              key={opt.value}
+                              className="section-dot"
+                              style={{
+                                background: opt.color || 'var(--accent)',
+                                width: 8,
+                                height: 8,
+                                flexShrink: 0,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
                       <span className="m3-select-trigger-label">{activeCalendarLabel}</span>
                     </span>
                     <ChevronDown
@@ -1307,34 +1350,70 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
                     <div
                       className="m3-dropdown-menu right-aligned cmd-filter-dropdown"
                       role="listbox"
+                      aria-multiselectable="true"
                     >
-                      {calendarFilterOptions.map((opt) => {
-                        const isSel = calendarFilter === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="option"
-                            aria-selected={isSel}
-                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
-                            onClick={() => {
-                              setCalendarFilter(opt.value);
-                              setOpenMenu(null);
-                            }}
-                          >
-                            <span className="m3-dropdown-item-main">
-                              {opt.color && (
-                                <span
-                                  className="section-dot"
-                                  style={{ background: opt.color, width: 8, height: 8, flexShrink: 0 }}
-                                />
-                              )}
-                              <span>{opt.label}</span>
-                            </span>
-                            {isSel && <Check size={13} className="m3-dropdown-check" />}
-                          </button>
-                        );
-                      })}
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selectedCalendars.length === 0}
+                        className={`m3-dropdown-item ${selectedCalendars.length === 0 ? 'selected' : ''}`}
+                        onClick={() => {
+                          setSelectedCalendars([]);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Calendar size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                          <span>Tutti i calendari</span>
+                        </span>
+                        {selectedCalendars.length === 0 && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+
+                      {calendarFilterOptions.length === 0 ? (
+                        <div className="m3-dropdown-empty">
+                          Nessun calendario importato in questo ambiente
+                        </div>
+                      ) : (
+                        <>
+                          <div className="sync-copies-divider" />
+                          {calendarFilterOptions.map((opt) => {
+                            const isSel = selectedCalendars.includes(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="option"
+                                aria-selected={isSel}
+                                className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                                onClick={() => toggleCalendarSelection(opt.value)}
+                              >
+                                <span className="m3-dropdown-item-main">
+                                  <span
+                                    className={`link-sync-check ${isSel ? 'checked' : ''}`}
+                                    style={{ width: 15, height: 15, flexShrink: 0 }}
+                                  >
+                                    {isSel && <Check size={10} strokeWidth={3} />}
+                                  </span>
+                                  {opt.color && (
+                                    <span
+                                      className="section-dot"
+                                      style={{
+                                        background: opt.color,
+                                        width: 8,
+                                        height: 8,
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                  )}
+                                  <span>{opt.label}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
                     </div>
                   )}
                 </div>

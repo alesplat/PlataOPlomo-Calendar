@@ -1091,9 +1091,33 @@ export const App: React.FC = () => {
       const nextIds = new Set(next.map((c) => c.id));
       const addedCal = next.find((c) => !prevIds.has(c.id));
       const removedCal = activeEnvGoogleCalendars.find((c) => !nextIds.has(c.id));
-      const changedCal = addedCal || removedCal;
 
-      const applyCalendarChange = (restoreHiddenIds: string[] = []) => {
+      const restoreTrashedNotesForCalendar = async (calId: string) => {
+        const trashedToRestore = allNotesRef.current.filter(
+          (n) =>
+            n.deleted &&
+            getNoteEnvironmentId(n) === activeEnvironment.id &&
+            n.linkedEvent &&
+            eventIdBelongsToCalendar(
+              n.linkedEvent.id,
+              calId,
+              availableGoogleCalendars,
+              allNotesRef.current
+            )
+        );
+        if (trashedToRestore.length === 0) return 0;
+        for (const n of trashedToRestore) {
+          await backend.restoreNote(n.id);
+        }
+        const refreshed = await backend.listAllNotes();
+        setAllNotes(sortNotesDeterministic(refreshed));
+        return trashedToRestore.length;
+      };
+
+      const applyCalendarChange = async (
+        restoreHiddenIds: string[] = [],
+        alsoRestoreTrashedForCalId?: string
+      ) => {
         const restoreSet = new Set(restoreHiddenIds);
         const nextHidden =
           restoreSet.size > 0
@@ -1123,6 +1147,9 @@ export const App: React.FC = () => {
         } else {
           backend.patchUiSettings({ environments: nextEnvs });
         }
+        if (alsoRestoreTrashedForCalId) {
+          await restoreTrashedNotesForCalendar(alsoRestoreTrashedForCalId).catch(() => 0);
+        }
         scheduleDriveSync();
         if (restoreSet.size > 0) {
           showToast(
@@ -1131,38 +1158,57 @@ export const App: React.FC = () => {
         }
       };
 
-      if (changedCal) {
+      // Removing a calendar: apply immediately and auto-restore any trashed notes of that calendar
+      // (while keeping hiddenEventIds so re-adding later asks whether to restore them).
+      if (removedCal && !addedCal) {
+        void applyCalendarChange([], removedCal.id);
+        return;
+      }
+
+      // Re-adding a calendar: ask whether to restore previously hidden events
+      if (addedCal) {
         const matchingHidden = activeEnvHiddenEventIdsRef.current.filter((evId) =>
-          eventIdBelongsToCalendar(evId, changedCal.id, availableGoogleCalendars, allNotesRef.current)
+          eventIdBelongsToCalendar(evId, addedCal.id, availableGoogleCalendars, allNotesRef.current)
         );
-        if (matchingHidden.length > 0) {
+        const matchingTrashedCount = allNotesRef.current.filter(
+          (n) =>
+            n.deleted &&
+            getNoteEnvironmentId(n) === activeEnvironment.id &&
+            n.linkedEvent &&
+            eventIdBelongsToCalendar(
+              n.linkedEvent.id,
+              addedCal.id,
+              availableGoogleCalendars,
+              allNotesRef.current
+            )
+        ).length;
+        const totalHidden = Math.max(matchingHidden.length, matchingTrashedCount);
+
+        if (totalHidden > 0) {
           const calInfo = availableGoogleCalendars.find(
-            (c) => c.id === changedCal.id || (changedCal.id === 'primary' && c.primary)
+            (c) => c.id === addedCal.id || (addedCal.id === 'primary' && c.primary)
           );
           const calName =
             calInfo?.summary ||
-            (changedCal.id === 'primary' ? 'Calendario principale' : changedCal.id);
-          const countLabel =
-            matchingHidden.length === 1
-              ? '1 evento nascosto'
-              : `${matchingHidden.length} eventi nascosti`;
-          const isAdding = Boolean(addedCal);
+            (addedCal.id === 'primary' ? 'Calendario principale' : addedCal.id);
+          const countPhrase =
+            totalHidden === 1
+              ? "c'è 1 evento nascosto"
+              : `ci sono ${totalHidden} eventi nascosti`;
           setConfirmDialog({
             title: `Ripristinare gli eventi nascosti di «${calName}»?`,
-            message: isAdding
-              ? `Nell'ambiente «${activeEnvironment.name}» hai ${countLabel} in precedenza per il calendario «${calName}». Vuoi ripristinarli così tornano visibili?`
-              : `Stai rimuovendo il calendario «${calName}» dall'ambiente «${activeEnvironment.name}». Ci sono ${countLabel} in precedenza: vuoi ripristinarli così se lo riattiverai in futuro rivedrai tutti gli eventi?`,
+            message: `Stai riaggiungendo il calendario «${calName}» nell'ambiente «${activeEnvironment.name}». Nell'ambiente ${countPhrase} in precedenza: vuoi ripristinarli così rivedi tutti gli eventi?`,
             confirmLabel: 'Ripristina eventi nascosti',
             secondaryLabel: 'Mantieni nascosti',
             danger: false,
-            onConfirm: () => applyCalendarChange(matchingHidden),
-            onSecondary: () => applyCalendarChange([]),
+            onConfirm: () => void applyCalendarChange(matchingHidden, addedCal.id),
+            onSecondary: () => void applyCalendarChange([]),
           });
           return;
         }
       }
 
-      applyCalendarChange([]);
+      void applyCalendarChange([]);
     },
     [
       activeEnvGoogleCalendars,
@@ -1170,6 +1216,7 @@ export const App: React.FC = () => {
       activeEnvironment.id,
       activeEnvironment.name,
       availableGoogleCalendars,
+      getNoteEnvironmentId,
       scheduleDriveSync,
       showToast,
     ]
@@ -1449,21 +1496,25 @@ export const App: React.FC = () => {
   const isGiornataActive = isPinnedSection(activeSection);
 
   const notesInActiveSection = useMemo(() => {
+    const hiddenSet =
+      activeEnvHiddenEventIds.length > 0 ? new Set(activeEnvHiddenEventIds) : null;
     const list = notes.filter((n) => {
       if (n.sectionId !== activeSection.id) return false;
       if (isGiornataActive) {
         if ((n.environmentId || DEFAULT_ENVIRONMENT_ID) !== activeEnvironment.id) return false;
-        if (
-          n.linkedEvent &&
-          !isCalendarEventEnabledInEnvironment(
-            n.linkedEvent,
-            activeEnvironment,
-            DEFAULT_ENVIRONMENT_ID,
-            googleCalendars,
-            availableGoogleCalendars
-          )
-        ) {
-          return false;
+        if (n.linkedEvent) {
+          if (hiddenSet && hiddenSet.has(n.linkedEvent.id)) return false;
+          if (
+            !isCalendarEventEnabledInEnvironment(
+              n.linkedEvent,
+              activeEnvironment,
+              DEFAULT_ENVIRONMENT_ID,
+              googleCalendars,
+              availableGoogleCalendars
+            )
+          ) {
+            return false;
+          }
         }
         return true;
       }
@@ -1488,6 +1539,7 @@ export const App: React.FC = () => {
     activeSection.id,
     isGiornataActive,
     activeEnvironment,
+    activeEnvHiddenEventIds,
     googleCalendars,
     availableGoogleCalendars,
   ]);
