@@ -267,6 +267,17 @@ function normalizeEnvironments(raw: unknown): WorkspaceEnvironment[] {
     if (Array.isArray(obj.googleCalendars)) {
       env.googleCalendars = normalizeGoogleCalendars(obj.googleCalendars, []);
     }
+    if (Array.isArray(obj.hiddenEventIds)) {
+      env.hiddenEventIds = Array.from(
+        new Set(obj.hiddenEventIds.filter((eid): eid is string => typeof eid === 'string' && Boolean(eid)))
+      );
+    }
+    if (obj.eventTitleOverrides && typeof obj.eventTitleOverrides === 'object') {
+      env.eventTitleOverrides = { ...obj.eventTitleOverrides };
+    }
+    if (obj.eventTimeOverrides && typeof obj.eventTimeOverrides === 'object') {
+      env.eventTimeOverrides = { ...obj.eventTimeOverrides };
+    }
     out.push(env);
   }
   return out.length > 0 ? out : DEFAULT_ENVIRONMENTS.map((e) => ({ ...e }));
@@ -1082,17 +1093,51 @@ export const backend = {
     recordPurgedIds([], [noteId]);
   },
 
-  async emptyTrash(): Promise<void> {
+  async emptyTrash(environmentId?: string): Promise<void> {
     if (isTauriRuntime()) {
-      return invoke<void>('empty_trash');
+      if (!environmentId) {
+        return invoke<void>('empty_trash');
+      }
+      const [allSecs, allNts] = await Promise.all([
+        invoke<Section[]>('list_all_sections'),
+        invoke<Note[]>('list_all_notes'),
+      ]);
+      const secEnvMap = new Map(
+        allSecs.map((s) => [s.id, s.environmentId || DEFAULT_ENVIRONMENT_ID])
+      );
+      for (const s of allSecs) {
+        if (
+          s.deleted &&
+          !s.isDefault &&
+          s.id !== 'giornata' &&
+          (s.environmentId || DEFAULT_ENVIRONMENT_ID) === environmentId
+        ) {
+          await invoke<void>('permanently_delete_section', { sectionId: s.id });
+        }
+      }
+      for (const n of allNts) {
+        const noteEnv =
+          n.sectionId === 'giornata'
+            ? n.environmentId || DEFAULT_ENVIRONMENT_ID
+            : secEnvMap.get(n.sectionId) || n.environmentId || DEFAULT_ENVIRONMENT_ID;
+        if (n.deleted && noteEnv === environmentId) {
+          await invoke<void>('permanently_delete_note', { noteId: n.id });
+        }
+      }
+      return;
     }
     hydrateWebStoreIfNeeded();
     const purgedSecIds: string[] = [];
     const purgedNoteIds: string[] = [];
+    const secEnvMap = new Map(
+      memSections.map((s) => [s.id, s.environmentId || DEFAULT_ENVIRONMENT_ID])
+    );
 
     const keptSecs: Section[] = [];
     for (const s of memSections) {
-      if (s.deleted && !s.isDefault && s.id !== 'giornata') {
+      const envMatch =
+        !environmentId || (s.environmentId || DEFAULT_ENVIRONMENT_ID) === environmentId;
+      if (s.deleted && !s.isDefault && s.id !== 'giornata' && envMatch) {
         purgedSecIds.push(s.id);
       } else {
         keptSecs.push(s);
@@ -1100,7 +1145,12 @@ export const backend = {
     }
     const keptNotes: Note[] = [];
     for (const n of memNotes) {
-      if (n.deleted) {
+      const noteEnv =
+        n.sectionId === 'giornata'
+          ? n.environmentId || DEFAULT_ENVIRONMENT_ID
+          : secEnvMap.get(n.sectionId) || n.environmentId || DEFAULT_ENVIRONMENT_ID;
+      const envMatch = !environmentId || noteEnv === environmentId;
+      if (n.deleted && envMatch) {
         purgedNoteIds.push(n.id);
       } else {
         keptNotes.push(n);

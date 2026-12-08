@@ -121,6 +121,12 @@ export interface WorkspaceEnvironment {
   googleCalendars?: SelectedGoogleCalendar[];
   /** Whether direct Microsoft Teams OAuth events are included in this environment */
   includeTeams?: boolean;
+  /** Calendar event IDs hidden/deleted in this environment only */
+  hiddenEventIds?: string[];
+  /** Local event title overrides scoped to this environment */
+  eventTitleOverrides?: Record<string, string>;
+  /** Local event time overrides scoped to this environment */
+  eventTimeOverrides?: Record<string, EventTimeOverride>;
 }
 
 export interface UiSettings {

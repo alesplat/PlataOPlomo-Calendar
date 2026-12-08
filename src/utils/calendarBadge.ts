@@ -1,5 +1,5 @@
 import type React from 'react';
-import type { CalendarEvent, GoogleCalendarInfo } from '../types';
+import type { CalendarEvent, GoogleCalendarInfo, Note } from '../types';
 
 export const OFFICIAL_TEAMS_COLOR = '#6264A7';
 
@@ -25,18 +25,38 @@ export function findGoogleCalendarForEvent(
     if (exact) return exact;
   }
   if (ev.id.startsWith('gcal_')) {
-    const rest = ev.id.slice(5);
-    if (!rest.includes('_')) {
-      const primary = availableGoogleCalendars.find((c) => c.id === 'primary' || c.primary);
-      if (primary) return primary;
-    } else {
-      const matched = availableGoogleCalendars.find(
-        (c) => !c.primary && c.id !== 'primary' && ev.id.startsWith(`gcal_${c.id.slice(0, 10)}_`)
-      );
-      if (matched) return matched;
-    }
+    const matchedSecondary = availableGoogleCalendars.find(
+      (c) => !c.primary && c.id !== 'primary' && ev.id.startsWith(`gcal_${c.id.slice(0, 10)}_`)
+    );
+    if (matchedSecondary) return matchedSecondary;
+    const primary = availableGoogleCalendars.find((c) => c.id === 'primary' || c.primary);
+    if (primary) return primary;
   }
   return undefined;
+}
+
+export function eventIdBelongsToCalendar(
+  eventId: string,
+  calId: string,
+  availableGoogleCalendars: GoogleCalendarInfo[] = [],
+  notes: Note[] = []
+): boolean {
+  for (const n of notes) {
+    if (n.linkedEvent?.id === eventId && n.linkedEvent.calendarId) {
+      return n.linkedEvent.calendarId === calId;
+    }
+  }
+  if (calId === 'ms_teams') {
+    return eventId.startsWith('teams_');
+  }
+  if (calId !== 'primary') {
+    return eventId.startsWith(`gcal_${calId.slice(0, 10)}_`);
+  }
+  if (!eventId.startsWith('gcal_')) return false;
+  const matchesOther = availableGoogleCalendars.some(
+    (c) => !c.primary && c.id !== 'primary' && eventId.startsWith(`gcal_${c.id.slice(0, 10)}_`)
+  );
+  return !matchesOther;
 }
 
 export function buildCalendarBadgeStyle(color?: string): React.CSSProperties | undefined {
