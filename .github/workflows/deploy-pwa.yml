@@ -2,7 +2,7 @@ name: Deploy Giorno PWA to GitHub Pages
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 permissions:
@@ -21,19 +21,80 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     runs-on: ubuntu-latest
     steps:
-      - name: Checkout repository
+      - name: Checkout main (production)
         uses: actions/checkout@v4
+        with:
+          ref: main
+          path: main-src
+
+      - name: Check if dev branch exists
+        id: check-dev
+        run: |
+          if git -C main-src ls-remote --exit-code --heads origin dev >/dev/null 2>&1; then
+            echo "exists=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "exists=false" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Checkout dev (preview)
+        if: steps.check-dev.outputs.exists == 'true'
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          path: dev-src
 
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
           node-version: 22
 
-      - name: Install dependencies
-        run: npm install
+      - name: Build main (/)
+        working-directory: main-src
+        run: |
+          npm install
+          npm run build
 
-      - name: Build PWA
-        run: npm run build
+      - name: Build dev (/dev/)
+        if: steps.check-dev.outputs.exists == 'true'
+        working-directory: dev-src
+        run: |
+          npm install
+          npm run build
+
+      - name: Assemble GitHub Pages site
+        run: |
+          mkdir -p site
+          cp -r main-src/dist/. site/
+          if [ -d dev-src/dist ]; then
+            mkdir -p site/dev
+            cp -r dev-src/dist/. site/dev/
+            node -e '
+              const fs = require("fs");
+              const mPath = "site/dev/manifest.webmanifest";
+              if (fs.existsSync(mPath)) {
+                const m = JSON.parse(fs.readFileSync(mPath, "utf8"));
+                m.name = "Giorno Dev — Test";
+                m.short_name = "Giorno Dev";
+                fs.writeFileSync(mPath, JSON.stringify(m, null, 2));
+              }
+              const hPath = "site/dev/index.html";
+              if (fs.existsSync(hPath)) {
+                let html = fs.readFileSync(hPath, "utf8");
+                html = html.replace(/<title>[^<]*<\/title>/, "<title>Giorno Dev — Test</title>");
+                fs.writeFileSync(hPath, html);
+              }
+              const swPath = "site/dev/sw.js";
+              if (fs.existsSync(swPath)) {
+                let sw = fs.readFileSync(swPath, "utf8");
+                sw = sw.replace(/giorno-pwa-/g, "giorno-dev-");
+                sw = sw.replace(
+                  "keys.filter((k) => k !== CACHE_NAME)",
+                  "keys.filter((k) => k.startsWith(\x27giorno-dev-\x27) && k !== CACHE_NAME)"
+                );
+                fs.writeFileSync(swPath, sw);
+              }
+            '
+          fi
 
       - name: Setup Pages
         uses: actions/configure-pages@v5
@@ -41,7 +102,7 @@ jobs:
       - name: Upload Pages artifact
         uses: actions/upload-pages-artifact@v3
         with:
-          path: ./dist
+          path: ./site
 
       - name: Deploy to GitHub Pages
         id: deployment
