@@ -278,11 +278,28 @@ export const App: React.FC = () => {
             ) as HTMLElement | null;
             if (scroller) {
               const sRect = scroller.getBoundingClientRect();
-              const aRect = active.getBoundingClientRect();
-              const desiredTop = sRect.top + Math.min(90, sRect.height * 0.3);
-              const diff = aRect.top - desiredTop;
-              if (aRect.bottom > sRect.bottom - 16 || aRect.top < sRect.top + 8) {
-                scroller.scrollTop += diff;
+              const card = active.closest('.giornata-note-card, .giornata-event-card') as HTMLElement | null;
+              const targetEl = card || active;
+              const aRect = targetEl.getBoundingClientRect();
+              const stickyHeader = scroller.parentElement?.querySelector(
+                '.giornata-sticky-header'
+              ) as HTMLElement | null;
+              const topSafe = stickyHeader
+                ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - sRect.top) + 44
+                : 12;
+              const visibleTop = sRect.top + topSafe;
+              const visibleBottom = sRect.bottom - 14;
+              let diff = 0;
+              if (aRect.bottom > visibleBottom) {
+                diff = aRect.bottom - visibleBottom;
+              } else if (aRect.top < visibleTop) {
+                diff = aRect.top - visibleTop;
+              }
+              if (Math.abs(diff) > 2) {
+                scroller.scrollTo({
+                  top: Math.max(0, scroller.scrollTop + diff),
+                  behavior: 'smooth',
+                });
               }
             }
           }

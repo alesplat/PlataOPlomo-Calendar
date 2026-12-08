@@ -5718,7 +5718,6 @@ body.is-resizing-pane * {
   background: var(--surface-sheet);
   padding: 8px 2px 7px;
   margin: -12px -2px 2px;
-  border-bottom: 1px solid color-mix(in srgb, var(--outline-subtle) 65%, transparent);
   border-radius: 0;
 }
 
@@ -5928,7 +5927,7 @@ body.is-resizing-pane * {
 
 /* ==================== MOBILE FONT TUNING & iOS KEYBOARD TOOLBAR VISIBILITY ==================== */
 @media (max-width: 768px) {
-  /* Fit .app-shell to exact iOS visualViewport via GPU transform so formatting toolbar stays pinned below Dynamic Island */
+  /* Fit .app-shell to exact iOS visualViewport via GPU transform so headers & toolbar stay pinned below Dynamic Island */
   .app-shell {
     top: 0;
     left: 0;
@@ -5936,10 +5935,11 @@ body.is-resizing-pane * {
     bottom: auto;
     height: var(--vvh, 100dvh);
     transform: translateY(var(--vvt, 0px));
+    transition: height 0.18s cubic-bezier(0.22, 1, 0.36, 1);
     will-change: transform, height;
   }
 
-  /* When virtual keyboard is open on iPhone, keep app below Dynamic Island/status bar and pin formatting toolbar right at top */
+  /* When virtual keyboard is open on iPhone, keep app below Dynamic Island/status bar and keep Giornata & NoteEditor headers visible */
   html.mobile-kbd-open .app-shell {
     padding-top: env(safe-area-inset-top);
   }
@@ -5953,21 +5953,7 @@ body.is-resizing-pane * {
     overflow: hidden;
     border: none;
     pointer-events: none;
-  }
-
-  html.mobile-kbd-open .giornata-header-bar,
-  html.mobile-kbd-open .giornata-header-left,
-  html.mobile-kbd-open .editor-breadcrumb-row,
-  html.mobile-kbd-open .editor-meta-row {
-    display: none !important;
-  }
-
-  html.mobile-kbd-open .editor-header {
-    padding: 6px 14px 4px;
-  }
-
-  html.mobile-kbd-open .giornata-sticky-header {
-    padding: 5px 10px 5px;
+    transition: height 0.2s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.16s ease;
   }
 
   /* Extra bottom scroll space while keyboard is open so even the very last note scrolls cleanly above keyboard */

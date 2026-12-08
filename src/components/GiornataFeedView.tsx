@@ -1426,7 +1426,38 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setToolbarTick((t) => t + 1);
   };
 
+  const scrollNoteCardAboveKeyboard = useCallback((noteId: string, smooth = true) => {
+    const scroller = feedScrollRef.current;
+    const card = noteCardRefs.current.get(noteId);
+    if (!scroller || !card) return;
+    const sRect = scroller.getBoundingClientRect();
+    const cRect = card.getBoundingClientRect();
+    const stickyHeader = scroller.parentElement?.querySelector(
+      '.giornata-sticky-header'
+    ) as HTMLElement | null;
+    const headerOverlap = stickyHeader
+      ? Math.max(0, stickyHeader.getBoundingClientRect().bottom - sRect.top) + 44
+      : 120;
+    const visibleTop = sRect.top + headerOverlap;
+    const visibleBottom = sRect.bottom - 14;
+    let delta = 0;
+    if (cRect.bottom > visibleBottom) {
+      delta = cRect.bottom - visibleBottom;
+    } else if (cRect.top < visibleTop) {
+      delta = cRect.top - visibleTop;
+    }
+    if (Math.abs(delta) > 2) {
+      scroller.scrollTo({
+        top: Math.max(0, scroller.scrollTop + delta),
+        behavior: smooth ? 'smooth' : 'auto',
+      });
+    }
+  }, []);
+
   const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
+    if (window.innerWidth <= 768) {
+      mobileKbdBridgeRef.current?.focus({ preventScroll: true });
+    }
     onSelectDate(dateIso);
     await onCreateNoteForDate(dateIso, linkedEvent);
     if (linkedEvent) {
@@ -1438,11 +1469,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!focusTitleNoteId) return;
     const input = titleInputRefs.current.get(focusTitleNoteId);
     if (input) {
-      setFocusedNoteId(focusTitleNoteId);
-      input.focus();
+      const targetId = focusTitleNoteId;
+      setFocusedNoteId(targetId);
+      input.focus({ preventScroll: true });
       onConsumeFocusTitle?.();
+      if (window.innerWidth <= 768) {
+        const raf = requestAnimationFrame(() => scrollNoteCardAboveKeyboard(targetId, true));
+        const t1 = window.setTimeout(() => scrollNoteCardAboveKeyboard(targetId, true), 160);
+        const t2 = window.setTimeout(() => scrollNoteCardAboveKeyboard(targetId, true), 340);
+        return () => {
+          cancelAnimationFrame(raf);
+          window.clearTimeout(t1);
+          window.clearTimeout(t2);
+        };
+      }
     }
-  }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle]);
+  }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle, scrollNoteCardAboveKeyboard]);
 
   useEffect(() => {
     if (autoFocusNoteId === '__next__' && activeNoteId) {
