@@ -6022,16 +6022,9 @@ body.is-resizing-pane * {
     font-size: 0.875rem;
   }
 
-  /* ==================== MOBILE EDGE-TO-EDGE STATUS BAR & CURTAIN SCROLL ==================== */
-  /* Extend app all the way behind iPhone clock/Dynamic Island (works with apple-mobile-web-app-status-bar-style: black-translucent) */
-  .app-shell {
-    padding-top: 0 !important;
-  }
-
+  /* ==================== MOBILE CURTAIN SCROLL (ZERO LAYOUT SHIFT) ==================== */
   .top-bar {
-    height: calc(54px + env(safe-area-inset-top)) !important;
-    padding-top: env(safe-area-inset-top) !important;
-    background: color-mix(in srgb, var(--bg) 82%, transparent);
+    background: color-mix(in srgb, var(--bg) 88%, transparent);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     z-index: 45;
@@ -6040,7 +6033,7 @@ body.is-resizing-pane * {
   /* Curtain mode (Giornata & open NoteEditor): TopBar slides over content via GPU transform — ZERO layout shift or scroll acceleration! */
   .app-shell.mobile-curtain-mode .top-bar {
     position: fixed;
-    top: 0;
+    top: env(safe-area-inset-top);
     left: 0;
     right: 0;
     transform: translateY(0);
@@ -6051,18 +6044,15 @@ body.is-resizing-pane * {
 
   .app-shell.mobile-curtain-mode.mobile-topbar-hidden .top-bar,
   html.mobile-kbd-open .app-shell.mobile-curtain-mode .top-bar {
-    height: calc(54px + env(safe-area-inset-top)) !important;
-    padding-top: env(safe-area-inset-top) !important;
-    transform: translateY(-105%);
+    height: 54px !important;
+    transform: translateY(calc(-105% - env(safe-area-inset-top)));
     opacity: 0;
     pointer-events: none;
   }
 
-  /* In curtain mode, the sheet extends from the very top edge behind the status bar */
   .app-shell.mobile-curtain-mode .giornata-sheet,
   .app-shell.mobile-curtain-mode .editor-sheet {
     position: relative;
-    border-radius: 0 !important;
   }
 
   /* True curtain overlay for Giornata header: slides via GPU transform over the scrolling feed (ZERO layout shift / scroll jump!) */
@@ -6072,8 +6062,8 @@ body.is-resizing-pane * {
     left: 0;
     right: 0;
     z-index: 30;
-    padding-top: calc(8px + env(safe-area-inset-top));
-    background: color-mix(in srgb, var(--surface-sheet) 84%, transparent);
+    padding-top: 8px;
+    background: color-mix(in srgb, var(--surface-sheet) 88%, transparent);
     backdrop-filter: blur(16px);
     -webkit-backdrop-filter: blur(16px);
     transform: translateY(54px);
@@ -6086,20 +6076,19 @@ body.is-resizing-pane * {
     transform: translateY(0);
   }
 
-  /* Feed starts at y=0 so content visibly glides behind the frosted toolbar AND behind the iPhone clock/status bar */
   .app-shell.mobile-curtain-mode .giornata-feed-inner {
-    padding-top: calc(150px + env(safe-area-inset-top));
+    padding-top: 148px;
   }
 
   /* NoteEditor header in curtain mode */
   .app-shell.mobile-curtain-mode .editor-header {
-    padding-top: calc(58px + env(safe-area-inset-top));
+    padding-top: 58px;
     transition: padding-top 0.24s cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .app-shell.mobile-curtain-mode.mobile-topbar-hidden .editor-header,
   html.mobile-kbd-open .app-shell.mobile-curtain-mode .editor-header {
-    padding-top: calc(6px + env(safe-area-inset-top));
+    padding-top: 8px;
   }
 
   /* Frosted curtain sticky day headers & remove per-card translateZ so iOS sticky tracks 1:1 with finger */
@@ -6112,7 +6101,7 @@ body.is-resizing-pane * {
   }
 
   .giornata-day-header {
-    top: calc(96px + env(safe-area-inset-top));
+    top: 96px;
     background: color-mix(in srgb, var(--surface-sheet) 92%, transparent);
     backdrop-filter: blur(12px);
     -webkit-backdrop-filter: blur(12px);
