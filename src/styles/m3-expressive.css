@@ -5924,6 +5924,80 @@ body.is-resizing-pane * {
   }
 }
 
+/* ==================== MOBILE FONT TUNING & iOS KEYBOARD TOOLBAR VISIBILITY ==================== */
+@media (max-width: 768px) {
+  /* Fit .app-shell to exact iOS visualViewport so formatting toolbar never gets pushed off-screen by virtual keyboard */
+  .app-shell {
+    top: var(--vvt, 0px);
+    height: var(--vvh, 100dvh);
+    bottom: auto;
+  }
+
+  /* When virtual keyboard is open on mobile, collapse TopBar to maximize writing space & keep formatting toolbar visible */
+  html.mobile-kbd-open .top-bar {
+    height: 0 !important;
+    min-height: 0 !important;
+    padding-top: 0 !important;
+    padding-bottom: 0 !important;
+    opacity: 0;
+    overflow: hidden;
+    border: none;
+    pointer-events: none;
+  }
+
+  html.mobile-kbd-open .giornata-sticky-header {
+    padding: 5px 10px 4px;
+  }
+
+  /* Notes list screen (CalendarColumn): +1pt larger, crisper typography */
+  .calendar-col .sidebar-label {
+    font-size: 0.8125rem;
+  }
+
+  .calendar-col .notes-group-label {
+    font-size: 0.75rem;
+  }
+
+  .calendar-col .day-card-title {
+    font-size: 1rem;
+  }
+
+  .calendar-col .day-card-time {
+    font-size: 0.84rem;
+  }
+
+  .calendar-col .new-note-btn {
+    font-size: 1rem;
+  }
+
+  /* Sections Sidebar drawer: -1pt cleaner, balanced typography */
+  .sidebar .sidebar-label {
+    font-size: 0.75rem;
+  }
+
+  .sidebar .env-selector-btn {
+    font-size: 0.9rem;
+  }
+
+  .sidebar .section-item,
+  .sidebar .section-name {
+    font-size: 0.9375rem;
+  }
+
+  .sidebar .section-count {
+    font-size: 0.8125rem;
+  }
+
+  .sidebar .new-section-btn {
+    font-size: 0.9rem;
+  }
+
+  .sidebar .provider-mini {
+    font-size: 0.875rem;
+  }
+}
+
+
 
 
 

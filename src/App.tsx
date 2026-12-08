@@ -216,10 +216,10 @@ export const App: React.FC = () => {
     const onScroll = (e: Event) => {
       const target = e.target;
       if (!(target instanceof HTMLElement)) return;
+      // Keep TopBar always visible on the notes list (day-items-scroll); only auto-hide in Giornata & open NoteEditor
       if (
         !target.classList.contains('giornata-feed-scroll') &&
-        !target.classList.contains('editor-body-scroll') &&
-        !target.classList.contains('day-items-scroll')
+        !target.classList.contains('editor-body-scroll')
       ) {
         return;
       }
@@ -233,6 +233,89 @@ export const App: React.FC = () => {
     return () => {
       window.removeEventListener('scroll', onScroll, { capture: true });
       if (rafId) window.cancelAnimationFrame(rafId);
+    };
+  }, []);
+
+  // iOS Safari visualViewport tracking: keeps the formatting toolbar visible above the virtual keyboard
+  // + native iOS swipe-to-dismiss keyboard when dragging decisively outside the focused editor
+  useEffect(() => {
+    const vv = window.visualViewport;
+    const root = document.documentElement;
+
+    const syncVisualViewport = () => {
+      if (window.innerWidth > 768 || !vv) {
+        root.style.removeProperty('--vvh');
+        root.style.removeProperty('--vvt');
+        root.classList.remove('mobile-kbd-open');
+        return;
+      }
+      root.style.setProperty('--vvh', `${Math.round(vv.height)}px`);
+      root.style.setProperty('--vvt', `${Math.round(vv.offsetTop)}px`);
+      const kbdOpen = window.innerHeight - vv.height > 120;
+      root.classList.toggle('mobile-kbd-open', kbdOpen);
+    };
+
+    syncVisualViewport();
+    vv?.addEventListener('resize', syncVisualViewport);
+    vv?.addEventListener('scroll', syncVisualViewport);
+    window.addEventListener('resize', syncVisualViewport);
+
+    let touchStartY = 0;
+    let startedOutsideFocused = false;
+    const onTouchStart = (e: TouchEvent) => {
+      if (window.innerWidth > 768 || e.touches.length !== 1) return;
+      const active = document.activeElement as HTMLElement | null;
+      if (!active) {
+        startedOutsideFocused = false;
+        return;
+      }
+      const isEditable =
+        active.tagName === 'INPUT' ||
+        active.tagName === 'TEXTAREA' ||
+        active.isContentEditable;
+      if (!isEditable) {
+        startedOutsideFocused = false;
+        return;
+      }
+      const touchTarget = e.target as HTMLElement | null;
+      // Don't dismiss if tapping toolbar controls or inside the currently focused note editor
+      if (
+        touchTarget &&
+        (active.contains(touchTarget) ||
+          touchTarget.closest('.m3-toolbar, .giornata-toolbar, .m3-dropdown-menu'))
+      ) {
+        startedOutsideFocused = false;
+        return;
+      }
+      touchStartY = e.touches[0].clientY;
+      startedOutsideFocused = true;
+    };
+
+    const onTouchMove = (e: TouchEvent) => {
+      if (!startedOutsideFocused || e.touches.length !== 1) return;
+      const dy = Math.abs(e.touches[0].clientY - touchStartY);
+      if (dy > 32) {
+        startedOutsideFocused = false;
+        const active = document.activeElement as HTMLElement | null;
+        active?.blur();
+      }
+    };
+
+    const onTouchEnd = () => {
+      startedOutsideFocused = false;
+    };
+
+    document.addEventListener('touchstart', onTouchStart, { passive: true });
+    document.addEventListener('touchmove', onTouchMove, { passive: true });
+    document.addEventListener('touchend', onTouchEnd, { passive: true });
+
+    return () => {
+      vv?.removeEventListener('resize', syncVisualViewport);
+      vv?.removeEventListener('scroll', syncVisualViewport);
+      window.removeEventListener('resize', syncVisualViewport);
+      document.removeEventListener('touchstart', onTouchStart);
+      document.removeEventListener('touchmove', onTouchMove);
+      document.removeEventListener('touchend', onTouchEnd);
     };
   }, []);
 

@@ -864,6 +864,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const pendingScrollDateRef = useRef<string | null>(
     initialSavedScrollRef.current ? null : selectedDateIso
   );
+  // On fresh launch, re-align today once async calendar events / notes finish populating days above today
+  const pinToInitialDateRef = useRef<string | null>(
+    initialSavedScrollRef.current || searchJumpTarget ? null : selectedDateIso
+  );
   const pendingRestoreScrollTopRef = useRef<number | null>(
     initialSavedScrollRef.current ? initialSavedScrollRef.current.scrollTop : null
   );
@@ -1090,14 +1094,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       }
       return;
     }
-    const targetIso = pendingScrollDateRef.current;
+    const targetIso = pendingScrollDateRef.current || pinToInitialDateRef.current;
     if (!targetIso) return;
     const el = dayRefs.current.get(targetIso);
     if (el) {
       pendingScrollDateRef.current = null;
-      el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      const scroller = feedScrollRef.current;
+      if (scroller) {
+        scroller.scrollTop = Math.max(0, el.offsetTop - 4);
+      } else {
+        el.scrollIntoView({ behavior: 'auto', block: 'start' });
+      }
     }
-  }, [visibleDays, selectedDateIso]);
+  }, [visibleDays, selectedDateIso, allEvents.length, notesInSection.length]);
+
+  const cancelInitialPin = useCallback(() => {
+    pinToInitialDateRef.current = null;
+  }, []);
 
   // Persist exact scroll position on scroll and before unmounting Giornata
   const scrollSaveTimerRef = useRef<number | null>(null);
@@ -1891,7 +1904,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       </div>
 
       {/* Continuous Scrollable Days Sheet */}
-      <div className="giornata-feed-scroll" ref={feedScrollRef} onScroll={handleFeedScroll}>
+      <div
+        className="giornata-feed-scroll"
+        ref={feedScrollRef}
+        onScroll={handleFeedScroll}
+        onTouchStart={cancelInitialPin}
+        onWheel={cancelInitialPin}
+        onPointerDown={cancelInitialPin}
+      >
         <div className="giornata-feed-inner">
           <div className="giornata-range-loader">
             <button
