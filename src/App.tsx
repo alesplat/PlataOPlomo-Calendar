@@ -325,6 +325,7 @@ export const App: React.FC = () => {
     []
   );
   const [loadingGoogleCalendars, setLoadingGoogleCalendars] = useState<boolean>(false);
+  const [calendarRefreshTick, setCalendarRefreshTick] = useState<number>(0);
 
   // Live refs so callbacks never read stale closures
   const allNotesRef = useRef<Note[]>(allNotes);
@@ -862,6 +863,7 @@ export const App: React.FC = () => {
     googleCalendars,
     activeEnvironmentId,
     environments,
+    calendarRefreshTick,
   ]);
 
   // Continuous live cloud sync: focus, visibility, online, 15s remote watcher, hidden/unload flush, and user-gesture token keepalive
@@ -910,6 +912,7 @@ export const App: React.FC = () => {
 
     const onOnline = () => {
       runGoogleDriveSync().catch(() => {});
+      setCalendarRefreshTick((t) => t + 1);
     };
 
     const onUserGestureKeepAlive = () => {
@@ -2873,6 +2876,20 @@ export const App: React.FC = () => {
               onClick={handleRetryInitialSync}
             >
               <RefreshCw size={14} /> Riprova sincronizzazione
+            </button>
+            <button
+              type="button"
+              className="pill-btn"
+              onClick={async () => {
+                await reloadLocalData();
+                setSyncState('error');
+                setCloudBootStage('ready');
+                showToast(
+                  'Modalità offline attiva — le modifiche si sincronizzeranno appena torna la connessione'
+                );
+              }}
+            >
+              Apri in modalità offline
             </button>
           </div>
         </div>
