@@ -6064,7 +6064,7 @@ body.is-resizing-pane * {
     position: relative;
   }
 
-  /* Giornata header slides like a curtain over the fixed-height scroll feed (0px jump!) */
+  /* Giornata header slides like a curtain over the fixed-height scroll feed (0px jump, 2px overlap under TopBar = zero seam!) */
   .app-shell.mobile-curtain-mode .giornata-sticky-header {
     position: absolute;
     top: 0;
@@ -6072,7 +6072,7 @@ body.is-resizing-pane * {
     right: 0;
     z-index: 30;
     background: var(--surface-sheet);
-    transform: translateY(54px);
+    transform: translateY(52px);
     transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     will-change: transform;
   }
@@ -6095,13 +6095,20 @@ body.is-resizing-pane * {
     contain: style;
   }
 
+  /* Sticky day header stays flush right below the toolbar BOTH when scrolling up (TopBar visible) and scrolling down (TopBar hidden) */
   .app-shell.mobile-curtain-mode .giornata-day-header {
-    top: 102px;
+    top: 154px;
     padding: 9px 2px 8px;
     margin: 0 -2px 2px;
     background: var(--surface-sheet);
+    transition: top 0.22s cubic-bezier(0.22, 1, 0.36, 1);
     -webkit-transform: none;
     will-change: auto;
+  }
+
+  .app-shell.mobile-curtain-mode.mobile-topbar-hidden .giornata-day-header,
+  html.mobile-kbd-open .app-shell.mobile-curtain-mode .giornata-day-header {
+    top: 102px;
   }
 
   .app-shell.mobile-curtain-mode .giornata-day-block.is-today .giornata-day-header {
