@@ -1090,32 +1090,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const scrollerRect = scroller.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const rawOffsetFromTop = scroller.scrollTop + (elRect.top - scrollerRect.top);
-    let topInset = 4;
-    if (window.innerWidth <= 768) {
-      const stickyHeader = scroller.parentElement?.querySelector(
-        '.giornata-sticky-header'
-      ) as HTMLElement | null;
-      if (stickyHeader) {
-        const headerRect = stickyHeader.getBoundingClientRect();
-        const headerHeight = stickyHeader.offsetHeight || Math.round(headerRect.height);
-        const isKbdOpen = document.documentElement.classList.contains('mobile-kbd-open');
-        const currentOverlap = Math.max(0, headerRect.bottom - scrollerRect.top);
-        const estTarget = Math.max(0, rawOffsetFromTop - currentOverlap - 4);
-        const delta = estTarget - scroller.scrollTop;
-        let expectedOverlap = currentOverlap;
-        if (isKbdOpen) {
-          expectedOverlap = headerHeight;
-        } else if (estTarget <= 16 || delta < -10) {
-          expectedOverlap = headerHeight + 52;
-        } else if (delta > 14 && estTarget > 56) {
-          expectedOverlap = headerHeight;
-        }
-        if (expectedOverlap > 0) {
-          topInset = Math.ceil(expectedOverlap) + 4;
-        }
-      }
-    }
-    scroller.scrollTop = Math.max(0, rawOffsetFromTop - topInset);
+    scroller.scrollTop = Math.max(0, rawOffsetFromTop - 4);
   }, []);
 
   // Restore last scroll position when returning to Giornata, or position to target date on first visit/jump

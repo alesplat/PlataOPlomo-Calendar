@@ -326,20 +326,13 @@ export const App: React.FC = () => {
 
       let visibleTop = sRect.top + 10;
       if (scroller.classList.contains('giornata-feed-scroll')) {
-        const sheet = scroller.parentElement;
-        const stickyHeader = sheet?.querySelector(
-          '.giornata-sticky-header'
-        ) as HTMLElement | null;
-        const headerH = stickyHeader
-          ? Math.round(stickyHeader.getBoundingClientRect().height || stickyHeader.offsetHeight)
-          : 0;
         const dayHeader = active
           .closest('.giornata-day-block')
           ?.querySelector('.giornata-day-header') as HTMLElement | null;
         const dayHeaderH = dayHeader
           ? Math.round(dayHeader.getBoundingClientRect().height || dayHeader.offsetHeight)
           : 48;
-        visibleTop = sRect.top + headerH + dayHeaderH + 8;
+        visibleTop = sRect.top + dayHeaderH + 8;
       }
 
       const visibleHeight = Math.max(64, visibleBottom - visibleTop);
@@ -3191,7 +3184,7 @@ export const App: React.FC = () => {
 
   return (
     <div
-      className={`app-shell ${isGiornataActive ? 'mobile-curtain-mode' : ''} ${
+      className={`app-shell ${
         mobileTopBarHidden && (isGiornataActive || mobileEditorOpen) ? 'mobile-topbar-hidden' : ''
       }`}
       style={accentVars}
