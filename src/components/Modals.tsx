@@ -48,7 +48,11 @@ import {
   resolveFontFamilyCss,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
-import { OFFICIAL_TEAMS_COLOR, resolveCalendarBadge } from '../utils/calendarBadge';
+import {
+  OFFICIAL_TEAMS_COLOR,
+  isCalendarEventEnabledInEnvironment,
+  resolveCalendarBadge,
+} from '../utils/calendarBadge';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -606,6 +610,20 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
           }
         : null;
 
+      if (
+        mergedEv &&
+        n.sectionId === 'giornata' &&
+        !isCalendarEventEnabledInEnvironment(
+          mergedEv,
+          envMap.get(nEnvId),
+          defaultEnvironmentId,
+          globalGoogleCalendars,
+          availableGoogleCalendars
+        )
+      ) {
+        continue;
+      }
+
       if (!matchesCalendarFilter(mergedEv, calendarFilter)) continue;
 
       const embeddedDates = extractEmbeddedDateIsos(n.contentHtml);
@@ -744,6 +762,7 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     sectionMap,
     envMap,
     liveEventById,
+    globalGoogleCalendars,
     availableGoogleCalendars,
     eventTitleOverrides,
   ]);

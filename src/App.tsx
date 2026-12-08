@@ -47,7 +47,10 @@ import {
   type SettingsModalTab,
 } from './components/Modals';
 import { resolveFontFamilyCss } from './extensions/editorExtensions';
-import { eventIdBelongsToCalendar } from './utils/calendarBadge';
+import {
+  eventIdBelongsToCalendar,
+  isCalendarEventEnabledInEnvironment,
+} from './utils/calendarBadge';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -1273,13 +1276,19 @@ export const App: React.FC = () => {
   const currentMonthKey = selectedDateIso.slice(0, 7);
   useEffect(() => {
     if (cloudBootStage !== 'ready') return;
+    let cancelled = false;
     const d = parseISO(`${currentMonthKey}-01`);
     const startIso = format(startOfMonth(subMonths(d, 1)), 'yyyy-MM-dd');
     const endIso = format(endOfMonth(addMonths(d, 1)), 'yyyy-MM-dd');
     backend
       .fetchCalendarEvents(startIso, endIso, activeEnvironment.id)
-      .then((list) => setEvents(list))
+      .then((list) => {
+        if (!cancelled) setEvents(list);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
     cloudBootStage,
     currentMonthKey,
@@ -1443,7 +1452,20 @@ export const App: React.FC = () => {
     const list = notes.filter((n) => {
       if (n.sectionId !== activeSection.id) return false;
       if (isGiornataActive) {
-        return (n.environmentId || DEFAULT_ENVIRONMENT_ID) === activeEnvironment.id;
+        if ((n.environmentId || DEFAULT_ENVIRONMENT_ID) !== activeEnvironment.id) return false;
+        if (
+          n.linkedEvent &&
+          !isCalendarEventEnabledInEnvironment(
+            n.linkedEvent,
+            activeEnvironment,
+            DEFAULT_ENVIRONMENT_ID,
+            googleCalendars,
+            availableGoogleCalendars
+          )
+        ) {
+          return false;
+        }
+        return true;
       }
       return true;
     });
@@ -1461,13 +1483,35 @@ export const App: React.FC = () => {
       if (!aHas && bHas) return 1;
       return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
     });
-  }, [notes, activeSection.id, isGiornataActive, activeEnvironment.id]);
+  }, [
+    notes,
+    activeSection.id,
+    isGiornataActive,
+    activeEnvironment,
+    googleCalendars,
+    availableGoogleCalendars,
+  ]);
 
   const visibleEvents = useMemo(() => {
-    if (activeEnvHiddenEventIds.length === 0) return events;
-    const hiddenSet = new Set(activeEnvHiddenEventIds);
-    return events.filter((e) => !hiddenSet.has(e.id));
-  }, [events, activeEnvHiddenEventIds]);
+    const hiddenSet =
+      activeEnvHiddenEventIds.length > 0 ? new Set(activeEnvHiddenEventIds) : null;
+    return events.filter((e) => {
+      if (hiddenSet && hiddenSet.has(e.id)) return false;
+      return isCalendarEventEnabledInEnvironment(
+        e,
+        activeEnvironment,
+        DEFAULT_ENVIRONMENT_ID,
+        googleCalendars,
+        availableGoogleCalendars
+      );
+    });
+  }, [
+    events,
+    activeEnvHiddenEventIds,
+    activeEnvironment,
+    googleCalendars,
+    availableGoogleCalendars,
+  ]);
 
   // Synchronously resolve the active note with ZERO render lag
   const activeNote = useMemo(() => {

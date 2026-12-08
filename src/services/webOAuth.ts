@@ -1438,12 +1438,11 @@ export async function webFetchCalendarEvents(
   const all: CalendarEvent[] = [];
 
   let gTok = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
-  if (gTok) {
-    const calendarsToFetch: SelectedGoogleCalendar[] =
-      Array.isArray(selectedGoogleCalendars) && selectedGoogleCalendars.length > 0
-        ? selectedGoogleCalendars
-        : [{ id: 'primary', provider: 'google' }];
+  const calendarsToFetch: SelectedGoogleCalendar[] = Array.isArray(selectedGoogleCalendars)
+    ? selectedGoogleCalendars
+    : [{ id: 'primary', provider: 'google' }];
 
+  if (gTok && calendarsToFetch.length > 0) {
     const localTimeZone =
       Intl.DateTimeFormat().resolvedOptions().timeZone || 'Europe/Rome';
 

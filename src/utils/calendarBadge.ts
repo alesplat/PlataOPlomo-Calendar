@@ -1,5 +1,11 @@
 import type React from 'react';
-import type { CalendarEvent, GoogleCalendarInfo, Note } from '../types';
+import type {
+  CalendarEvent,
+  GoogleCalendarInfo,
+  Note,
+  SelectedGoogleCalendar,
+  WorkspaceEnvironment,
+} from '../types';
 
 export const OFFICIAL_TEAMS_COLOR = '#6264A7';
 
@@ -57,6 +63,40 @@ export function eventIdBelongsToCalendar(
     (c) => !c.primary && c.id !== 'primary' && eventId.startsWith(`gcal_${c.id.slice(0, 10)}_`)
   );
   return !matchesOther;
+}
+
+export function isCalendarEventEnabledInEnvironment(
+  ev: CalendarEvent,
+  env: WorkspaceEnvironment | undefined,
+  defaultEnvironmentId: string,
+  globalGoogleCalendars: SelectedGoogleCalendar[],
+  availableGoogleCalendars: GoogleCalendarInfo[] = []
+): boolean {
+  if (!env) return true;
+  const isOfficialTeams = ev.id.startsWith('teams_') || ev.calendarId === 'ms_teams';
+  if (isOfficialTeams) {
+    return env.includeTeams !== false;
+  }
+
+  const envCals =
+    env.googleCalendars !== undefined
+      ? env.googleCalendars
+      : env.id === defaultEnvironmentId
+        ? globalGoogleCalendars
+        : [];
+  if (envCals.length === 0) return false;
+
+  return envCals.some((cal) => {
+    if (ev.calendarId) {
+      if (ev.calendarId === cal.id) return true;
+      if (cal.id === 'primary') {
+        const primaryInfo = availableGoogleCalendars.find((c) => c.primary || c.id === 'primary');
+        if (primaryInfo?.summary && ev.calendarId === primaryInfo.summary) return true;
+      }
+      return false;
+    }
+    return eventIdBelongsToCalendar(ev.id, cal.id, availableGoogleCalendars);
+  });
 }
 
 export function buildCalendarBadgeStyle(color?: string): React.CSSProperties | undefined {
