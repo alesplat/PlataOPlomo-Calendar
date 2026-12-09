@@ -1900,6 +1900,7 @@ body.is-resizing-pane * {
   display: flex;
   flex-direction: column;
   gap: 16px;
+  padding-bottom: 36vh;
 }
 
 .giornata-range-loader {

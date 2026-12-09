@@ -831,12 +831,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [rangeEndIso, setRangeEndIso] = useState<string>(
     () =>
       initialSavedScrollRef.current?.rangeEndIso ||
-      format(addDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+      format(addDays(parseISO(selectedDateIso), 14), 'yyyy-MM-dd')
   );
 
   // Calendar popover state (opened by clicking any date in the feed or header)
   const [showCalendarPopover, setShowCalendarPopover] = useState(false);
   const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => parseISO(selectedDateIso));
+  const [scrollJumpToken, setScrollJumpToken] = useState(0);
 
   // Shared sticky toolbar state bound to whichever TipTap editor is focused
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
@@ -868,6 +869,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const pendingScrollDateRef = useRef<string | null>(
     initialSavedScrollRef.current ? null : selectedDateIso
   );
+  const jumpRetryTimerRef = useRef<number | null>(null);
   // On fresh launch, re-align today once async calendar events / notes finish populating days above today
   const pinToInitialDateRef = useRef<string | null>(
     initialSavedScrollRef.current || searchJumpTarget ? null : selectedDateIso
@@ -1053,7 +1055,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (selectedDateIso < rangeStartIso || selectedDateIso > rangeEndIso) {
       const target = parseISO(selectedDateIso);
       setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
-      setRangeEndIso(format(addDays(target, 7), 'yyyy-MM-dd'));
+      setRangeEndIso(format(addDays(target, 14), 'yyyy-MM-dd'));
       pendingRestoreScrollTopRef.current = null;
       pendingScrollDateRef.current = selectedDateIso;
     }
@@ -1075,7 +1077,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const scrollerRect = scroller.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const rawOffsetFromTop = scroller.scrollTop + (elRect.top - scrollerRect.top);
-    scroller.scrollTop = Math.max(0, rawOffsetFromTop - 4);
+    const targetTop = Math.max(0, Math.round(rawOffsetFromTop - 8));
+    scroller.scrollTop = targetTop;
+    writeSavedGiornataScroll({
+      rangeStartIso: rangeWindowRef.current.start,
+      rangeEndIso: rangeWindowRef.current.end,
+      scrollTop: scroller.scrollTop,
+    });
   }, []);
 
   // Restore last scroll position when returning to Giornata, or position to target date on first visit/jump
@@ -1098,13 +1106,40 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!targetIso) return;
     const el = dayRefs.current.get(targetIso);
     if (el) {
+      const wasExplicitJump = Boolean(pendingScrollDateRef.current);
       pendingScrollDateRef.current = null;
       scrollToDayElement(el);
+      if (wasExplicitJump) {
+        if (jumpRetryTimerRef.current !== null) {
+          window.clearTimeout(jumpRetryTimerRef.current);
+          jumpRetryTimerRef.current = null;
+        }
+        requestAnimationFrame(() => {
+          const latestEl = dayRefs.current.get(targetIso);
+          if (latestEl) scrollToDayElement(latestEl);
+        });
+        jumpRetryTimerRef.current = window.setTimeout(() => {
+          jumpRetryTimerRef.current = null;
+          const latestEl = dayRefs.current.get(targetIso);
+          if (latestEl) scrollToDayElement(latestEl);
+        }, 140);
+      }
     }
-  }, [visibleDays, selectedDateIso, allEvents.length, notesInSection.length, scrollToDayElement]);
+  }, [
+    visibleDays,
+    selectedDateIso,
+    allEvents.length,
+    notesInSection.length,
+    scrollJumpToken,
+    scrollToDayElement,
+  ]);
 
   const cancelInitialPin = useCallback(() => {
     pinToInitialDateRef.current = null;
+    if (jumpRetryTimerRef.current !== null) {
+      window.clearTimeout(jumpRetryTimerRef.current);
+      jumpRetryTimerRef.current = null;
+    }
   }, []);
 
   // Persist exact scroll position on scroll and before unmounting Giornata
@@ -1129,6 +1164,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return () => {
       if (scrollSaveTimerRef.current !== null) {
         window.clearTimeout(scrollSaveTimerRef.current);
+      }
+      if (jumpRetryTimerRef.current !== null) {
+        window.clearTimeout(jumpRetryTimerRef.current);
       }
       const scroller = feedScrollRef.current;
       if (scroller) {
@@ -1227,6 +1265,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     (iso: string) => {
       setShowCalendarPopover(false);
       pinToInitialDateRef.current = null;
+      pendingRestoreScrollTopRef.current = null;
+      if (jumpRetryTimerRef.current !== null) {
+        window.clearTimeout(jumpRetryTimerRef.current);
+        jumpRetryTimerRef.current = null;
+      }
       if (
         window.innerWidth <= 768 &&
         document.activeElement instanceof HTMLElement &&
@@ -1234,18 +1277,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       ) {
         document.activeElement.blur();
       }
+      const target = parseISO(iso);
+      const minEndIso = format(addDays(target, 14), 'yyyy-MM-dd');
+      const isOutsideRange = iso < rangeStartIso || iso > rangeEndIso;
+      if (isOutsideRange) {
+        setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
+        setRangeEndIso(minEndIso);
+      } else if (rangeEndIso < minEndIso) {
+        setRangeEndIso(minEndIso);
+      }
       onSelectDate(iso);
-      setCalendarMonthDate(parseISO(iso));
+      setCalendarMonthDate(target);
       pendingScrollDateRef.current = iso;
-      if (iso >= rangeStartIso && iso <= rangeEndIso) {
+      setScrollJumpToken((t) => t + 1);
+      if (!isOutsideRange) {
         const el = dayRefs.current.get(iso);
         if (el) {
-          pendingScrollDateRef.current = null;
           scrollToDayElement(el);
-          requestAnimationFrame(() => {
-            const latestEl = dayRefs.current.get(iso);
-            if (latestEl) scrollToDayElement(latestEl);
-          });
         }
       }
     },
@@ -1484,7 +1532,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className="oggi-btn"
-              onClick={() => jumpToDate(todayIso)}
+              onClick={() => jumpToDate(format(new Date(), 'yyyy-MM-dd'))}
               title="Torna subito alla giornata di oggi"
             >
               Oggi
@@ -1550,7 +1598,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <button
                     type="button"
                     className="oggi-btn"
-                    onClick={() => jumpToDate(todayIso)}
+                    onClick={() => jumpToDate(format(new Date(), 'yyyy-MM-dd'))}
                   >
                     Oggi
                   </button>
