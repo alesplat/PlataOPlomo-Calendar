@@ -34,6 +34,7 @@ import {
   webSyncGoogleDrive,
   type DriveSyncMode,
 } from './webOAuth';
+import { computeSyncedNotePatches, reconcileSyncedNotes } from '../utils/dateBlockSync';
 
 export {
   DRIVE_SYNC_FILENAME,
@@ -45,6 +46,17 @@ export {
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+}
+
+let tauriWriteQueue: Promise<unknown> = Promise.resolve();
+
+function enqueueTauriWrite<T>(task: () => Promise<T>): Promise<T> {
+  const next = tauriWriteQueue.then(task, task);
+  tauriWriteQueue = next.then(
+    () => undefined,
+    () => undefined
+  );
+  return next;
 }
 
 const STORAGE_PREFIX = isDevWebChannel() ? 'giorno_dev_' : 'giorno_';
@@ -960,13 +972,15 @@ export const backend = {
 
   async upsertNote(note: Note): Promise<Note> {
     if (isTauriRuntime()) {
-      const existingList = await this.listAllNotes();
-      const prev = existingList.find((n) => n.id === note.id);
-      const safeNote: Note = {
-        ...note,
-        updatedAt: nextUpdatedAt(prev?.updatedAt, note.updatedAt),
-      };
-      return invoke<Note>('upsert_note', { note: safeNote });
+      return enqueueTauriWrite(async () => {
+        const existingList = await this.listAllNotes();
+        const prev = existingList.find((n) => n.id === note.id);
+        const safeNote: Note = {
+          ...note,
+          updatedAt: nextUpdatedAt(prev?.updatedAt, note.updatedAt),
+        };
+        return invoke<Note>('upsert_note', { note: safeNote });
+      });
     }
     hydrateWebStoreIfNeeded();
     const idx = memNotes.findIndex((n) => n.id === note.id);
@@ -986,77 +1000,47 @@ export const backend = {
 
   /**
    * Atomically patches specific fields of a single note without ever overwriting
-   * concurrent edits to other fields. If the note belongs to a syncGroupId and
-   * title or contentHtml changes, all active copies in the group are kept aligned.
+   * concurrent edits to other fields. Keeps ALL active synced copies (both standalone
+   * notes sharing `syncGroupId` and embedded `DateSectionBlock`s) atomically aligned
+   * in a single transaction/revision so Drive sync can never see half-propagated state.
    */
   async patchNote(
     noteId: string,
     patch: Partial<Omit<Note, 'id' | 'createdAt'>>
   ): Promise<Note | null> {
-    const mirroredContentPatch: Partial<Pick<Note, 'title' | 'contentHtml'>> = {};
-    if (patch.title !== undefined) mirroredContentPatch.title = patch.title;
-    if (patch.contentHtml !== undefined) mirroredContentPatch.contentHtml = patch.contentHtml;
-    const hasMirroredChange =
-      mirroredContentPatch.title !== undefined || mirroredContentPatch.contentHtml !== undefined;
-
     if (isTauriRuntime()) {
-      const all = await this.listAllNotes();
-      const target = all.find((n) => n.id === noteId);
-      if (!target) return null;
-      const merged: Note = {
-        ...target,
-        ...patch,
-        updatedAt: nextUpdatedAt(target.updatedAt, patch.updatedAt),
-      };
-      await invoke<Note>('upsert_note', { note: merged });
-
-      const groupId = merged.syncGroupId;
-      if (groupId && hasMirroredChange) {
-        const siblings = all.filter(
-          (n) => !n.deleted && n.id !== noteId && n.syncGroupId === groupId
+      return enqueueTauriWrite(async () => {
+        const all = await this.listAllNotes();
+        const updatedAt = nextUpdatedAt(patch.updatedAt);
+        const { touchedNotes, primaryNote } = computeSyncedNotePatches(
+          all,
+          noteId,
+          patch,
+          updatedAt,
+          nextUpdatedAt
         );
-        await Promise.all(
-          siblings.map((sib) =>
-            invoke<Note>('upsert_note', {
-              note: {
-                ...sib,
-                ...mirroredContentPatch,
-                updatedAt: nextUpdatedAt(sib.updatedAt, merged.updatedAt),
-              },
-            })
-          )
-        );
-      }
-      return merged;
+        if (!primaryNote) return null;
+        for (const noteToSave of touchedNotes) {
+          await invoke<Note>('upsert_note', { note: noteToSave });
+        }
+        return primaryNote;
+      });
     }
 
     hydrateWebStoreIfNeeded();
-    const idx = memNotes.findIndex((n) => n.id === noteId);
-    if (idx < 0) return null;
-    const cur = memNotes[idx];
-    const merged: Note = {
-      ...cur,
-      ...patch,
-      updatedAt: nextUpdatedAt(cur.updatedAt, patch.updatedAt),
-    };
-    const groupId = merged.syncGroupId;
-    const touchedIds: string[] = [noteId];
-
-    memNotes = memNotes.map((n, i) => {
-      if (i === idx) return merged;
-      if (groupId && hasMirroredChange && !n.deleted && n.syncGroupId === groupId) {
-        touchedIds.push(n.id);
-        return {
-          ...n,
-          ...mirroredContentPatch,
-          updatedAt: nextUpdatedAt(n.updatedAt, merged.updatedAt),
-        };
-      }
-      return n;
-    });
-    markNotesDirty(touchedIds);
+    const updatedAt = nextUpdatedAt(patch.updatedAt);
+    const { nextNotes, touchedNotes, primaryNote } = computeSyncedNotePatches(
+      memNotes,
+      noteId,
+      patch,
+      updatedAt,
+      nextUpdatedAt
+    );
+    if (!primaryNote) return null;
+    memNotes = nextNotes;
+    markNotesDirty(touchedNotes.map((n) => n.id));
     flushNotesToStorage();
-    return merged;
+    return primaryNote;
   },
 
   async saveNotesOrder(orderedNotes: Note[]): Promise<void> {
@@ -1409,23 +1393,39 @@ export const backend = {
 
   async syncGoogleDrive(mode: DriveSyncMode = 'normal'): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
-      const res = await invoke<SyncResult>('sync_google_drive', { mode });
-      try {
-        const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
-        if (remoteUi) {
-          memUiSettings = normalizeUiSettings(remoteUi);
-          persistUiSettingsMirrors(memUiSettings);
+      return enqueueTauriWrite(async () => {
+        const res = await invoke<SyncResult>('sync_google_drive', { mode });
+        try {
+          const allNotes = await invoke<Note[]>('list_all_notes');
+          const { notes: reconciled, changedIds } = reconcileSyncedNotes(allNotes);
+          if (changedIds.length > 0) {
+            const changedSet = new Set(changedIds);
+            for (const n of reconciled) {
+              if (changedSet.has(n.id)) {
+                await invoke<Note>('upsert_note', { note: n });
+              }
+            }
+          }
+        } catch {
+          // ignore reconciliation errors on older binaries
         }
-      } catch {
-        // ignore if older tauri binary
-      }
-      try {
-        const mod = await invoke<string | null>('check_remote_drive_modified_time');
-        if (mod) lastKnownDriveModifiedTime = mod;
-      } catch {
-        // ignore
-      }
-      return { ...res, uiSettings: memUiSettings };
+        try {
+          const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
+          if (remoteUi) {
+            memUiSettings = normalizeUiSettings(remoteUi);
+            persistUiSettingsMirrors(memUiSettings);
+          }
+        } catch {
+          // ignore if older tauri binary
+        }
+        try {
+          const mod = await invoke<string | null>('check_remote_drive_modified_time');
+          if (mod) lastKnownDriveModifiedTime = mod;
+        } catch {
+          // ignore
+        }
+        return { ...res, uiSettings: memUiSettings };
+      });
     }
 
     hydrateWebStoreIfNeeded();

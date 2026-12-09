@@ -1297,6 +1297,12 @@ export const DateSectionBlock = Node.create({
         renderHTML: (attributes) =>
           attributes.syncGroupId ? { 'data-sync-group': attributes.syncGroupId } : {},
       },
+      syncUpdatedAt: {
+        default: null,
+        parseHTML: (element) => element.getAttribute('data-sync-updated-at') || null,
+        renderHTML: (attributes) =>
+          attributes.syncUpdatedAt ? { 'data-sync-updated-at': attributes.syncUpdatedAt } : {},
+      },
       startTime: {
         default: null,
         parseHTML: (element) => element.getAttribute('data-start-time') || null,

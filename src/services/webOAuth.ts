@@ -7,6 +7,7 @@ import type {
   SyncResult,
   UiSettings,
 } from '../types';
+import { reconcileSyncedNotes } from '../utils/dateBlockSync';
 
 const LS_GOOGLE_TOKEN = 'giorno_web_google_token_v1';
 const LS_MS_TOKEN = 'giorno_web_ms_token_v1';
@@ -1131,6 +1132,8 @@ export async function webSyncGoogleDrive(
     mergedForUploadNotes = Array.from(noteById.values()).sort(
       (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
     );
+    const reconciledBeforeUpload = reconcileSyncedNotes(mergedForUploadNotes);
+    mergedForUploadNotes = reconciledBeforeUpload.notes;
 
     // Merge UI settings: online wins unless modified locally on this device
     let uiSettingsChangedForUpload = false;
@@ -1156,6 +1159,7 @@ export async function webSyncGoogleDrive(
       duplicateFileIds.length > 0 ||
       dirtySecSet.size > 0 ||
       dirtyNoteSet.size > 0 ||
+      reconciledBeforeUpload.changedIds.length > 0 ||
       freshBeforeUpload.dirtyPurgedSectionIds.length > 0 ||
       freshBeforeUpload.dirtyPurgedNoteIds.length > 0 ||
       uiSettingsChangedForUpload;
@@ -1275,7 +1279,7 @@ export async function webSyncGoogleDrive(
       ? { ...s, isDefault: true, deleted: false, deletedAt: null }
       : s
   );
-  finalNotes = finalNotes.sort(
+  finalNotes = reconcileSyncedNotes(finalNotes).notes.sort(
     (a, b) => b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id)
   );
 

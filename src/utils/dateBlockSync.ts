@@ -1,3 +1,5 @@
+import type { Note } from '../types';
+
 export interface EmbeddedDateBlockData {
   syncGroupId: string;
   dateIso: string;
@@ -5,12 +7,18 @@ export interface EmbeddedDateBlockData {
   innerHtml: string;
   startTime?: string;
   endTime?: string;
+  syncUpdatedAt?: string;
 }
 
 function parseHtmlContainer(html: string): HTMLDivElement {
   const container = document.createElement('div');
   container.innerHTML = html || '';
   return container;
+}
+
+export function normalizeHtmlForEditorCompare(html: string | undefined | null): string {
+  if (!html) return '';
+  return html.replace(/\sdata-sync-updated-at="[^"]*"/g, '');
 }
 
 export function hasSyncedDateBlock(html: string | undefined | null, syncGroupId: string): boolean {
@@ -20,6 +28,7 @@ export function hasSyncedDateBlock(html: string | undefined | null, syncGroupId:
 
 export function extractSyncedDateBlocks(html: string | undefined | null): EmbeddedDateBlockData[] {
   if (!html || !html.includes('data-sync-group=')) return [];
+  if (typeof document === 'undefined') return [];
   const container = parseHtmlContainer(html);
   const blocks = container.querySelectorAll<HTMLElement>(
     'div[data-type="date-section"][data-sync-group]'
@@ -35,6 +44,7 @@ export function extractSyncedDateBlocks(html: string | undefined | null): Embedd
       innerHtml: el.innerHTML,
       startTime: el.getAttribute('data-start-time') || undefined,
       endTime: el.getAttribute('data-end-time') || undefined,
+      syncUpdatedAt: el.getAttribute('data-sync-updated-at') || undefined,
     });
   });
   return result;
@@ -43,9 +53,16 @@ export function extractSyncedDateBlocks(html: string | undefined | null): Embedd
 export function updateSyncedDateBlockInHtml(
   html: string,
   syncGroupId: string,
-  next: { title?: string; innerHtml?: string; startTime?: string; endTime?: string }
+  next: {
+    title?: string;
+    innerHtml?: string;
+    startTime?: string;
+    endTime?: string;
+    syncUpdatedAt?: string;
+  }
 ): string | null {
   if (!html || !html.includes(`data-sync-group="${syncGroupId}"`)) return null;
+  if (typeof document === 'undefined') return null;
   const container = parseHtmlContainer(html);
   const blocks = container.querySelectorAll<HTMLElement>(
     `div[data-type="date-section"][data-sync-group="${CSS.escape(syncGroupId)}"]`
@@ -55,7 +72,11 @@ export function updateSyncedDateBlockInHtml(
   let changed = false;
   blocks.forEach((el) => {
     if (next.title !== undefined && (el.getAttribute('data-title') || '') !== next.title) {
-      el.setAttribute('data-title', next.title);
+      if (next.title) {
+        el.setAttribute('data-title', next.title);
+      } else {
+        el.removeAttribute('data-title');
+      }
       changed = true;
     }
     if (next.startTime !== undefined) {
@@ -87,6 +108,13 @@ export function updateSyncedDateBlockInHtml(
         changed = true;
       }
     }
+    if (next.syncUpdatedAt !== undefined) {
+      const currentTs = el.getAttribute('data-sync-updated-at') || '';
+      if (next.syncUpdatedAt && currentTs !== next.syncUpdatedAt) {
+        el.setAttribute('data-sync-updated-at', next.syncUpdatedAt);
+        changed = true;
+      }
+    }
   });
 
   return changed ? container.innerHTML : null;
@@ -94,6 +122,7 @@ export function updateSyncedDateBlockInHtml(
 
 export function unlinkSyncedDateBlockInHtml(html: string, syncGroupId: string): string | null {
   if (!html || !html.includes(`data-sync-group="${syncGroupId}"`)) return null;
+  if (typeof document === 'undefined') return null;
   const container = parseHtmlContainer(html);
   const blocks = container.querySelectorAll<HTMLElement>(
     `div[data-type="date-section"][data-sync-group="${CSS.escape(syncGroupId)}"]`
@@ -101,6 +130,7 @@ export function unlinkSyncedDateBlockInHtml(html: string, syncGroupId: string): 
   if (blocks.length === 0) return null;
   blocks.forEach((el) => {
     el.removeAttribute('data-sync-group');
+    el.removeAttribute('data-sync-updated-at');
   });
   return container.innerHTML;
 }
@@ -112,6 +142,7 @@ export function appendDateBlockToHtml(
     title: string;
     innerHtml: string;
     syncGroupId?: string | null;
+    syncUpdatedAt?: string | null;
     startTime?: string | null;
     endTime?: string | null;
   }
@@ -136,6 +167,7 @@ export function appendDateBlockToHtml(
   }
   if (opts.syncGroupId) {
     block.setAttribute('data-sync-group', opts.syncGroupId);
+    block.setAttribute('data-sync-updated-at', opts.syncUpdatedAt || new Date().toISOString());
   }
   if (opts.startTime) {
     block.setAttribute('data-start-time', opts.startTime);
@@ -201,6 +233,7 @@ export function insertDateBlockAtIndexInHtml(
     title: string;
     innerHtml: string;
     syncGroupId?: string | null;
+    syncUpdatedAt?: string | null;
     startTime?: string | null;
     endTime?: string | null;
   }
@@ -215,6 +248,7 @@ export function insertDateBlockAtIndexInHtml(
   }
   if (opts.syncGroupId) {
     block.setAttribute('data-sync-group', opts.syncGroupId);
+    block.setAttribute('data-sync-updated-at', opts.syncUpdatedAt || new Date().toISOString());
   }
   if (opts.startTime) {
     block.setAttribute('data-start-time', opts.startTime);
@@ -279,6 +313,7 @@ export function updateDateBlockAtIndexInHtml(
     title?: string;
     innerHtml?: string;
     syncGroupId?: string | null;
+    syncUpdatedAt?: string | null;
     startTime?: string | null;
     endTime?: string | null;
   }
@@ -294,8 +329,16 @@ export function updateDateBlockAtIndexInHtml(
     else el.removeAttribute('data-title');
   }
   if (next.syncGroupId !== undefined) {
-    if (next.syncGroupId) el.setAttribute('data-sync-group', next.syncGroupId);
-    else el.removeAttribute('data-sync-group');
+    if (next.syncGroupId) {
+      el.setAttribute('data-sync-group', next.syncGroupId);
+      el.setAttribute('data-sync-updated-at', next.syncUpdatedAt || new Date().toISOString());
+    } else {
+      el.removeAttribute('data-sync-group');
+      el.removeAttribute('data-sync-updated-at');
+    }
+  } else if (next.syncUpdatedAt !== undefined) {
+    if (next.syncUpdatedAt) el.setAttribute('data-sync-updated-at', next.syncUpdatedAt);
+    else el.removeAttribute('data-sync-updated-at');
   }
   if (next.startTime !== undefined) {
     if (next.startTime) el.setAttribute('data-start-time', next.startTime);
@@ -312,3 +355,318 @@ export function updateDateBlockAtIndexInHtml(
   return container.innerHTML;
 }
 
+/**
+ * Pure, synchronous calculation of a note patch plus ALL mirrored updates across:
+ * 1) Sibling standalone notes sharing the same `syncGroupId`
+ * 2) Embedded `DateSectionBlock`s in other notes sharing the same `syncGroupId`
+ * 3) Edited embedded `DateSectionBlock`(s) inside the patched note propagated back to
+ *    standalone notes and any other embedded blocks with the same `syncGroupId`.
+ *
+ * Also stamps `data-sync-updated-at` on edited/mirrored DateSectionBlocks so Drive merges
+ * can always tell which side of a synced block is newer without relying on the parent note's
+ * unrelated edits.
+ */
+export function computeSyncedNotePatches(
+  notes: Note[],
+  noteId: string,
+  patch: Partial<Omit<Note, 'id' | 'createdAt'>>,
+  updatedAt: string,
+  bumpTs: (...prevs: Array<string | null | undefined>) => string
+): { nextNotes: Note[]; touchedNotes: Note[]; primaryNote: Note | null } {
+  const curIdx = notes.findIndex((n) => n.id === noteId);
+  if (curIdx < 0) {
+    return { nextNotes: notes, touchedNotes: [], primaryNote: null };
+  }
+  const cur = notes[curIdx];
+  const primaryUpdatedAt = bumpTs(cur.updatedAt, updatedAt, patch.updatedAt);
+
+  // Detect edited embedded synced DateSectionBlocks inside the patched note
+  const editedEmbeddedBlocks =
+    patch.contentHtml !== undefined && patch.contentHtml.includes('data-sync-group=')
+      ? extractSyncedDateBlocks(patch.contentHtml)
+      : [];
+  const prevEmbeddedMap = new Map(
+    editedEmbeddedBlocks.length > 0
+      ? extractSyncedDateBlocks(cur.contentHtml).map((b) => [b.syncGroupId, b])
+      : []
+  );
+  const changedEmbeddedBlocks = editedEmbeddedBlocks.filter((b) => {
+    const prev = prevEmbeddedMap.get(b.syncGroupId);
+    return (
+      !prev ||
+      prev.title !== b.title ||
+      prev.innerHtml !== b.innerHtml ||
+      prev.startTime !== b.startTime ||
+      prev.endTime !== b.endTime
+    );
+  });
+
+  // Stamp `data-sync-updated-at` on edited blocks inside the primary note's HTML
+  let primaryContentHtml = patch.contentHtml !== undefined ? patch.contentHtml : cur.contentHtml;
+  if (changedEmbeddedBlocks.length > 0 && primaryContentHtml) {
+    for (const blk of changedEmbeddedBlocks) {
+      const stamped = updateSyncedDateBlockInHtml(primaryContentHtml, blk.syncGroupId, {
+        syncUpdatedAt: primaryUpdatedAt,
+      });
+      if (stamped !== null) {
+        primaryContentHtml = stamped;
+      }
+    }
+  }
+
+  const primaryNote: Note = {
+    ...cur,
+    ...patch,
+    contentHtml: primaryContentHtml,
+    updatedAt: primaryUpdatedAt,
+  };
+
+  const groupId = primaryNote.syncGroupId || null;
+  const mirroredTitle = patch.title !== undefined ? patch.title : undefined;
+  const mirroredContentHtml = patch.contentHtml !== undefined ? primaryNote.contentHtml : undefined;
+  const patchedStartTime =
+    patch.linkedEvent !== undefined ? (patch.linkedEvent?.startTime ?? '') : undefined;
+  const patchedEndTime =
+    patch.linkedEvent !== undefined ? (patch.linkedEvent?.endTime ?? '') : undefined;
+  const shouldMirrorFromNote =
+    Boolean(groupId) &&
+    (mirroredTitle !== undefined ||
+      mirroredContentHtml !== undefined ||
+      patchedStartTime !== undefined);
+
+  const touchedNotes: Note[] = [primaryNote];
+
+  const nextNotes = notes.map((n, idx) => {
+    if (idx === curIdx) return primaryNote;
+    if (n.deleted) return n;
+
+    let working = n;
+    let changed = false;
+
+    // Case 1: Source note with syncGroupId -> mirror to sibling standalone notes & embedded date blocks
+    if (shouldMirrorFromNote && groupId) {
+      if (working.syncGroupId === groupId) {
+        const nextLinkedEvent =
+          patchedStartTime !== undefined && working.linkedEvent
+            ? {
+                ...working.linkedEvent,
+                startTime: patchedStartTime || working.linkedEvent.startTime,
+                endTime: patchedEndTime ?? '',
+              }
+            : working.linkedEvent;
+        const titleDiff = mirroredTitle !== undefined && working.title !== mirroredTitle;
+        const bodyDiff =
+          mirroredContentHtml !== undefined && working.contentHtml !== mirroredContentHtml;
+        const timeDiff =
+          patchedStartTime !== undefined &&
+          Boolean(working.linkedEvent) &&
+          (working.linkedEvent!.startTime !== nextLinkedEvent?.startTime ||
+            (working.linkedEvent!.endTime || '') !== (nextLinkedEvent?.endTime || ''));
+        if (titleDiff || bodyDiff || timeDiff) {
+          working = {
+            ...working,
+            ...(mirroredTitle !== undefined ? { title: mirroredTitle } : {}),
+            ...(mirroredContentHtml !== undefined ? { contentHtml: mirroredContentHtml } : {}),
+            ...(timeDiff ? { linkedEvent: nextLinkedEvent } : {}),
+            updatedAt: bumpTs(working.updatedAt, primaryUpdatedAt),
+          };
+          changed = true;
+        }
+      }
+
+      if (hasSyncedDateBlock(working.contentHtml, groupId)) {
+        const nextHtml = updateSyncedDateBlockInHtml(working.contentHtml, groupId, {
+          title: mirroredTitle,
+          innerHtml: mirroredContentHtml,
+          startTime: patchedStartTime,
+          endTime: patchedEndTime,
+          syncUpdatedAt: primaryUpdatedAt,
+        });
+        if (nextHtml !== null) {
+          working = {
+            ...working,
+            contentHtml: nextHtml,
+            updatedAt: bumpTs(working.updatedAt, primaryUpdatedAt),
+          };
+          changed = true;
+        }
+      }
+    }
+
+    // Case 2: Edited embedded DateSectionBlock(s) -> mirror to ALL matching standalone notes & other blocks
+    if (changedEmbeddedBlocks.length > 0) {
+      for (const blk of changedEmbeddedBlocks) {
+        if (working.syncGroupId === blk.syncGroupId) {
+          const titleChanged = working.title !== blk.title;
+          const bodyChanged = working.contentHtml !== blk.innerHtml;
+          const timeChanged =
+            Boolean(working.linkedEvent && blk.startTime) &&
+            (working.linkedEvent!.startTime !== blk.startTime ||
+              (working.linkedEvent!.endTime || '') !== (blk.endTime || ''));
+          if (titleChanged || bodyChanged || timeChanged) {
+            const nextLinkedEvent =
+              timeChanged && working.linkedEvent
+                ? {
+                    ...working.linkedEvent,
+                    startTime: blk.startTime || working.linkedEvent.startTime,
+                    endTime: blk.endTime || '',
+                  }
+                : working.linkedEvent;
+            working = {
+              ...working,
+              title: blk.title,
+              contentHtml: blk.innerHtml,
+              ...(timeChanged ? { linkedEvent: nextLinkedEvent } : {}),
+              updatedAt: bumpTs(working.updatedAt, primaryUpdatedAt),
+            };
+            changed = true;
+          }
+        }
+        if (hasSyncedDateBlock(working.contentHtml, blk.syncGroupId)) {
+          const nextHtml = updateSyncedDateBlockInHtml(working.contentHtml, blk.syncGroupId, {
+            title: blk.title,
+            innerHtml: blk.innerHtml,
+            startTime: blk.startTime ?? '',
+            endTime: blk.endTime ?? '',
+            syncUpdatedAt: primaryUpdatedAt,
+          });
+          if (nextHtml !== null) {
+            working = {
+              ...working,
+              contentHtml: nextHtml,
+              updatedAt: bumpTs(working.updatedAt, primaryUpdatedAt),
+            };
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) {
+      touchedNotes.push(working);
+    }
+    return working;
+  });
+
+  return { nextNotes, touchedNotes, primaryNote };
+}
+
+/**
+ * Deterministic post-merge reconciliation for all active sync groups.
+ * Ensures that if two copies of a synced note (or a stamped embedded DateSectionBlock)
+ * ever diverged across devices/offline edits, the strictly newest timestamp wins cleanly.
+ */
+export function reconcileSyncedNotes(notes: Note[]): { notes: Note[]; changedIds: string[] } {
+  interface Winner {
+    ts: string;
+    title: string;
+    contentHtml: string;
+    startTime?: string;
+    endTime?: string;
+  }
+
+  const winners = new Map<string, Winner>();
+  const memberCounts = new Map<string, number>();
+
+  const consider = (groupId: string, candidate: Winner) => {
+    memberCounts.set(groupId, (memberCounts.get(groupId) || 0) + 1);
+    const cur = winners.get(groupId);
+    if (!cur || candidate.ts > cur.ts) {
+      winners.set(groupId, candidate);
+    }
+  };
+
+  for (const n of notes) {
+    if (n.deleted) continue;
+    if (n.syncGroupId) {
+      consider(n.syncGroupId, {
+        ts: n.updatedAt || '',
+        title: n.title,
+        contentHtml: n.contentHtml,
+        startTime: n.linkedEvent?.startTime,
+        endTime: n.linkedEvent?.endTime,
+      });
+    }
+    if (n.contentHtml && n.contentHtml.includes('data-sync-group=')) {
+      for (const blk of extractSyncedDateBlocks(n.contentHtml)) {
+        // Only let an embedded block win if it carries its own per-block sync timestamp
+        // (avoids letting unrelated edits outside the block overwrite a standalone note)
+        if (blk.syncUpdatedAt) {
+          consider(blk.syncGroupId, {
+            ts: blk.syncUpdatedAt,
+            title: blk.title,
+            contentHtml: blk.innerHtml,
+            startTime: blk.startTime,
+            endTime: blk.endTime,
+          });
+        } else {
+          memberCounts.set(blk.syncGroupId, (memberCounts.get(blk.syncGroupId) || 0) + 1);
+        }
+      }
+    }
+  }
+
+  const activeGroups = new Set<string>();
+  for (const [gid, count] of memberCounts.entries()) {
+    if (count >= 2 && winners.has(gid)) {
+      activeGroups.add(gid);
+    }
+  }
+  if (activeGroups.size === 0) {
+    return { notes, changedIds: [] };
+  }
+
+  const changedIds: string[] = [];
+  const nextNotes = notes.map((n) => {
+    if (n.deleted) return n;
+    let working = n;
+    let changed = false;
+
+    if (working.syncGroupId && activeGroups.has(working.syncGroupId)) {
+      const w = winners.get(working.syncGroupId)!;
+      if (w.ts > (working.updatedAt || '') && (working.title !== w.title || working.contentHtml !== w.contentHtml)) {
+        working = {
+          ...working,
+          title: w.title,
+          contentHtml: w.contentHtml,
+          updatedAt: w.ts,
+        };
+        changed = true;
+      }
+    }
+
+    if (working.contentHtml && working.contentHtml.includes('data-sync-group=')) {
+      const blocks = extractSyncedDateBlocks(working.contentHtml);
+      for (const blk of blocks) {
+        if (!activeGroups.has(blk.syncGroupId)) continue;
+        const w = winners.get(blk.syncGroupId)!;
+        const blkTs = blk.syncUpdatedAt || '';
+        const needsSync =
+          w.ts > blkTs &&
+          (blk.title !== w.title ||
+            normalizeHtmlForEditorCompare(blk.innerHtml) !==
+              normalizeHtmlForEditorCompare(w.contentHtml));
+        if (needsSync) {
+          const updatedHtml = updateSyncedDateBlockInHtml(working.contentHtml, blk.syncGroupId, {
+            title: w.title,
+            innerHtml: w.contentHtml,
+            syncUpdatedAt: w.ts,
+          });
+          if (updatedHtml !== null) {
+            working = {
+              ...working,
+              contentHtml: updatedHtml,
+              updatedAt: w.ts > (working.updatedAt || '') ? w.ts : working.updatedAt,
+            };
+            changed = true;
+          }
+        }
+      }
+    }
+
+    if (changed) changedIds.push(working.id);
+    return working;
+  });
+
+  return { notes: nextNotes, changedIds };
+}

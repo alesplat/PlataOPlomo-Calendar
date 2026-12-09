@@ -83,7 +83,7 @@ import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
 import { htmlToPlainText } from '../services/aiService';
-import { hasSyncedDateBlock } from '../utils/dateBlockSync';
+import { hasSyncedDateBlock, normalizeHtmlForEditorCompare } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
@@ -138,6 +138,7 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   noteRef.current = note;
   const initialContentRef = useRef<string>(note.contentHtml || '');
   const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
+  const lastIncomingHtmlRef = useRef<string>(note.contentHtml || '');
   const isApplyingRemoteRef = useRef<boolean>(false);
 
   const editor = useEditor({
@@ -179,25 +180,39 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
     return () => cancelAnimationFrame(raf);
   }, [autoFocus, editor]);
 
-  // Apply external sync updates cleanly without clobbering cursor
+  // Apply external sync updates cleanly without clobbering cursor or echoing back
   useEffect(() => {
     if (!editor || editor.isDestroyed) return;
     const incomingHtml = note.contentHtml || '';
-    if (incomingHtml !== lastKnownHtmlRef.current) {
-      isApplyingRemoteRef.current = true;
-      lastKnownHtmlRef.current = incomingHtml;
-      const wasFocused = editor.isFocused;
-      const { from, to } = editor.state.selection;
-      editor.commands.setContent(incomingHtml, false);
-      if (wasFocused) {
-        const maxPos = editor.state.doc.content.size;
-        editor.commands.setTextSelection({
-          from: Math.min(from, maxPos),
-          to: Math.min(to, maxPos),
-        });
-      }
-      isApplyingRemoteRef.current = false;
+    if (incomingHtml === lastIncomingHtmlRef.current) return;
+    lastIncomingHtmlRef.current = incomingHtml;
+
+    const currentEditorHtml = editor.getHTML();
+    const normIncoming = normalizeHtmlForEditorCompare(incomingHtml);
+    const normCurrent = normalizeHtmlForEditorCompare(currentEditorHtml);
+    const normKnown = normalizeHtmlForEditorCompare(lastKnownHtmlRef.current);
+    if (
+      normIncoming === normCurrent ||
+      normIncoming === normKnown ||
+      (!normIncoming.trim() && normCurrent === '<p></p>')
+    ) {
+      lastKnownHtmlRef.current = currentEditorHtml;
+      return;
     }
+
+    isApplyingRemoteRef.current = true;
+    const wasFocused = editor.isFocused;
+    const { from, to } = editor.state.selection;
+    editor.commands.setContent(incomingHtml, false);
+    lastKnownHtmlRef.current = editor.getHTML();
+    if (wasFocused) {
+      const maxPos = editor.state.doc.content.size;
+      editor.commands.setTextSelection({
+        from: Math.min(from, maxPos),
+        to: Math.min(to, maxPos),
+      });
+    }
+    isApplyingRemoteRef.current = false;
   }, [note.contentHtml, editor]);
 
   // Apply temporary yellow search match highlights inside this note body
