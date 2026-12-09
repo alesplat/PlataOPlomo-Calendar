@@ -16,31 +16,25 @@ import {
 } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
-  ArrowUpDown,
   Bold,
   Calendar,
   CalendarDays,
-  Check,
   CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
   ChevronUp,
-  Code2,
   Copy,
   Download,
   FolderInput,
-  ImagePlus,
   Italic,
   Link2,
   Maximize2,
   Minimize2,
-  Minus,
   MoreHorizontal,
   PenLine,
   Plus,
   SlidersHorizontal,
-  SquarePen,
   Strikethrough,
   Trash2,
   Underline as UnderlineIcon,
@@ -51,14 +45,9 @@ import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE,
   EDITOR_EXTENSIONS,
-  FONT_FAMILY_OPTIONS,
-  FONT_SIZES,
   INCONSOLATA_FONT_FAMILY,
-  LINE_HEIGHT_OPTIONS,
   buildNoteTypographyVars,
   insertImageFileIntoEditor,
-  insertTextBoxIntoEditor,
-  insertCodeBoxIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
@@ -75,12 +64,11 @@ import {
 import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
-import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
-import { SymbolPickerButton } from './SymbolPickerButton';
 import { BulletListButton } from './BulletListButton';
-import { ToolbarPopover } from './ToolbarPopover';
+import { TypographyMenuButton } from './TypographyMenuButton';
+import { InsertMenuButton } from './InsertMenuButton';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
 import { htmlToPlainText } from '../services/aiService';
@@ -904,10 +892,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
-  const [openMenu, setOpenMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(null);
-  const [fsOpenMenu, setFsOpenMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(
-    null
-  );
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
   const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
@@ -948,12 +932,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   });
   rangeWindowRef.current = { start: rangeStartIso, end: rangeEndIso };
   const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
-  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
-  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
-  const fsFontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
-  const fsFontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
-  const fsLineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -1090,24 +1068,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return () => document.removeEventListener('keydown', onKey);
   }, [fullscreenNoteId, closeFullscreen]);
 
-  // Close popovers on outside click / Escape
+  // Close calendar popover on outside click / Escape
   useEffect(() => {
-    if (!openMenu && !showCalendarPopover) return;
+    if (!showCalendarPopover) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
-      if (target instanceof Element && target.closest('[data-toolbar-popover="true"]')) {
-        return;
-      }
-      if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
-        setOpenMenu(null);
-      }
-      if (showCalendarPopover && calPopoverRef.current && !calPopoverRef.current.contains(target)) {
+      if (calPopoverRef.current && !calPopoverRef.current.contains(target)) {
         setShowCalendarPopover(false);
       }
     };
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setOpenMenu(null);
         setShowCalendarPopover(false);
       }
     };
@@ -1117,7 +1088,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [openMenu, showCalendarPopover]);
+  }, [showCalendarPopover]);
 
   // If selectedDateIso changes while mounted and jumps outside the loaded range, recenter
   useEffect(() => {
@@ -1563,8 +1534,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     }
   }, [autoFocusNoteId, activeNoteId, notesInSection]);
 
-  const activeLineHeightObj =
-    LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
   const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
 
   const currentHighlightedNoteId = focusedNoteId;
@@ -1739,197 +1708,22 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             role="toolbar"
             aria-label="Formattazione testo"
           >
-            {showExtraTools && (<span className="tb-mobile-extra-inline">
-            <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
-              <button
-                type="button"
-                className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
-                  selectionFontFamily !== defaultNoteFontFamily ? 'tonal' : ''
-                }`}
-                aria-label="Carattere testo selezionato"
-                title="Carattere (font) del testo selezionato"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
-              >
-                <span style={{ maxWidth: 78, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                  {(
-                    FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) ||
-                    FONT_FAMILY_OPTIONS[0]
-                  ).label}
-                </span>
-                <ChevronDown
-                  size={12}
-                  className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
+            {showExtraTools && (
+              <span className="tb-mobile-extra-inline">
+                <TypographyMenuButton
+                  selectionFontFamily={selectionFontFamily}
+                  selectionFontSize={selectionFontSize}
+                  selectionLineHeight={selectionLineHeight}
+                  baseFontFamily={activeBaseFontFamily}
+                  baseFontSize={activeBaseFontSize}
+                  baseLineHeight={activeBaseLineHeight}
+                  onChangeFontFamily={applySelectionFontFamily}
+                  onChangeFontSize={applySelectionFontSize}
+                  onChangeLineHeight={applySelectionLineHeight}
                 />
-              </button>
-
-              <ToolbarPopover
-                open={openMenu === 'fontFamily'}
-                anchorRef={fontFamilyAnchorRef}
-                onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
-                className="m3-dropdown-menu"
-                style={{ minWidth: 175 }}
-              >
-                <div className="m3-dropdown-header">Carattere</div>
-                <div className="m3-dropdown-list">
-                  {FONT_FAMILY_OPTIONS.map((opt) => {
-                    const isSelected = selectionFontFamily === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionFontFamily(opt.value);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                          {opt.value === defaultNoteFontFamily && (
-                            <span className="m3-dropdown-badge">Default</span>
-                          )}
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </ToolbarPopover>
-            </div>
-
-            <span className="tb-divider" />
-
-            <button
-              type="button"
-              className="tb-btn"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applySelectionFontSize(selectionFontSize - 2)}
-              title="Riduci dimensione testo selezionato"
-            >
-              <Minus size={12} />
-            </button>
-
-            <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
-              <button
-                type="button"
-                className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
-                aria-label="Dimensione testo selezionato"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
-              >
-                <span>{selectionFontSize}</span>
-                <ChevronDown
-                  size={12}
-                  className={`m3-dropdown-chevron ${openMenu === 'fontSize' ? 'open' : ''}`}
-                />
-              </button>
-
-              <ToolbarPopover
-                open={openMenu === 'fontSize'}
-                anchorRef={fontSizeAnchorRef}
-                onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
-                className="m3-dropdown-menu font-size-menu"
-                role="listbox"
-              >
-                <div className="m3-dropdown-header">Dimensione testo</div>
-                <div className="m3-dropdown-scroll">
-                  {FONT_SIZES.map((sz) => {
-                    const isSelected = selectionFontSize === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionFontSize(sz);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span style={{ fontWeight: 700 }}>{sz}</span>
-                          {sz === defaultNoteFontSize && (
-                            <span className="m3-dropdown-badge">Default</span>
-                          )}
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </ToolbarPopover>
-            </div>
-
-            <button
-              type="button"
-              className="tb-btn"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => applySelectionFontSize(selectionFontSize + 2)}
-              title="Aumenta dimensione testo selezionato"
-            >
-              <Plus size={12} />
-            </button>
-
-            <span className="tb-divider" />
-
-            <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
-              <button
-                type="button"
-                className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
-                  selectionLineHeight !== defaultNoteLineHeight ? 'tonal' : ''
-                }`}
-                aria-label="Interlinea righe selezionate"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
-              >
-                <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
-                <span>{activeLineHeightObj.label}</span>
-                <ChevronDown
-                  size={12}
-                  className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}
-                />
-              </button>
-
-              <ToolbarPopover
-                open={openMenu === 'lineHeight'}
-                anchorRef={lineHeightAnchorRef}
-                onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
-                className="m3-dropdown-menu line-height-menu"
-                role="listbox"
-              >
-                <div className="m3-dropdown-header">Interlinea selezione</div>
-                {LINE_HEIGHT_OPTIONS.map((opt) => {
-                  const isSelected = selectionLineHeight === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        applySelectionLineHeight(opt.value);
-                        setOpenMenu(null);
-                      }}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <span>{opt.label}</span>
-                        <span className="m3-dropdown-badge">{opt.value}</span>
-                      </span>
-                      {isSelected && <Check size={12} />}
-                    </button>
-                  );
-                })}
-              </ToolbarPopover>
-            </div>
-
-            <span className="tb-divider" />
-            </span>)}
+                <span className="tb-divider" />
+              </span>
+            )}
 
             <button
               type="button"
@@ -1949,37 +1743,39 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <Italic size={14} />
             </button>
-            {showExtraTools && (<span className="tb-mobile-extra-inline">
-            <button
-              type="button"
-              className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => toggleActiveMark('underline')}
-              title="Sottolineato (Ctrl+U)"
-            >
-              <UnderlineIcon size={14} />
-            </button>
-            <button
-              type="button"
-              className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => toggleActiveMark('strike')}
-              title="Barrato (Ctrl+Shift+S)"
-            >
-              <Strikethrough size={14} />
-            </button>
+            {showExtraTools && (
+              <span className="tb-mobile-extra-inline">
+                <button
+                  type="button"
+                  className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleActiveMark('underline')}
+                  title="Sottolineato (Ctrl+U)"
+                >
+                  <UnderlineIcon size={14} />
+                </button>
+                <button
+                  type="button"
+                  className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => toggleActiveMark('strike')}
+                  title="Barrato (Ctrl+Shift+S)"
+                >
+                  <Strikethrough size={14} />
+                </button>
 
-            <TextColorButtons
-              editor={activeEditor}
-              iconSize={14}
-              onApplied={() => setToolbarTick((t) => t + 1)}
-            />
-            <TextAlignButton
-              editor={activeEditor}
-              iconSize={14}
-              onApplied={() => setToolbarTick((t) => t + 1)}
-            />
-            </span>)}
+                <TextColorButtons
+                  editor={activeEditor}
+                  iconSize={14}
+                  onApplied={() => setToolbarTick((t) => t + 1)}
+                />
+                <TextAlignButton
+                  editor={activeEditor}
+                  iconSize={14}
+                  onApplied={() => setToolbarTick((t) => t + 1)}
+                />
+              </span>
+            )}
 
             <span className="tb-divider" />
 
@@ -1997,20 +1793,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               iconSize={14}
               onApplied={() => setToolbarTick((t) => t + 1)}
             />
-            {showExtraTools && (<span className="tb-mobile-extra-inline">
-            <SymbolPickerButton editor={activeEditor} />
 
-            <span className="tb-divider" />
+            {showExtraTools && (
+              <span className="tb-mobile-extra-inline">
+                <span className="tb-divider" />
+                <InsertMenuButton
+                  editor={activeEditor}
+                  onPickImage={openImagePicker}
+                  onApplied={() => setToolbarTick((t) => t + 1)}
+                />
+              </span>
+            )}
 
-            <button
-              type="button"
-              className="tb-btn"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={openImagePicker}
-              title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
-            >
-              <ImagePlus size={14} />
-            </button>
             <input
               ref={imageInputRef}
               type="file"
@@ -2032,38 +1826,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 }
               }}
             />
-
-            <TableMenuButton editor={activeEditor} />
-
-            <button
-              type="button"
-              className={`tb-btn ${
-                editorReady &&
-                activeEditor?.isActive('resizableTextBox') &&
-                !activeEditor?.isActive('resizableTextBox', { isCode: true })
-                  ? 'active'
-                  : ''
-              }`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insertTextBoxIntoEditor(activeEditor)}
-              title="Inserisci box di testo posizionabile"
-            >
-              <SquarePen size={14} />
-            </button>
-            <button
-              type="button"
-              className={`tb-btn ${
-                editorReady && activeEditor?.isActive('resizableTextBox', { isCode: true })
-                  ? 'active'
-                  : ''
-              }`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => insertCodeBoxIntoEditor(activeEditor)}
-              title="Inserisci sezione di codice (Inconsolata)"
-            >
-              <Code2 size={14} />
-            </button>
-            </span>)}
 
             <button
               type="button"
@@ -2792,198 +2554,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
                 {/* Formatting toolbar inside fullscreen */}
                 <div className="m3-toolbar" style={{ marginTop: 6 }}>
-                  <div ref={fsFontFamilyAnchorRef} className="m3-dropdown-anchor">
-                    <button
-                      type="button"
-                      className={`m3-dropdown-trigger ${fsOpenMenu === 'fontFamily' ? 'open' : ''} ${
-                        selectionFontFamily !== defaultNoteFontFamily ? 'tonal' : ''
-                      }`}
-                      aria-label="Carattere testo selezionato"
-                      title="Carattere (font) del testo selezionato"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        setFsOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))
-                      }
-                    >
-                      <span style={{ maxWidth: 88, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {(
-                          FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) ||
-                          FONT_FAMILY_OPTIONS[0]
-                        ).label}
-                      </span>
-                      <ChevronDown
-                        size={12}
-                        className={`m3-dropdown-chevron ${
-                          fsOpenMenu === 'fontFamily' ? 'open' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <ToolbarPopover
-                      open={fsOpenMenu === 'fontFamily'}
-                      anchorRef={fsFontFamilyAnchorRef}
-                      onClose={() => setFsOpenMenu((m) => (m === 'fontFamily' ? null : m))}
-                      className="m3-dropdown-menu"
-                      style={{ minWidth: 175 }}
-                    >
-                      <div className="m3-dropdown-header">Carattere</div>
-                      <div className="m3-dropdown-list">
-                        {FONT_FAMILY_OPTIONS.map((opt) => {
-                          const isSelected = selectionFontFamily === opt.value;
-                          return (
-                            <button
-                              key={opt.value}
-                              type="button"
-                              className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                applySelectionFontFamily(opt.value);
-                                setFsOpenMenu(null);
-                              }}
-                            >
-                              <span className="m3-dropdown-item-main">
-                                <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                                {opt.value === defaultNoteFontFamily && (
-                                  <span className="m3-dropdown-badge">Default</span>
-                                )}
-                              </span>
-                              {isSelected && <Check size={12} />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </ToolbarPopover>
-                  </div>
-
-                  <span className="tb-divider" />
-
-                  <button
-                    type="button"
-                    className="tb-btn"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applySelectionFontSize(selectionFontSize - 2)}
-                    title="Riduci dimensione testo"
-                  >
-                    <Minus size={12} />
-                  </button>
-
-                  <div ref={fsFontSizeAnchorRef} className="m3-dropdown-anchor">
-                    <button
-                      type="button"
-                      className={`m3-dropdown-trigger ${fsOpenMenu === 'fontSize' ? 'open' : ''}`}
-                      aria-label="Dimensione testo selezionato"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => setFsOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
-                    >
-                      <span>{selectionFontSize}</span>
-                      <ChevronDown
-                        size={12}
-                        className={`m3-dropdown-chevron ${fsOpenMenu === 'fontSize' ? 'open' : ''}`}
-                      />
-                    </button>
-
-                    <ToolbarPopover
-                      open={fsOpenMenu === 'fontSize'}
-                      anchorRef={fsFontSizeAnchorRef}
-                      onClose={() => setFsOpenMenu((m) => (m === 'fontSize' ? null : m))}
-                      className="m3-dropdown-menu font-size-menu"
-                    >
-                      <div className="m3-dropdown-header">Dimensione testo</div>
-                      <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
-                        {FONT_SIZES.map((sz) => {
-                          const isSelected = selectionFontSize === sz;
-                          return (
-                            <button
-                              key={sz}
-                              type="button"
-                              className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                              onMouseDown={(e) => e.preventDefault()}
-                              onClick={() => {
-                                applySelectionFontSize(sz);
-                                setFsOpenMenu(null);
-                              }}
-                            >
-                              <span className="m3-dropdown-item-main">
-                                <span style={{ fontWeight: 700 }}>{sz} px</span>
-                                {sz === defaultNoteFontSize && (
-                                  <span className="m3-dropdown-badge">Default</span>
-                                )}
-                              </span>
-                              {isSelected && <Check size={12} />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </ToolbarPopover>
-                  </div>
-
-                  <button
-                    type="button"
-                    className="tb-btn"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => applySelectionFontSize(selectionFontSize + 2)}
-                    title="Aumenta dimensione testo"
-                  >
-                    <Plus size={12} />
-                  </button>
-
-                  <div ref={fsLineHeightAnchorRef} className="m3-dropdown-anchor">
-                    <button
-                      type="button"
-                      className={`m3-dropdown-trigger ${fsOpenMenu === 'lineHeight' ? 'open' : ''}`}
-                      aria-label="Interlinea testo selezionato"
-                      title="Interlinea"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() =>
-                        setFsOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))
-                      }
-                    >
-                      <ArrowUpDown size={11} />
-                      <span>
-                        {(
-                          LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) ||
-                          LINE_HEIGHT_OPTIONS[0]
-                        ).label}
-                      </span>
-                      <ChevronDown
-                        size={11}
-                        className={`m3-dropdown-chevron ${
-                          fsOpenMenu === 'lineHeight' ? 'open' : ''
-                        }`}
-                      />
-                    </button>
-
-                    <ToolbarPopover
-                      open={fsOpenMenu === 'lineHeight'}
-                      anchorRef={fsLineHeightAnchorRef}
-                      onClose={() => setFsOpenMenu((m) => (m === 'lineHeight' ? null : m))}
-                      className="m3-dropdown-menu line-height-menu"
-                    >
-                      <div className="m3-dropdown-header">Interlinea</div>
-                      {LINE_HEIGHT_OPTIONS.map((opt) => {
-                        const isSelected = selectionLineHeight === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                            onMouseDown={(e) => e.preventDefault()}
-                            onClick={() => {
-                              applySelectionLineHeight(opt.value);
-                              setFsOpenMenu(null);
-                            }}
-                          >
-                            <span className="m3-dropdown-item-main">
-                              <span>{opt.label}</span>
-                              <span className="m3-dropdown-badge">{opt.value}</span>
-                            </span>
-                            {isSelected && <Check size={12} />}
-                          </button>
-                        );
-                      })}
-                    </ToolbarPopover>
-                  </div>
-
+                  <TypographyMenuButton
+                    selectionFontFamily={selectionFontFamily}
+                    selectionFontSize={selectionFontSize}
+                    selectionLineHeight={selectionLineHeight}
+                    baseFontFamily={activeBaseFontFamily}
+                    baseFontSize={activeBaseFontSize}
+                    baseLineHeight={activeBaseLineHeight}
+                    onChangeFontFamily={applySelectionFontFamily}
+                    onChangeFontSize={applySelectionFontSize}
+                    onChangeLineHeight={applySelectionLineHeight}
+                  />
                   <span className="tb-divider" />
                   <button
                     type="button"
@@ -3046,46 +2627,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     iconSize={14}
                     onApplied={() => setToolbarTick((t) => t + 1)}
                   />
-                  <SymbolPickerButton editor={activeEditor} />
                   <span className="tb-divider" />
-                  <button
-                    type="button"
-                    className="tb-btn"
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={openImagePicker}
-                    title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
-                  >
-                    <ImagePlus size={14} />
-                  </button>
-                  <TableMenuButton editor={activeEditor} />
-                  <button
-                    type="button"
-                    className={`tb-btn ${
-                      editorReady &&
-                      activeEditor?.isActive('resizableTextBox') &&
-                      !activeEditor?.isActive('resizableTextBox', { isCode: true })
-                        ? 'active'
-                        : ''
-                    }`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => insertTextBoxIntoEditor(activeEditor)}
-                    title="Inserisci box di testo posizionabile"
-                  >
-                    <SquarePen size={14} />
-                  </button>
-                  <button
-                    type="button"
-                    className={`tb-btn ${
-                      editorReady && activeEditor?.isActive('resizableTextBox', { isCode: true })
-                        ? 'active'
-                        : ''
-                    }`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => insertCodeBoxIntoEditor(activeEditor)}
-                    title="Inserisci sezione di codice (Inconsolata)"
-                  >
-                    <Code2 size={14} />
-                  </button>
+                  <InsertMenuButton
+                    editor={activeEditor}
+                    onPickImage={openImagePicker}
+                    onApplied={() => setToolbarTick((t) => t + 1)}
+                  />
                 </div>
               </div>
 

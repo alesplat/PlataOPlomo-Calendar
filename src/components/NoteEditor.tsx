@@ -26,16 +26,11 @@ import {
   Plus,
   Video,
   Download,
-  Minus,
-  ArrowUpDown,
   ChevronDown,
   FolderInput,
   Copy,
   CalendarDays,
   CalendarPlus,
-  ImagePlus,
-  SquarePen,
-  Code2,
   ChevronLeft,
   ChevronRight,
   MoreHorizontal,
@@ -49,14 +44,9 @@ import {
   DEFAULT_FONT_FAMILY,
   DEFAULT_FONT_SIZE as DEFAULT_SIZE,
   EDITOR_EXTENSIONS,
-  FONT_FAMILY_OPTIONS,
-  FONT_SIZES,
   INCONSOLATA_FONT_FAMILY,
-  LINE_HEIGHT_OPTIONS,
   buildNoteTypographyVars,
   insertImageFileIntoEditor,
-  insertTextBoxIntoEditor,
-  insertCodeBoxIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,
@@ -71,11 +61,11 @@ import {
 } from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
-import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
-import { SymbolPickerButton } from './SymbolPickerButton';
 import { BulletListButton } from './BulletListButton';
+import { TypographyMenuButton } from './TypographyMenuButton';
+import { InsertMenuButton } from './InsertMenuButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
@@ -182,9 +172,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const isApplyingRemoteRef = useRef<boolean>(false);
 
   const todayIso = format(new Date(), 'yyyy-MM-dd');
-  const [openMenu, setOpenMenu] = useState<
-    'fontFamily' | 'fontSize' | 'lineHeight' | 'dateBlock' | null
-  >(null);
+  const [openMenu, setOpenMenu] = useState<'dateBlock' | null>(null);
   const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() => todayIso);
   const [dateBlockMonthDate, setDateBlockMonthDate] = useState<Date>(() => new Date());
   const dateBlockAnchorRef = useRef<HTMLDivElement | null>(null);
@@ -230,9 +218,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   defaultLineHeightRef.current = defaultNoteLineHeight;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
-  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
-  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
-  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -495,9 +480,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const formattedDateShort = format(parseISO(note.dateIso), 'EEE d MMM yyyy', {
     locale: it,
   });
-
-  const activeLineHeightObj =
-    LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
 
   const otherSections = sections.filter((s) => s.id !== section.id);
   const copyTargetSections = [...otherSections, section];
@@ -915,210 +897,22 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           role="toolbar"
           aria-label="Formattazione testo"
         >
-          {showExtraTools && (<span className="tb-mobile-extra-inline">
-          {/* Font Family selector */}
-          <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
-            <button
-              type="button"
-              className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
-                selectionFontFamily !== defaultNoteFontFamily ? 'tonal' : ''
-              }`}
-              aria-label="Carattere testo selezionato"
-              aria-haspopup="listbox"
-              aria-expanded={openMenu === 'fontFamily'}
-              title="Carattere (font) del testo selezionato"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
-            >
-              <span style={{ maxWidth: 82, overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                {(
-                  FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) ||
-                  FONT_FAMILY_OPTIONS[0]
-                ).label}
-              </span>
-              <ChevronDown
-                size={12}
-                className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
+          {showExtraTools && (
+            <span className="tb-mobile-extra-inline">
+              <TypographyMenuButton
+                selectionFontFamily={selectionFontFamily}
+                selectionFontSize={selectionFontSize}
+                selectionLineHeight={selectionLineHeight}
+                baseFontFamily={defaultNoteFontFamily}
+                baseFontSize={defaultNoteFontSize}
+                baseLineHeight={defaultNoteLineHeight}
+                onChangeFontFamily={applySelectionFontFamily}
+                onChangeFontSize={applySelectionFontSize}
+                onChangeLineHeight={applySelectionLineHeight}
               />
-            </button>
-
-            <ToolbarPopover
-              open={openMenu === 'fontFamily'}
-              anchorRef={fontFamilyAnchorRef}
-              onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
-              className="m3-dropdown-menu"
-              style={{ minWidth: 175 }}
-            >
-              <div className="m3-dropdown-header">Carattere</div>
-              <div className="m3-dropdown-list">
-                {FONT_FAMILY_OPTIONS.map((opt) => {
-                  const isSelected = selectionFontFamily === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        applySelectionFontFamily(opt.value);
-                        setOpenMenu(null);
-                      }}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                        {opt.value === defaultNoteFontFamily && (
-                          <span className="m3-dropdown-badge">Default</span>
-                        )}
-                      </span>
-                      {isSelected && <Check size={12} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </ToolbarPopover>
-          </div>
-
-          <span className="tb-divider" />
-
-          {/* Word-style per-selection Font Size selector */}
-          <button
-            type="button"
-            className="tb-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applySelectionFontSize(selectionFontSize - 2)}
-            title="Riduci dimensione testo selezionato"
-          >
-            <Minus size={12} />
-          </button>
-
-          <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
-            <button
-              type="button"
-              className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
-              aria-label="Dimensione testo selezionato"
-              aria-haspopup="listbox"
-              aria-expanded={openMenu === 'fontSize'}
-              title="Dimensione testo selezionato (stile Word)"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
-            >
-              <span>{selectionFontSize}</span>
-              <ChevronDown
-                size={12}
-                className={`m3-dropdown-chevron ${openMenu === 'fontSize' ? 'open' : ''}`}
-              />
-            </button>
-
-            <ToolbarPopover
-              open={openMenu === 'fontSize'}
-              anchorRef={fontSizeAnchorRef}
-              onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
-              className="m3-dropdown-menu font-size-menu"
-              role="listbox"
-              ariaLabel="Dimensioni font"
-            >
-              <div className="m3-dropdown-header">Dimensione testo</div>
-              <div className="m3-dropdown-scroll">
-                {FONT_SIZES.map((sz) => {
-                  const isSelected = selectionFontSize === sz;
-                  return (
-                    <button
-                      key={sz}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        applySelectionFontSize(sz);
-                        setOpenMenu(null);
-                      }}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <span style={{ fontWeight: 700 }}>{sz}</span>
-                        {sz === defaultNoteFontSize && (
-                          <span className="m3-dropdown-badge">Default</span>
-                        )}
-                      </span>
-                      {isSelected && <Check size={12} />}
-                    </button>
-                  );
-                })}
-              </div>
-            </ToolbarPopover>
-          </div>
-
-          <button
-            type="button"
-            className="tb-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => applySelectionFontSize(selectionFontSize + 2)}
-            title="Aumenta dimensione testo selezionato"
-          >
-            <Plus size={12} />
-          </button>
-
-          <span className="tb-divider" />
-
-          {/* Word-style per-selection Line Height (Interlinea) dropdown */}
-          <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
-            <button
-              type="button"
-              className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
-                selectionLineHeight !== defaultNoteLineHeight ? 'tonal' : ''
-              }`}
-              aria-label="Interlinea righe selezionate"
-              aria-haspopup="listbox"
-              aria-expanded={openMenu === 'lineHeight'}
-              title="Interlinea per le righe selezionate (stile Word)"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
-            >
-              <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
-              <span>{activeLineHeightObj.label}</span>
-              <ChevronDown
-                size={12}
-                className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}
-              />
-            </button>
-
-            <ToolbarPopover
-              open={openMenu === 'lineHeight'}
-              anchorRef={lineHeightAnchorRef}
-              onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
-              className="m3-dropdown-menu line-height-menu"
-              role="listbox"
-              ariaLabel="Opzioni interlinea"
-            >
-              <div className="m3-dropdown-header">Interlinea selezione</div>
-              {LINE_HEIGHT_OPTIONS.map((opt) => {
-                const isSelected = selectionLineHeight === opt.value;
-                return (
-                  <button
-                    key={opt.value}
-                    type="button"
-                    role="option"
-                    aria-selected={isSelected}
-                    className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      applySelectionLineHeight(opt.value);
-                      setOpenMenu(null);
-                    }}
-                  >
-                    <span className="m3-dropdown-item-main">
-                      <span>{opt.label}</span>
-                      <span className="m3-dropdown-badge">{opt.value}</span>
-                    </span>
-                    {isSelected && <Check size={12} />}
-                  </button>
-                );
-              })}
-            </ToolbarPopover>
-          </div>
-
-          <span className="tb-divider" />
-          </span>)}
+              <span className="tb-divider" />
+            </span>
+          )}
 
           <button
             type="button"
@@ -1152,43 +946,45 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <Italic size={15} />
           </button>
-          {showExtraTools && (<span className="tb-mobile-extra-inline">
-          <button
-            type="button"
-            className={`tb-btn ${editor?.isActive('underline') ? 'active' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              if (!editor) return;
-              if (hasMultiSelection(editor)) {
-                toggleMarkAcrossSelections(editor, 'underline');
-              } else {
-                editor.chain().focus().toggleUnderline().run();
-              }
-            }}
-            title="Sottolineato (Ctrl+U)"
-          >
-            <UnderlineIcon size={15} />
-          </button>
-          <button
-            type="button"
-            className={`tb-btn ${editor?.isActive('strike') ? 'active' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => {
-              if (!editor) return;
-              if (hasMultiSelection(editor)) {
-                toggleMarkAcrossSelections(editor, 'strike');
-              } else {
-                editor.chain().focus().toggleStrike().run();
-              }
-            }}
-            title="Barrato (Ctrl+Shift+S)"
-          >
-            <Strikethrough size={15} />
-          </button>
+          {showExtraTools && (
+            <span className="tb-mobile-extra-inline">
+              <button
+                type="button"
+                className={`tb-btn ${editor?.isActive('underline') ? 'active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (!editor) return;
+                  if (hasMultiSelection(editor)) {
+                    toggleMarkAcrossSelections(editor, 'underline');
+                  } else {
+                    editor.chain().focus().toggleUnderline().run();
+                  }
+                }}
+                title="Sottolineato (Ctrl+U)"
+              >
+                <UnderlineIcon size={15} />
+              </button>
+              <button
+                type="button"
+                className={`tb-btn ${editor?.isActive('strike') ? 'active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  if (!editor) return;
+                  if (hasMultiSelection(editor)) {
+                    toggleMarkAcrossSelections(editor, 'strike');
+                  } else {
+                    editor.chain().focus().toggleStrike().run();
+                  }
+                }}
+                title="Barrato (Ctrl+Shift+S)"
+              >
+                <Strikethrough size={15} />
+              </button>
 
-          <TextColorButtons editor={editor} iconSize={15} />
-          <TextAlignButton editor={editor} iconSize={15} />
-          </span>)}
+              <TextColorButtons editor={editor} iconSize={15} />
+              <TextAlignButton editor={editor} iconSize={15} />
+            </span>
+          )}
 
           <span className="tb-divider" />
 
@@ -1202,20 +998,18 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <CheckSquare size={15} />
           </button>
           <BulletListButton editor={editor} iconSize={15} />
-          {showExtraTools && (<span className="tb-mobile-extra-inline">
-          <SymbolPickerButton editor={editor} />
 
-          <span className="tb-divider" />
+          {showExtraTools && (
+            <span className="tb-mobile-extra-inline">
+              <span className="tb-divider" />
+              <InsertMenuButton
+                editor={editor}
+                onPickImage={() => imageInputRef.current?.click()}
+              />
+              <span className="tb-divider" />
+            </span>
+          )}
 
-          <button
-            type="button"
-            className="tb-btn"
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => imageInputRef.current?.click()}
-            title="Inserisci immagine (oppure incolla con Ctrl+V o trascina)"
-          >
-            <ImagePlus size={15} />
-          </button>
           <input
             ref={imageInputRef}
             type="file"
@@ -1231,39 +1025,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               }
             }}
           />
-
-          <TableMenuButton editor={editor} />
-
-          <button
-            type="button"
-            className={`tb-btn ${
-              editor?.isActive('resizableTextBox') &&
-              !editor?.isActive('resizableTextBox', { isCode: true })
-                ? 'active'
-                : ''
-            }`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => insertTextBoxIntoEditor(editor)}
-            title="Inserisci box di testo posizionabile"
-          >
-            <SquarePen size={15} />
-          </button>
-
-          <button
-            type="button"
-            className={`tb-btn ${
-              editor?.isActive('resizableTextBox', { isCode: true }) ? 'active' : ''
-            }`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => insertCodeBoxIntoEditor(editor)}
-            title="Inserisci sezione di codice (Inconsolata)"
-          >
-            <Code2 size={15} />
-          </button>
-
-
-          <span className="tb-divider" />
-          </span>)}
 
           <div className="m3-dropdown-anchor" ref={dateBlockAnchorRef}>
             <button

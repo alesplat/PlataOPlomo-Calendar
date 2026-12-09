@@ -79,12 +79,18 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = ({
 
     updatePosition();
     const raf = window.requestAnimationFrame(updatePosition);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && menuRef.current) {
+      ro = new ResizeObserver(updatePosition);
+      ro.observe(menuRef.current);
+    }
     window.addEventListener('resize', updatePosition);
     window.addEventListener('scroll', updatePosition, true);
     window.visualViewport?.addEventListener('resize', updatePosition);
     window.visualViewport?.addEventListener('scroll', updatePosition);
     return () => {
       window.cancelAnimationFrame(raf);
+      ro?.disconnect();
       window.removeEventListener('resize', updatePosition);
       window.removeEventListener('scroll', updatePosition, true);
       window.visualViewport?.removeEventListener('resize', updatePosition);
