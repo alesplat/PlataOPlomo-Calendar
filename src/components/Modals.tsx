@@ -1904,7 +1904,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 }) => {
   const [activeTab, setActiveTab] = useState<SettingsModalTab>(initialTab);
   const [openPrefMenu, setOpenPrefMenu] = useState<
-    'fontFamily' | 'fontSize' | 'lineHeight' | 'desktopEnv' | 'mobileEnv' | null
+    | 'fontFamily'
+    | 'fontSize'
+    | 'lineHeight'
+    | 'desktopEnv'
+    | 'mobileEnv'
+    | 'groqModel'
+    | 'geminiModel'
+    | null
   >(null);
   const prefSectionRef = useRef<HTMLDivElement | null>(null);
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
@@ -2056,12 +2063,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (!openPrefMenu) return;
     const onOutside = (e: MouseEvent) => {
-      if (prefSectionRef.current && !prefSectionRef.current.contains(e.target as Node)) {
-        setOpenPrefMenu(null);
+      const target = e.target;
+      if (target instanceof Element && target.closest('.m3-dropdown-anchor')) {
+        return;
       }
+      setOpenPrefMenu(null);
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpenPrefMenu(null);
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpenPrefMenu(null);
+      }
     };
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('keydown', onKey);
@@ -2097,168 +2109,215 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     onChangeDefaultNoteLineHeight(DEFAULT_LINE_HEIGHT);
   };
 
+  const headerMeta =
+    activeTab === 'preferences'
+      ? {
+          icon: <SlidersHorizontal size={17} />,
+          title: 'Impostazioni',
+          subtitle: 'Aspetto, ambienti predefiniti, tipografia e versione',
+        }
+      : activeTab === 'account'
+        ? {
+            icon: <Cloud size={17} />,
+            title: 'Account & Sync',
+            subtitle: 'Google Drive, Google Calendar e Microsoft Teams',
+          }
+        : {
+            icon: <Sparkles size={17} />,
+            title: 'Assistente AI',
+            subtitle: 'Configura Groq e Google Gemini per note e box data',
+          };
+
   return (
     <div className="modal-overlay" onClick={onClose}>
-      <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 580 }}>
-        <div className="modal-header">
-          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
-            <h2 className="modal-title">
-              {activeTab === 'preferences'
-                ? 'Impostazioni'
-                : activeTab === 'account'
-                  ? 'Account, Google Drive & Calendari OAuth'
-                  : 'Assistente AI (Groq & Gemini)'}
-            </h2>
-            <span
-              className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
-              title={`Giorno ${APP_VERSION_LABEL} (${APP_VERSION}) · ${runtimeChannel}`}
-            >
-              {APP_VERSION_LABEL} · {runtimeChannel}
-            </span>
+      <div
+        className="modal-card settings-modal-card"
+        onClick={(e) => e.stopPropagation()}
+      >
+        {/* Sticky M3 Expressive Top Shell */}
+        <div className="settings-modal-top">
+          <div className="settings-modal-header">
+            <div className="settings-header-lead">
+              <span className="settings-header-badge">{headerMeta.icon}</span>
+              <div className="settings-header-titles">
+                <div className="settings-header-title-row">
+                  <h2 className="modal-title" style={{ margin: 0 }}>
+                    {headerMeta.title}
+                  </h2>
+                  <span
+                    className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
+                    title={`Giorno ${APP_VERSION_LABEL} (${APP_VERSION}) · ${runtimeChannel}`}
+                  >
+                    {APP_VERSION_LABEL} · {runtimeChannel}
+                  </span>
+                </div>
+                <span className="settings-header-subtitle">{headerMeta.subtitle}</span>
+              </div>
+            </div>
+            <button type="button" className="icon-btn-sm" onClick={onClose} aria-label="Chiudi">
+              <X size={16} />
+            </button>
           </div>
-          <button type="button" className="icon-btn-sm" onClick={onClose}>
-            <X size={16} />
-          </button>
+
+          <div className="settings-tabs" role="tablist" aria-label="Sezioni impostazioni">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'preferences'}
+              className={`settings-tab ${activeTab === 'preferences' ? 'active' : ''}`}
+              onClick={() => {
+                setOpenPrefMenu(null);
+                setActiveTab('preferences');
+              }}
+            >
+              <SlidersHorizontal size={14} />
+              Aspetto &amp; Note
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'account'}
+              className={`settings-tab ${activeTab === 'account' ? 'active' : ''}`}
+              onClick={() => {
+                setOpenPrefMenu(null);
+                setActiveTab('account');
+              }}
+            >
+              <Cloud size={14} />
+              Account &amp; Sync
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={activeTab === 'ai'}
+              className={`settings-tab ${activeTab === 'ai' ? 'active' : ''}`}
+              onClick={() => {
+                setOpenPrefMenu(null);
+                setActiveTab('ai');
+              }}
+            >
+              <Sparkles size={14} />
+              AI
+            </button>
+          </div>
         </div>
 
-        <div className="settings-tabs" role="tablist" aria-label="Sezioni impostazioni">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'preferences'}
-            className={`settings-tab ${activeTab === 'preferences' ? 'active' : ''}`}
-            onClick={() => setActiveTab('preferences')}
-          >
-            <SlidersHorizontal size={14} />
-            Aspetto &amp; Note
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'account'}
-            className={`settings-tab ${activeTab === 'account' ? 'active' : ''}`}
-            onClick={() => setActiveTab('account')}
-          >
-            <Cloud size={14} />
-            Account &amp; Sync
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={activeTab === 'ai'}
-            className={`settings-tab ${activeTab === 'ai' ? 'active' : ''}`}
-            onClick={() => setActiveTab('ai')}
-          >
-            <Sparkles size={14} />
-            AI
-          </button>
-        </div>
-
+        <div ref={prefSectionRef} className="settings-modal-body">
         {activeTab === 'preferences' ? (
           <>
             {/* Theme & UI Font Scale */}
-            <div className="settings-section-card">
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    {theme === 'dark' ? <Moon size={14} /> : <Sun size={14} />}
-                    Tema
+            <div className="settings-group">
+              <div className="settings-group-label">Aspetto dell&apos;interfaccia</div>
+              <div className="settings-section-card">
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      {theme === 'dark' ? <Moon size={15} /> : <Sun size={15} />}
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Tema</div>
+                      <div className="settings-row-desc">
+                        Scegli tra aspetto chiaro (predefinito) o scuro
+                      </div>
+                    </div>
                   </div>
-                  <div className="settings-row-desc">
-                    Scegli tra aspetto chiaro (predefinito) o scuro
+                  <div className="settings-segmented" role="radiogroup" aria-label="Tema">
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={theme === 'light'}
+                      className={`settings-seg-btn ${theme === 'light' ? 'active' : ''}`}
+                      onClick={() => onChangeTheme('light')}
+                    >
+                      <Sun size={13} />
+                      Chiaro
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={theme === 'dark'}
+                      className={`settings-seg-btn ${theme === 'dark' ? 'active' : ''}`}
+                      onClick={() => onChangeTheme('dark')}
+                    >
+                      <Moon size={13} />
+                      Scuro
+                    </button>
                   </div>
                 </div>
-                <div className="settings-segmented" role="radiogroup" aria-label="Tema">
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === 'light'}
-                    className={`settings-seg-btn ${theme === 'light' ? 'active' : ''}`}
-                    onClick={() => onChangeTheme('light')}
-                  >
-                    <Sun size={13} />
-                    Chiaro
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={theme === 'dark'}
-                    className={`settings-seg-btn ${theme === 'dark' ? 'active' : ''}`}
-                    onClick={() => onChangeTheme('dark')}
-                  >
-                    <Moon size={13} />
-                    Scuro
-                  </button>
-                </div>
-              </div>
 
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <Type size={14} />
-                    Dimensione font interfaccia
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Type size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Dimensione font interfaccia</div>
+                      <div className="settings-row-desc">
+                        Adatta la grandezza dei testi di menu, barre e liste
+                      </div>
+                    </div>
                   </div>
-                  <div className="settings-row-desc">
-                    Adatta la grandezza dei testi di menu, barre e liste
+                  <div
+                    className="settings-segmented"
+                    role="radiogroup"
+                    aria-label="Dimensione font interfaccia"
+                  >
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={uiFontScale === 'small'}
+                      className={`settings-seg-btn ${uiFontScale === 'small' ? 'active' : ''}`}
+                      onClick={() => onChangeUiFontScale('small')}
+                    >
+                      Piccolo
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={uiFontScale === 'default'}
+                      className={`settings-seg-btn ${uiFontScale === 'default' ? 'active' : ''}`}
+                      onClick={() => onChangeUiFontScale('default')}
+                    >
+                      Predefinito
+                    </button>
+                    <button
+                      type="button"
+                      role="radio"
+                      aria-checked={uiFontScale === 'large'}
+                      className={`settings-seg-btn ${uiFontScale === 'large' ? 'active' : ''}`}
+                      onClick={() => onChangeUiFontScale('large')}
+                    >
+                      Grande
+                    </button>
                   </div>
-                </div>
-                <div
-                  className="settings-segmented"
-                  role="radiogroup"
-                  aria-label="Dimensione font interfaccia"
-                >
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={uiFontScale === 'small'}
-                    className={`settings-seg-btn ${uiFontScale === 'small' ? 'active' : ''}`}
-                    onClick={() => onChangeUiFontScale('small')}
-                  >
-                    Piccolo
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={uiFontScale === 'default'}
-                    className={`settings-seg-btn ${uiFontScale === 'default' ? 'active' : ''}`}
-                    onClick={() => onChangeUiFontScale('default')}
-                  >
-                    Predefinito
-                  </button>
-                  <button
-                    type="button"
-                    role="radio"
-                    aria-checked={uiFontScale === 'large'}
-                    className={`settings-seg-btn ${uiFontScale === 'large' ? 'active' : ''}`}
-                    onClick={() => onChangeUiFontScale('large')}
-                  >
-                    Grande
-                  </button>
                 </div>
               </div>
             </div>
 
-            <div ref={prefSectionRef} style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
-              {/* Default Environment per Device */}
-              {environments.length > 0 && onChangeDefaultEnvironment && (
+            {/* Default Environment per Device */}
+            {environments.length > 0 && onChangeDefaultEnvironment && (
+              <div className="settings-group">
+                <div className="settings-group-label">Ambienti all&apos;avvio</div>
                 <div className="settings-section-card">
                   <div className="settings-row">
-                    <div className="settings-row-info">
-                      <div className="settings-row-title">
-                        <Monitor size={14} />
-                        Ambiente all&apos;avvio su PC
-                      </div>
-                      <div className="settings-row-desc">
-                        Ambiente aperto automaticamente quando accedi da desktop
+                    <div className="settings-row-lead">
+                      <span className="settings-row-icon">
+                        <Monitor size={15} />
+                      </span>
+                      <div className="settings-row-info">
+                        <div className="settings-row-title">Ambiente all&apos;avvio su PC</div>
+                        <div className="settings-row-desc">
+                          Ambiente aperto automaticamente quando accedi da desktop
+                        </div>
                       </div>
                     </div>
                     <div className="m3-dropdown-anchor">
                       <button
                         type="button"
-                        className={`m3-select-trigger settings-select-trigger ${
+                        className={`m3-dropdown-trigger settings-m3-trigger ${
                           openPrefMenu === 'desktopEnv' ? 'open' : ''
                         }`}
-                        style={{ minWidth: 150 }}
+                        style={{ minWidth: 152 }}
                         aria-haspopup="listbox"
                         aria-expanded={openPrefMenu === 'desktopEnv'}
                         onClick={() =>
@@ -2282,7 +2341,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className="m3-dropdown-menu right-aligned"
                           role="listbox"
                           aria-label="Ambiente predefinito su PC"
-                          style={{ minWidth: 170 }}
+                          style={{ minWidth: 175 }}
                         >
                           {environments.map((env) => {
                             const isSelected = env.id === defaultDesktopEnvironmentId;
@@ -2292,14 +2351,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 type="button"
                                 role="option"
                                 aria-selected={isSelected}
-                                className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
                                 onClick={() => {
                                   onChangeDefaultEnvironment('desktop', env.id);
                                   setOpenPrefMenu(null);
                                 }}
                               >
                                 <span className="m3-dropdown-item-main">{env.name}</span>
-                                {isSelected && <Check size={13} className="m3-dropdown-check" />}
+                                {isSelected && <Check size={12} />}
                               </button>
                             );
                           })}
@@ -2309,22 +2368,24 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
 
                   <div className="settings-row">
-                    <div className="settings-row-info">
-                      <div className="settings-row-title">
-                        <Smartphone size={14} />
-                        Ambiente all&apos;avvio su Mobile
-                      </div>
-                      <div className="settings-row-desc">
-                        Ambiente aperto automaticamente quando accedi da smartphone
+                    <div className="settings-row-lead">
+                      <span className="settings-row-icon">
+                        <Smartphone size={15} />
+                      </span>
+                      <div className="settings-row-info">
+                        <div className="settings-row-title">Ambiente all&apos;avvio su Mobile</div>
+                        <div className="settings-row-desc">
+                          Ambiente aperto automaticamente quando accedi da smartphone
+                        </div>
                       </div>
                     </div>
                     <div className="m3-dropdown-anchor">
                       <button
                         type="button"
-                        className={`m3-select-trigger settings-select-trigger ${
+                        className={`m3-dropdown-trigger settings-m3-trigger ${
                           openPrefMenu === 'mobileEnv' ? 'open' : ''
                         }`}
-                        style={{ minWidth: 150 }}
+                        style={{ minWidth: 152 }}
                         aria-haspopup="listbox"
                         aria-expanded={openPrefMenu === 'mobileEnv'}
                         onClick={() =>
@@ -2348,7 +2409,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           className="m3-dropdown-menu right-aligned"
                           role="listbox"
                           aria-label="Ambiente predefinito su Mobile"
-                          style={{ minWidth: 170 }}
+                          style={{ minWidth: 175 }}
                         >
                           {environments.map((env) => {
                             const isSelected = env.id === defaultMobileEnvironmentId;
@@ -2358,14 +2419,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                                 type="button"
                                 role="option"
                                 aria-selected={isSelected}
-                                className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
                                 onClick={() => {
                                   onChangeDefaultEnvironment('mobile', env.id);
                                   setOpenPrefMenu(null);
                                 }}
                               >
                                 <span className="m3-dropdown-item-main">{env.name}</span>
-                                {isSelected && <Check size={13} className="m3-dropdown-check" />}
+                                {isSelected && <Check size={12} />}
                               </button>
                             );
                           })}
@@ -2374,65 +2435,216 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                 </div>
-              )}
+              </div>
+            )}
 
-              {/* Default Note Typography */}
+            {/* Default Note Typography */}
+            <div className="settings-group">
+              <div className="settings-group-label">Tipografia predefinita delle note</div>
               <div className="settings-section-card">
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <Type size={14} />
-                    Carattere (font) predefinito
-                  </div>
-                  <div className="settings-row-desc">
-                    Stile del carattere applicato di default a tutte le note
-                  </div>
-                </div>
-                <div className="m3-dropdown-anchor">
-                  <button
-                    type="button"
-                    className={`m3-dropdown-trigger settings-m3-trigger ${
-                      openPrefMenu === 'fontFamily' ? 'open' : ''
-                    }`}
-                    aria-label="Carattere predefinito delle note"
-                    aria-haspopup="listbox"
-                    aria-expanded={openPrefMenu === 'fontFamily'}
-                    onClick={() =>
-                      setOpenPrefMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))
-                    }
-                  >
-                    <span
-                      style={{
-                        fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
-                        maxWidth: 130,
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {(
-                        FONT_FAMILY_OPTIONS.find((o) => o.value === defaultNoteFontFamily) ||
-                        FONT_FAMILY_OPTIONS[0]
-                      ).label}
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Type size={15} />
                     </span>
-                    <ChevronDown
-                      size={13}
-                      className={`m3-dropdown-chevron ${
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Carattere (font) predefinito</div>
+                      <div className="settings-row-desc">
+                        Stile del carattere applicato di default a tutte le note
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m3-dropdown-anchor">
+                    <button
+                      type="button"
+                      className={`m3-dropdown-trigger settings-m3-trigger ${
                         openPrefMenu === 'fontFamily' ? 'open' : ''
                       }`}
-                    />
-                  </button>
-
-                  {openPrefMenu === 'fontFamily' && (
-                    <div
-                      className="m3-dropdown-menu right-aligned"
-                      style={{ minWidth: 195 }}
-                      role="listbox"
-                      aria-label="Carattere predefinito"
+                      aria-label="Carattere predefinito delle note"
+                      aria-haspopup="listbox"
+                      aria-expanded={openPrefMenu === 'fontFamily'}
+                      onClick={() =>
+                        setOpenPrefMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))
+                      }
                     >
-                      <div className="m3-dropdown-header">Carattere</div>
-                      <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
-                        {FONT_FAMILY_OPTIONS.map((opt) => {
-                          const isSelected = defaultNoteFontFamily === opt.value;
+                      <span
+                        style={{
+                          fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
+                          maxWidth: 130,
+                          overflow: 'hidden',
+                          textOverflow: 'ellipsis',
+                        }}
+                      >
+                        {(
+                          FONT_FAMILY_OPTIONS.find((o) => o.value === defaultNoteFontFamily) ||
+                          FONT_FAMILY_OPTIONS[0]
+                        ).label}
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${
+                          openPrefMenu === 'fontFamily' ? 'open' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {openPrefMenu === 'fontFamily' && (
+                      <div
+                        className="m3-dropdown-menu right-aligned"
+                        style={{ minWidth: 195 }}
+                        role="listbox"
+                        aria-label="Carattere predefinito"
+                      >
+                        <div className="m3-dropdown-header">Carattere</div>
+                        <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                          {FONT_FAMILY_OPTIONS.map((opt) => {
+                            const isSelected = defaultNoteFontFamily === opt.value;
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                                onClick={() => {
+                                  onChangeDefaultNoteFontFamily(opt.value);
+                                  setOpenPrefMenu(null);
+                                }}
+                              >
+                                <span className="m3-dropdown-item-main">
+                                  <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                                  {opt.value === DEFAULT_FONT_FAMILY && (
+                                    <span className="m3-dropdown-badge">Default</span>
+                                  )}
+                                </span>
+                                {isSelected && <Check size={12} />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Type size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Dimensione font delle note</div>
+                      <div className="settings-row-desc">
+                        Dimensione base applicata al testo di tutte le note
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m3-dropdown-anchor">
+                    <button
+                      type="button"
+                      className={`m3-dropdown-trigger settings-m3-trigger ${
+                        openPrefMenu === 'fontSize' ? 'open' : ''
+                      }`}
+                      aria-label="Dimensione font predefinito delle note"
+                      aria-haspopup="listbox"
+                      aria-expanded={openPrefMenu === 'fontSize'}
+                      onClick={() =>
+                        setOpenPrefMenu((m) => (m === 'fontSize' ? null : 'fontSize'))
+                      }
+                    >
+                      <span>{defaultNoteFontSize} px</span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${openPrefMenu === 'fontSize' ? 'open' : ''}`}
+                      />
+                    </button>
+
+                    {openPrefMenu === 'fontSize' && (
+                      <div
+                        className="m3-dropdown-menu font-size-menu right-aligned"
+                        role="listbox"
+                        aria-label="Dimensione font"
+                      >
+                        <div className="m3-dropdown-header">Dimensione testo</div>
+                        <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                          {FONT_SIZES.map((sz) => {
+                            const isSelected = defaultNoteFontSize === sz;
+                            return (
+                              <button
+                                key={sz}
+                                type="button"
+                                role="option"
+                                aria-selected={isSelected}
+                                className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                                onClick={() => {
+                                  onChangeDefaultNoteFontSize(sz);
+                                  setOpenPrefMenu(null);
+                                }}
+                              >
+                                <span className="m3-dropdown-item-main">
+                                  <span style={{ fontWeight: 700 }}>{sz} px</span>
+                                  {sz === DEFAULT_FONT_SIZE && (
+                                    <span className="m3-dropdown-badge">Default</span>
+                                  )}
+                                </span>
+                                {isSelected && <Check size={12} />}
+                              </button>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <AlignJustify size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Interlinea predefinita delle note</div>
+                      <div className="settings-row-desc">
+                        Spaziatura tra righe e paragrafi di tutte le note
+                      </div>
+                    </div>
+                  </div>
+                  <div className="m3-dropdown-anchor">
+                    <button
+                      type="button"
+                      className={`m3-dropdown-trigger settings-m3-trigger ${
+                        openPrefMenu === 'lineHeight' ? 'open' : ''
+                      }`}
+                      aria-label="Interlinea predefinita delle note"
+                      aria-haspopup="listbox"
+                      aria-expanded={openPrefMenu === 'lineHeight'}
+                      onClick={() =>
+                        setOpenPrefMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))
+                      }
+                    >
+                      <span>
+                        {(
+                          LINE_HEIGHT_OPTIONS.find((o) => o.value === defaultNoteLineHeight) ||
+                          LINE_HEIGHT_OPTIONS[0]
+                        ).label}
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${
+                          openPrefMenu === 'lineHeight' ? 'open' : ''
+                        }`}
+                      />
+                    </button>
+
+                    {openPrefMenu === 'lineHeight' && (
+                      <div
+                        className="m3-dropdown-menu line-height-menu right-aligned"
+                        role="listbox"
+                        aria-label="Opzioni interlinea"
+                      >
+                        <div className="m3-dropdown-header">Interlinea</div>
+                        {LINE_HEIGHT_OPTIONS.map((opt) => {
+                          const isSelected = defaultNoteLineHeight === opt.value;
                           return (
                             <button
                               key={opt.value}
@@ -2441,303 +2653,166 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                               aria-selected={isSelected}
                               className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
                               onClick={() => {
-                                onChangeDefaultNoteFontFamily(opt.value);
+                                onChangeDefaultNoteLineHeight(opt.value);
                                 setOpenPrefMenu(null);
                               }}
                             >
                               <span className="m3-dropdown-item-main">
-                                <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                                {opt.value === DEFAULT_FONT_FAMILY && (
-                                  <span className="m3-dropdown-badge">Default</span>
-                                )}
+                                <span>{opt.label}</span>
+                                <span className="m3-dropdown-badge">{opt.value}</span>
                               </span>
                               {isSelected && <Check size={12} />}
                             </button>
                           );
                         })}
                       </div>
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <Type size={14} />
-                    Dimensione font delle note
-                  </div>
-                  <div className="settings-row-desc">
-                    Dimensione base applicata al testo di tutte le note
+                    )}
                   </div>
                 </div>
-                <div className="m3-dropdown-anchor">
-                  <button
-                    type="button"
-                    className={`m3-dropdown-trigger settings-m3-trigger ${
-                      openPrefMenu === 'fontSize' ? 'open' : ''
-                    }`}
-                    aria-label="Dimensione font predefinito delle note"
-                    aria-haspopup="listbox"
-                    aria-expanded={openPrefMenu === 'fontSize'}
-                    onClick={() =>
-                      setOpenPrefMenu((m) => (m === 'fontSize' ? null : 'fontSize'))
-                    }
-                  >
-                    <span>{defaultNoteFontSize} px</span>
-                    <ChevronDown
-                      size={13}
-                      className={`m3-dropdown-chevron ${openPrefMenu === 'fontSize' ? 'open' : ''}`}
-                    />
-                  </button>
 
-                  {openPrefMenu === 'fontSize' && (
-                    <div
-                      className="m3-dropdown-menu font-size-menu right-aligned"
-                      role="listbox"
-                      aria-label="Dimensione font"
-                    >
-                      <div className="m3-dropdown-header">Dimensione testo</div>
-                      <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
-                        {FONT_SIZES.map((sz) => {
-                          const isSelected = defaultNoteFontSize === sz;
-                          return (
-                            <button
-                              key={sz}
-                              type="button"
-                              role="option"
-                              aria-selected={isSelected}
-                              className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                              onClick={() => {
-                                onChangeDefaultNoteFontSize(sz);
-                                setOpenPrefMenu(null);
-                              }}
-                            >
-                              <span className="m3-dropdown-item-main">
-                                <span style={{ fontWeight: 700 }}>{sz} px</span>
-                                {sz === DEFAULT_FONT_SIZE && (
-                                  <span className="m3-dropdown-badge">Default</span>
-                                )}
-                              </span>
-                              {isSelected && <Check size={12} />}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  )}
+                <div
+                  className="settings-note-preview"
+                  style={{
+                    fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
+                    fontSize: `${defaultNoteFontSize}px`,
+                    lineHeight: defaultNoteLineHeight,
+                  }}
+                >
+                  <p style={{ marginBottom: NOTE_GAP_PREVIEW[defaultNoteLineHeight] || '4px' }}>
+                    Anteprima del testo delle note con font {defaultNoteFontSize} px e interlinea{' '}
+                    {defaultNoteLineHeight}.
+                  </p>
+                  <p>
+                    Le preferenze vengono salvate e sincronizzate automaticamente su tutti i tuoi
+                    dispositivi.
+                  </p>
                 </div>
               </div>
-
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <AlignJustify size={14} />
-                    Interlinea predefinita delle note
-                  </div>
-                  <div className="settings-row-desc">
-                    Spaziatura tra righe e paragrafi di tutte le note
-                  </div>
-                </div>
-                <div className="m3-dropdown-anchor">
-                  <button
-                    type="button"
-                    className={`m3-dropdown-trigger settings-m3-trigger ${
-                      openPrefMenu === 'lineHeight' ? 'open' : ''
-                    }`}
-                    aria-label="Interlinea predefinita delle note"
-                    aria-haspopup="listbox"
-                    aria-expanded={openPrefMenu === 'lineHeight'}
-                    onClick={() =>
-                      setOpenPrefMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))
-                    }
-                  >
-                    <span>
-                      {(
-                        LINE_HEIGHT_OPTIONS.find((o) => o.value === defaultNoteLineHeight) ||
-                        LINE_HEIGHT_OPTIONS[0]
-                      ).label}
-                    </span>
-                    <ChevronDown
-                      size={13}
-                      className={`m3-dropdown-chevron ${
-                        openPrefMenu === 'lineHeight' ? 'open' : ''
-                      }`}
-                    />
-                  </button>
-
-                  {openPrefMenu === 'lineHeight' && (
-                    <div
-                      className="m3-dropdown-menu line-height-menu right-aligned"
-                      role="listbox"
-                      aria-label="Opzioni interlinea"
-                    >
-                      <div className="m3-dropdown-header">Interlinea</div>
-                      {LINE_HEIGHT_OPTIONS.map((opt) => {
-                        const isSelected = defaultNoteLineHeight === opt.value;
-                        return (
-                          <button
-                            key={opt.value}
-                            type="button"
-                            role="option"
-                            aria-selected={isSelected}
-                            className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                            onClick={() => {
-                              onChangeDefaultNoteLineHeight(opt.value);
-                              setOpenPrefMenu(null);
-                            }}
-                          >
-                            <span className="m3-dropdown-item-main">
-                              <span>{opt.label}</span>
-                              <span className="m3-dropdown-badge">{opt.value}</span>
-                            </span>
-                            {isSelected && <Check size={12} />}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              <div
-                className="settings-note-preview"
-                style={{
-                  fontFamily: resolveFontFamilyCss(defaultNoteFontFamily),
-                  fontSize: `${defaultNoteFontSize}px`,
-                  lineHeight: defaultNoteLineHeight,
-                }}
-              >
-                <p style={{ marginBottom: NOTE_GAP_PREVIEW[defaultNoteLineHeight] || '4px' }}>
-                  Anteprima del testo delle note con font {defaultNoteFontSize} px e interlinea{' '}
-                  {defaultNoteLineHeight}.
-                </p>
-                <p>
-                  Le preferenze vengono salvate e sincronizzate automaticamente su tutti i tuoi
-                  dispositivi.
-                </p>
-              </div>
-            </div>
             </div>
 
             {/* Version & Desktop Updates */}
-            <div className="settings-section-card">
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <Info size={14} />
-                    Versione dell&apos;applicazione
-                  </div>
-                  <div className="settings-row-desc">
-                    Giorno <strong>{APP_VERSION_LABEL}</strong> ({APP_VERSION}) ·{' '}
-                    {runtimeChannel === 'Desktop'
-                      ? 'App Desktop Windows'
-                      : runtimeChannel === 'Dev'
-                        ? 'Web App (Anteprima Dev)'
-                        : 'Web App'}
-                  </div>
-                </div>
-                {isDesktopApp && (
-                  <button
-                    type="button"
-                    className="pill-btn tonal"
-                    onClick={checkDesktopUpdates}
-                    disabled={checkingUpdates}
-                  >
-                    <RefreshCw size={12} className={checkingUpdates ? 'spin' : ''} />
-                    {checkingUpdates ? 'Controllo...' : 'Controlla aggiornamenti'}
-                  </button>
-                )}
-              </div>
-
-              {isDesktopApp && (
-                <>
-                  {updateError && (
-                    <div className="error-banner" style={{ margin: 0, fontSize: 12 }}>
-                      {updateError}
+            <div className="settings-group">
+              <div className="settings-group-label">Informazioni</div>
+              <div className="settings-section-card">
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Info size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Versione dell&apos;applicazione</div>
+                      <div className="settings-row-desc">
+                        Giorno <strong>{APP_VERSION_LABEL}</strong> ({APP_VERSION}) ·{' '}
+                        {runtimeChannel === 'Desktop'
+                          ? 'App Desktop Windows'
+                          : runtimeChannel === 'Dev'
+                            ? 'Web App (Anteprima Dev)'
+                            : 'Web App'}
+                      </div>
                     </div>
+                  </div>
+                  {isDesktopApp && (
+                    <button
+                      type="button"
+                      className="pill-btn tonal"
+                      onClick={checkDesktopUpdates}
+                      disabled={checkingUpdates}
+                    >
+                      <RefreshCw size={12} className={checkingUpdates ? 'spin' : ''} />
+                      {checkingUpdates ? 'Controllo...' : 'Controlla aggiornamenti'}
+                    </button>
                   )}
+                </div>
 
-                  {latestRelease && latestRelease.isNewer ? (
-                    <div className="settings-update-banner">
-                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
-                        Nuova versione disponibile: {latestRelease.versionLabel}
-                        {latestRelease.name && latestRelease.name !== latestRelease.tagName
-                          ? ` — ${latestRelease.name}`
-                          : ''}
+                {isDesktopApp && (
+                  <>
+                    {updateError && (
+                      <div className="error-banner" style={{ margin: '0 0 10px', fontSize: 12 }}>
+                        {updateError}
                       </div>
-                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                        Scarica l&apos;installer aggiornato e avvialo per aggiornare Giorno Desktop
-                        mantenendo tutte le note e impostazioni locali.
-                      </div>
-                      <div className="settings-update-actions">
-                        {latestRelease.exeInstallerUrl && (
-                          <button
-                            type="button"
-                            className="pill-btn primary"
-                            onClick={() => backend.openExternalUrl(latestRelease.exeInstallerUrl!)}
-                          >
-                            <Download size={13} />
-                            Scarica installer .exe
-                          </button>
-                        )}
-                        {latestRelease.msiInstallerUrl && (
-                          <button
-                            type="button"
-                            className="pill-btn tonal"
-                            onClick={() => backend.openExternalUrl(latestRelease.msiInstallerUrl!)}
-                          >
-                            <Download size={13} />
-                            Scarica installer .msi
-                          </button>
-                        )}
-                        {latestRelease.portableExeUrl && (
+                    )}
+
+                    {latestRelease && latestRelease.isNewer ? (
+                      <div className="settings-update-banner">
+                        <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                          Nuova versione disponibile: {latestRelease.versionLabel}
+                          {latestRelease.name && latestRelease.name !== latestRelease.tagName
+                            ? ` — ${latestRelease.name}`
+                            : ''}
+                        </div>
+                        <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          Scarica l&apos;installer aggiornato e avvialo per aggiornare Giorno Desktop
+                          mantenendo tutte le note e impostazioni locali.
+                        </div>
+                        <div className="settings-update-actions">
+                          {latestRelease.exeInstallerUrl && (
+                            <button
+                              type="button"
+                              className="pill-btn primary"
+                              onClick={() => backend.openExternalUrl(latestRelease.exeInstallerUrl!)}
+                            >
+                              <Download size={13} />
+                              Scarica installer .exe
+                            </button>
+                          )}
+                          {latestRelease.msiInstallerUrl && (
+                            <button
+                              type="button"
+                              className="pill-btn tonal"
+                              onClick={() => backend.openExternalUrl(latestRelease.msiInstallerUrl!)}
+                            >
+                              <Download size={13} />
+                              Scarica installer .msi
+                            </button>
+                          )}
+                          {latestRelease.portableExeUrl && (
+                            <button
+                              type="button"
+                              className="pill-btn"
+                              onClick={() => backend.openExternalUrl(latestRelease.portableExeUrl!)}
+                            >
+                              <Download size={13} />
+                              .exe portatile
+                            </button>
+                          )}
                           <button
                             type="button"
                             className="pill-btn"
-                            onClick={() => backend.openExternalUrl(latestRelease.portableExeUrl!)}
+                            onClick={() => backend.openExternalUrl(latestRelease.htmlUrl)}
                           >
-                            <Download size={13} />
-                            .exe portatile
+                            <ExternalLink size={12} />
+                            Pagina Release
                           </button>
-                        )}
-                        <button
-                          type="button"
-                          className="pill-btn"
-                          onClick={() => backend.openExternalUrl(latestRelease.htmlUrl)}
-                        >
-                          <ExternalLink size={12} />
-                          Pagina Release
-                        </button>
+                        </div>
                       </div>
-                    </div>
-                  ) : latestRelease && !latestRelease.isNewer ? (
-                    <div className="settings-update-banner up-to-date">
-                      <div
-                        style={{
-                          display: 'flex',
-                          alignItems: 'center',
-                          justifyContent: 'space-between',
-                          gap: 10,
-                          flexWrap: 'wrap',
-                        }}
-                      >
-                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          Stai usando l&apos;ultima versione disponibile ({latestRelease.versionLabel}).
-                        </span>
-                        <button
-                          type="button"
-                          className="pill-btn"
-                          onClick={() => backend.openExternalUrl(APP_ALL_RELEASES_URL)}
+                    ) : latestRelease && !latestRelease.isNewer ? (
+                      <div className="settings-update-banner up-to-date">
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 10,
+                            flexWrap: 'wrap',
+                          }}
                         >
-                          <ExternalLink size={12} />
-                          Tutte le release
-                        </button>
+                          <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                            Stai usando l&apos;ultima versione disponibile ({latestRelease.versionLabel}).
+                          </span>
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            onClick={() => backend.openExternalUrl(APP_ALL_RELEASES_URL)}
+                          >
+                            <ExternalLink size={12} />
+                            Tutte le release
+                          </button>
+                        </div>
                       </div>
-                    </div>
-                  ) : null}
-                </>
-              )}
+                    ) : null}
+                  </>
+                )}
+              </div>
             </div>
 
             {hasNonDefaultPrefs && (
@@ -2751,499 +2826,633 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </>
         ) : activeTab === 'account' ? (
           <>
-            {error && <div className="error-banner">{error}</div>}
+            {error && <div className="error-banner" style={{ margin: 0 }}>{error}</div>}
 
             {/* Google Account (Drive + Calendar) */}
-        <div className="account-row">
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Calendar size={14} /> Google (Drive + Calendar)
-            </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              {auth.google.connected
-                ? `${auth.google.name || 'Connesso'} (${auth.google.email || 'Account Google'})`
-                : 'Sincronizza le note su Google Drive e importa Google Calendar'}
-            </div>
-          </div>
-          <div style={{ display: 'flex', gap: 6 }}>
-            {auth.google.connected ? (
-              <>
-                <button
-                  type="button"
-                  className="pill-btn tonal"
-                  onClick={onSyncNow}
-                  disabled={syncState === 'syncing'}
-                >
-                  <RefreshCw size={12} /> {syncState === 'syncing' ? 'Sync...' : 'Sync Drive'}
-                </button>
-                <button
-                  type="button"
-                  className="pill-btn"
-                  onClick={() => onLogout('google')}
-                  title="Disconnetti Google"
-                >
-                  <LogOut size={12} />
-                </button>
-              </>
-            ) : (
-              <button
-                type="button"
-                className="pill-btn primary"
-                disabled={loadingProvider !== null}
-                onClick={async () => {
-                  await persistConfig();
-                  await onLoginGoogle();
-                }}
-              >
-                <Cloud size={13} />
-                {loadingProvider === 'google' ? 'Attesa browser...' : 'Accedi Google'}
-              </button>
-            )}
-          </div>
-        </div>
-
-        {auth.google.connected && (
-          <div
-            className="info-box"
-            style={{
-              marginTop: -4,
-              display: 'flex',
-              flexDirection: 'column',
-              gap: 8,
-              fontSize: 11.5,
-            }}
-          >
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 12px', color: 'var(--text-secondary)' }}>
-              {lastSyncedLabel && <span>Ultimo sync: <strong>{lastSyncedLabel}</strong></span>}
-              {syncDiagnostics && (
-                <>
-                  <span>
-                    Su Drive: <strong>{syncDiagnostics.sectionsCount}</strong> sez. ·{' '}
-                    <strong>{syncDiagnostics.notesCount}</strong> note
-                  </span>
-                  {syncDiagnostics.driveFileId && (
-                    <span title={syncDiagnostics.driveFileId}>
-                      ID Drive: <code>{syncDiagnostics.driveFileId.slice(0, 10)}…</code>
+            <div className="settings-group">
+              <div className="settings-group-label">Google Drive &amp; Calendar</div>
+              <div className="settings-section-card">
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Calendar size={15} />
                     </span>
-                  )}
-                </>
-              )}
-              <span>
-                File Drive: <code>{DRIVE_SYNC_FILENAME}</code>
-              </span>
-              <span>
-                Versione: <code>{APP_VERSION_LABEL} ({runtimeChannel})</code>
-              </span>
-            </div>
-            {(onForcePushToDrive || onForcePullFromDrive) && (
-              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                {onForcePushToDrive && (
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    disabled={syncState === 'syncing'}
-                    onClick={onForcePushToDrive}
-                    title="Carica su Google Drive esattamente i dati presenti su questo dispositivo"
-                  >
-                    Invia questo dispositivo su Drive
-                  </button>
-                )}
-                {onForcePullFromDrive && (
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    disabled={syncState === 'syncing'}
-                    onClick={onForcePullFromDrive}
-                    title="Scarica da Google Drive e sostituisce completamente la copia locale"
-                  >
-                    Ricarica da Drive
-                  </button>
-                )}
-              </div>
-            )}
-          </div>
-        )}
-
-        {auth.google.connected && onChangeGoogleCalendars && (
-          <div className="gcal-selector-card">
-            <div className="gcal-selector-head">
-              <div>
-                <div className="gcal-selector-title">
-                  <Calendar size={13} />
-                  Calendari Google · Ambiente «{activeEnvironmentName}»
-                </div>
-                <div className="gcal-selector-desc">
-                  Scegli quali calendari Google mostrare nell&apos;ambiente «{activeEnvironmentName}»
-                </div>
-              </div>
-              {onRefreshGoogleCalendars && (
-                <button
-                  type="button"
-                  className="icon-btn-sm"
-                  title="Aggiorna elenco calendari Google"
-                  disabled={loadingGoogleCalendars}
-                  onClick={() => onRefreshGoogleCalendars()}
-                >
-                  <RefreshCw size={13} className={loadingGoogleCalendars ? 'spin' : ''} />
-                </button>
-              )}
-            </div>
-
-            {loadingGoogleCalendars && availableGoogleCalendars.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
-                Caricamento calendari Google...
-              </div>
-            ) : availableGoogleCalendars.length === 0 ? (
-              <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
-                Nessun calendario trovato. Clicca il pulsante aggiorna qui sopra.
-              </div>
-            ) : (
-              <div className="gcal-selector-list">
-                {availableGoogleCalendars.map((cal) => {
-                  const sel = selectedGoogleCalendars.find((c) => c.id === cal.id);
-                  const isEnabled = Boolean(sel);
-                  const toggleCal = () => {
-                    if (isEnabled) {
-                      onChangeGoogleCalendars(
-                        selectedGoogleCalendars.filter((c) => c.id !== cal.id)
-                      );
-                    } else {
-                      onChangeGoogleCalendars([
-                        ...selectedGoogleCalendars,
-                        { id: cal.id, provider: 'google' },
-                      ]);
-                    }
-                  };
-                  return (
-                    <div
-                      key={cal.id}
-                      className={`gcal-selector-row ${isEnabled ? 'enabled' : ''}`}
-                    >
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Google (Drive + Calendar)</div>
+                      <div className="settings-row-desc">
+                        {auth.google.connected
+                          ? `${auth.google.name || 'Connesso'} (${auth.google.email || 'Account Google'})`
+                          : 'Sincronizza le note su Google Drive e importa Google Calendar'}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ display: 'flex', gap: 6, flexShrink: 0 }}>
+                    {auth.google.connected ? (
+                      <>
+                        <button
+                          type="button"
+                          className="pill-btn tonal"
+                          onClick={onSyncNow}
+                          disabled={syncState === 'syncing'}
+                        >
+                          <RefreshCw size={12} className={syncState === 'syncing' ? 'spin' : ''} />
+                          {syncState === 'syncing' ? 'Sync...' : 'Sync Drive'}
+                        </button>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={() => onLogout('google')}
+                          title="Disconnetti Google"
+                        >
+                          <LogOut size={12} />
+                        </button>
+                      </>
+                    ) : (
                       <button
                         type="button"
-                        className="gcal-selector-main"
-                        onClick={toggleCal}
-                        aria-pressed={isEnabled}
+                        className="pill-btn primary"
+                        disabled={loadingProvider !== null}
+                        onClick={async () => {
+                          await persistConfig();
+                          await onLoginGoogle();
+                        }}
                       >
-                        <span className={`link-sync-check ${isEnabled ? 'checked' : ''}`}>
-                          {isEnabled && <Check size={11} strokeWidth={3} />}
-                        </span>
-                        <span
-                          className="section-dot"
-                          style={{
-                            background: cal.backgroundColor || 'var(--accent)',
-                            width: 9,
-                            height: 9,
-                          }}
-                        />
-                        <span className="gcal-selector-name">{cal.summary}</span>
-                        {cal.primary && <span className="m3-dropdown-badge">Principale</span>}
+                        <Cloud size={13} />
+                        {loadingProvider === 'google' ? 'Attesa browser...' : 'Accedi Google'}
                       </button>
+                    )}
+                  </div>
+                </div>
+
+                {auth.google.connected && (
+                  <div className="settings-diag-strip">
+                    <div className="settings-diag-chips">
+                      {lastSyncedLabel && (
+                        <span className="settings-diag-chip">
+                          Ultimo sync: <strong>{lastSyncedLabel}</strong>
+                        </span>
+                      )}
+                      {syncDiagnostics && (
+                        <>
+                          <span className="settings-diag-chip">
+                            Su Drive: <strong>{syncDiagnostics.sectionsCount}</strong> sez. ·{' '}
+                            <strong>{syncDiagnostics.notesCount}</strong> note
+                          </span>
+                          {syncDiagnostics.driveFileId && (
+                            <span className="settings-diag-chip" title={syncDiagnostics.driveFileId}>
+                              ID: <code>{syncDiagnostics.driveFileId.slice(0, 10)}…</code>
+                            </span>
+                          )}
+                        </>
+                      )}
+                      <span className="settings-diag-chip">
+                        File: <code>{DRIVE_SYNC_FILENAME}</code>
+                      </span>
+                      <span className="settings-diag-chip">
+                        Versione: <code>{APP_VERSION_LABEL} ({runtimeChannel})</code>
+                      </span>
                     </div>
-                  );
-                })}
+                    {(onForcePushToDrive || onForcePullFromDrive) && (
+                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
+                        {onForcePushToDrive && (
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            disabled={syncState === 'syncing'}
+                            onClick={onForcePushToDrive}
+                            title="Carica su Google Drive esattamente i dati presenti su questo dispositivo"
+                          >
+                            Invia questo dispositivo su Drive
+                          </button>
+                        )}
+                        {onForcePullFromDrive && (
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            disabled={syncState === 'syncing'}
+                            onClick={onForcePullFromDrive}
+                            title="Scarica da Google Drive e sostituisce completamente la copia locale"
+                          >
+                            Ricarica da Drive
+                          </button>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            {auth.google.connected && onChangeGoogleCalendars && (
+              <div className="settings-group">
+                <div className="settings-group-label">
+                  Calendari · Ambiente «{activeEnvironmentName}»
+                </div>
+                <div className="gcal-selector-card" style={{ borderRadius: 20, padding: '14px 16px' }}>
+                  <div className="gcal-selector-head">
+                    <div>
+                      <div className="gcal-selector-title">
+                        <Calendar size={13} />
+                        Calendari Google importati
+                      </div>
+                      <div className="gcal-selector-desc">
+                        Scegli quali calendari mostrare nell&apos;ambiente «{activeEnvironmentName}»
+                      </div>
+                    </div>
+                    {onRefreshGoogleCalendars && (
+                      <button
+                        type="button"
+                        className="icon-btn-sm"
+                        title="Aggiorna elenco calendari Google"
+                        disabled={loadingGoogleCalendars}
+                        onClick={() => onRefreshGoogleCalendars()}
+                      >
+                        <RefreshCw size={13} className={loadingGoogleCalendars ? 'spin' : ''} />
+                      </button>
+                    )}
+                  </div>
+
+                  {loadingGoogleCalendars && availableGoogleCalendars.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
+                      Caricamento calendari Google...
+                    </div>
+                  ) : availableGoogleCalendars.length === 0 ? (
+                    <div style={{ fontSize: 12, color: 'var(--text-muted)', padding: '6px 2px' }}>
+                      Nessun calendario trovato. Clicca il pulsante aggiorna qui sopra.
+                    </div>
+                  ) : (
+                    <div className="gcal-selector-list">
+                      {availableGoogleCalendars.map((cal) => {
+                        const sel = selectedGoogleCalendars.find((c) => c.id === cal.id);
+                        const isEnabled = Boolean(sel);
+                        const toggleCal = () => {
+                          if (isEnabled) {
+                            onChangeGoogleCalendars(
+                              selectedGoogleCalendars.filter((c) => c.id !== cal.id)
+                            );
+                          } else {
+                            onChangeGoogleCalendars([
+                              ...selectedGoogleCalendars,
+                              { id: cal.id, provider: 'google' },
+                            ]);
+                          }
+                        };
+                        return (
+                          <div
+                            key={cal.id}
+                            className={`gcal-selector-row ${isEnabled ? 'enabled' : ''}`}
+                          >
+                            <button
+                              type="button"
+                              className="gcal-selector-main"
+                              onClick={toggleCal}
+                              aria-pressed={isEnabled}
+                            >
+                              <span className={`link-sync-check ${isEnabled ? 'checked' : ''}`}>
+                                {isEnabled && <Check size={11} strokeWidth={3} />}
+                              </span>
+                              <span
+                                className="section-dot"
+                                style={{
+                                  background: cal.backgroundColor || 'var(--accent)',
+                                  width: 9,
+                                  height: 9,
+                                }}
+                              />
+                              <span className="gcal-selector-name">{cal.summary}</span>
+                              {cal.primary && <span className="m3-dropdown-badge">Principale</span>}
+                            </button>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
               </div>
             )}
-          </div>
-        )}
 
-        {/* Microsoft Teams Account */}
-        <div className="account-row">
-          <div>
-            <div style={{ fontWeight: 700, fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 7 }}>
-              <Video size={14} /> Microsoft Teams (Graph API OAuth)
+            {/* Microsoft Teams Account */}
+            <div className="settings-group">
+              <div className="settings-group-label">Microsoft 365</div>
+              <div className="settings-section-card">
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Video size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Microsoft Teams (Graph API OAuth)</div>
+                      <div className="settings-row-desc">
+                        {auth.microsoft.connected
+                          ? `${auth.microsoft.name || 'Connesso'} (${auth.microsoft.email || 'Account Microsoft'})`
+                          : 'Importa direttamente le riunioni Teams dal tuo calendario Microsoft 365'}
+                      </div>
+                    </div>
+                  </div>
+                  <div style={{ flexShrink: 0 }}>
+                    {auth.microsoft.connected ? (
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        onClick={() => onLogout('microsoft')}
+                        title="Disconnetti Microsoft Teams"
+                      >
+                        <LogOut size={12} /> Disconnetti
+                      </button>
+                    ) : (
+                      <button
+                        type="button"
+                        className="pill-btn tonal"
+                        disabled={loadingProvider !== null}
+                        onClick={async () => {
+                          await persistConfig();
+                          await onLoginMicrosoft();
+                        }}
+                      >
+                        {loadingProvider === 'microsoft' ? 'Attesa browser...' : 'Collega Teams'}
+                      </button>
+                    )}
+                  </div>
+                </div>
+              </div>
             </div>
-            <div style={{ fontSize: 12, color: 'var(--text-secondary)', marginTop: 2 }}>
-              {auth.microsoft.connected
-                ? `${auth.microsoft.name || 'Connesso'} (${auth.microsoft.email || 'Account Microsoft'})`
-                : 'Importa direttamente le riunioni Teams dal tuo calendario Microsoft 365'}
-            </div>
-          </div>
-          <div>
-            {auth.microsoft.connected ? (
-              <button
-                type="button"
-                className="pill-btn"
-                onClick={() => onLogout('microsoft')}
-                title="Disconnetti Microsoft Teams"
-              >
-                <LogOut size={12} /> Disconnetti
-              </button>
-            ) : (
-              <button
-                type="button"
-                className="pill-btn tonal"
-                disabled={loadingProvider !== null}
-                onClick={async () => {
-                  await persistConfig();
-                  await onLoginMicrosoft();
-                }}
-              >
-                {loadingProvider === 'microsoft' ? 'Attesa browser...' : 'Collega Teams'}
-              </button>
-            )}
-          </div>
-        </div>
 
-        {/* Advanced OAuth Configuration (hidden by default for clean consumer UI) */}
-        <details style={{ marginTop: 2 }}>
-          <summary
-            style={{
-              fontSize: 12,
-              fontWeight: 600,
-              color: 'var(--text-muted)',
-              cursor: 'pointer',
-              padding: '4px 2px',
-            }}
-          >
-            Impostazioni avanzate OAuth (Google / Microsoft Azure)
-          </summary>
-          <div className="info-box" style={{ display: 'flex', flexDirection: 'column', gap: 10, marginTop: 8 }}>
-            <div className="field-group">
-              <label className="field-label">Google OAuth Client ID</label>
-              <input
-                className="text-input"
-                placeholder="123456789-xxxx.apps.googleusercontent.com"
-                value={googleClientId}
-                onChange={(e) => setGoogleClientId(e.target.value)}
-              />
-            </div>
-            <div className="field-group">
-              <label className="field-label">Cloudflare Worker URL (login Google permanente)</label>
-              <input
-                className="text-input"
-                placeholder="https://giorno-oauth-worker.tuo-subdominio.workers.dev"
-                value={oauthWorkerUrl}
-                onChange={(e) => setOauthWorkerUrl(e.target.value)}
-              />
-            </div>
-            <div className="field-group">
-              <label className="field-label">Microsoft Azure App Client ID (per Teams)</label>
-              <input
-                className="text-input"
-                placeholder="00000000-0000-0000-0000-000000000000"
-                value={microsoftClientId}
-                onChange={(e) => setMicrosoftClientId(e.target.value)}
-              />
-            </div>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
-              <span style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
-                Redirect URI:{' '}
-                <code>
-                  {typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
-                    ? `${window.location.origin}${window.location.pathname}`
-                    : 'http://127.0.0.1:14285/callback'}
-                </code>
-              </span>
-              <button type="button" className="pill-btn tonal" onClick={persistConfig} style={{ flexShrink: 0 }}>
-                {saved ? 'Salvato!' : 'Salva'}
-              </button>
-            </div>
-          </div>
-        </details>
+            {/* Advanced OAuth Configuration */}
+            <details className="settings-disclosure">
+              <summary>
+                <span>Impostazioni avanzate OAuth (Google / Microsoft Azure)</span>
+                <ChevronDown size={15} className="settings-disclosure-chevron" />
+              </summary>
+              <div className="settings-disclosure-body">
+                <div className="field-group">
+                  <label className="field-label">Google OAuth Client ID</label>
+                  <input
+                    className="text-input"
+                    placeholder="123456789-xxxx.apps.googleusercontent.com"
+                    value={googleClientId}
+                    onChange={(e) => setGoogleClientId(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Cloudflare Worker URL (login Google permanente)</label>
+                  <input
+                    className="text-input"
+                    placeholder="https://giorno-oauth-worker.tuo-subdominio.workers.dev"
+                    value={oauthWorkerUrl}
+                    onChange={(e) => setOauthWorkerUrl(e.target.value)}
+                  />
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Microsoft Azure App Client ID (per Teams)</label>
+                  <input
+                    className="text-input"
+                    placeholder="00000000-0000-0000-0000-000000000000"
+                    value={microsoftClientId}
+                    onChange={(e) => setMicrosoftClientId(e.target.value)}
+                  />
+                </div>
+                <div
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    alignItems: 'center',
+                    gap: 8,
+                    flexWrap: 'wrap',
+                  }}
+                >
+                  <span style={{ fontSize: 11, color: 'var(--text-muted)', wordBreak: 'break-all' }}>
+                    Redirect URI:{' '}
+                    <code>
+                      {typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
+                        ? `${window.location.origin}${window.location.pathname}`
+                        : 'http://127.0.0.1:14285/callback'}
+                    </code>
+                  </span>
+                  <button
+                    type="button"
+                    className="pill-btn tonal"
+                    onClick={persistConfig}
+                    style={{ flexShrink: 0 }}
+                  >
+                    {saved ? 'Salvato!' : 'Salva'}
+                  </button>
+                </div>
+              </div>
+            </details>
           </>
         ) : (
           <>
-            <div className="settings-section-card">
-              <div className="settings-row">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">
-                    <Sparkles size={14} />
-                    Provider AI predefinito
+            <div className="settings-group">
+              <div className="settings-group-label">Motore AI attivo</div>
+              <div className="settings-section-card">
+                <div className="settings-row">
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <Sparkles size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Provider AI predefinito</div>
+                      <div className="settings-row-desc">
+                        Scegli quale servizio usare dal pulsante ✨ AI nelle note e nei box data
+                      </div>
+                    </div>
                   </div>
-                  <div className="settings-row-desc">
-                    Scegli quale servizio usare dal pulsante ✨ AI nelle note e nei box data
+                  <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
+                    {(
+                      [
+                        { id: 'groq', label: 'Groq', ready: Boolean(aiConfig.groqApiKey.trim()) },
+                        { id: 'gemini', label: 'Gemini', ready: Boolean(aiConfig.geminiApiKey.trim()) },
+                      ] as Array<{ id: AiProvider; label: string; ready: boolean }>
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={aiConfig.provider === p.id}
+                        className={`settings-seg-btn ${aiConfig.provider === p.id ? 'active' : ''}`}
+                        onClick={() => {
+                          setOpenPrefMenu(null);
+                          setAiConfig((prev) => ({ ...prev, provider: p.id }));
+                          setAiTestMsg(null);
+                        }}
+                      >
+                        <span className={`ai-status-dot ${p.ready ? 'ready' : ''}`} />
+                        {p.label}
+                      </button>
+                    ))}
                   </div>
-                </div>
-                <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
-                  {(
-                    [
-                      { id: 'groq', label: 'Groq' },
-                      { id: 'gemini', label: 'Gemini' },
-                    ] as Array<{ id: AiProvider; label: string }>
-                  ).map((p) => (
-                    <button
-                      key={p.id}
-                      type="button"
-                      role="radio"
-                      aria-checked={aiConfig.provider === p.id}
-                      className={`settings-seg-btn ${aiConfig.provider === p.id ? 'active' : ''}`}
-                      onClick={() => {
-                        setAiConfig((prev) => ({ ...prev, provider: p.id }));
-                        setAiTestMsg(null);
-                      }}
-                    >
-                      {p.label}
-                    </button>
-                  ))}
                 </div>
               </div>
             </div>
 
             {aiConfig.provider === 'groq' && (
-              <div className="settings-section-card">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">Groq API (Piano gratuito veloce)</div>
-                  <div className="settings-row-desc">
-                    Chiave gratuita su{' '}
-                    <button
-                      type="button"
-                      className="ai-inline-link"
-                      onClick={() => backend.openExternalUrl('https://console.groq.com/keys')}
-                    >
-                      console.groq.com/keys <ExternalLink size={11} />
-                    </button>
-                    . La chiave resta salvata solo su questo dispositivo.
+              <div className="settings-group">
+                <div className="settings-group-label">Configurazione Groq</div>
+                <div className="settings-section-card padded">
+                  <div className="settings-row-info">
+                    <div className="settings-row-title">Groq API (Piano gratuito veloce)</div>
+                    <div className="settings-row-desc">
+                      Chiave gratuita su{' '}
+                      <button
+                        type="button"
+                        className="ai-inline-link"
+                        onClick={() => backend.openExternalUrl('https://console.groq.com/keys')}
+                      >
+                        console.groq.com/keys <ExternalLink size={11} />
+                      </button>
+                      . La chiave resta salvata solo su questo dispositivo.
+                    </div>
                   </div>
-                </div>
-                <div className="field-group">
-                  <label className="field-label">Groq API Key</label>
-                  <div className="ai-secret-row">
-                    <input
-                      type={showGroqKey ? 'text' : 'password'}
-                      className="text-input"
-                      placeholder="gsk_..."
-                      value={aiConfig.groqApiKey}
-                      onChange={(e) =>
-                        setAiConfig((prev) => ({ ...prev, groqApiKey: e.target.value }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="icon-btn-sm"
-                      title={showGroqKey ? 'Nascondi chiave' : 'Mostra chiave'}
-                      onClick={() => setShowGroqKey((v) => !v)}
-                    >
-                      {showGroqKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
+                  <div className="field-group">
+                    <label className="field-label">Groq API Key</label>
+                    <div className="ai-secret-row">
+                      <input
+                        type={showGroqKey ? 'text' : 'password'}
+                        className="text-input"
+                        placeholder="gsk_..."
+                        value={aiConfig.groqApiKey}
+                        onChange={(e) =>
+                          setAiConfig((prev) => ({ ...prev, groqApiKey: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn-sm"
+                        title={showGroqKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                        onClick={() => setShowGroqKey((v) => !v)}
+                      >
+                        {showGroqKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="field-group">
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <label className="field-label" style={{ margin: 0 }}>
-                      Modello Groq
-                    </label>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
-                      disabled={loadingGroqModels || !aiConfig.groqApiKey.trim()}
-                      onClick={handleLoadGroqModels}
+                  <div className="field-group">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
                     >
-                      <RefreshCw size={11} className={loadingGroqModels ? 'spin' : ''} />
-                      {loadingGroqModels ? 'Caricamento...' : 'Carica modelli disponibili'}
-                    </button>
-                  </div>
-                  <select
-                    className="settings-select"
-                    value={aiConfig.groqModel}
-                    onChange={(e) =>
-                      setAiConfig((prev) => ({ ...prev, groqModel: e.target.value }))
-                    }
-                  >
+                      <label className="field-label" style={{ margin: 0 }}>
+                        Modello Groq
+                      </label>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        style={{ height: 26, fontSize: 11, padding: '0 10px' }}
+                        disabled={loadingGroqModels || !aiConfig.groqApiKey.trim()}
+                        onClick={handleLoadGroqModels}
+                      >
+                        <RefreshCw size={11} className={loadingGroqModels ? 'spin' : ''} />
+                        {loadingGroqModels ? 'Caricamento...' : 'Carica modelli disponibili'}
+                      </button>
+                    </div>
                     {(() => {
                       const base = groqModels.length > 0 ? groqModels : GROQ_MODELS;
                       const list = base.some((m) => m.value === aiConfig.groqModel)
                         ? base
                         : [{ value: aiConfig.groqModel, label: aiConfig.groqModel }, ...base];
-                      return list.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.label}
-                        </option>
-                      ));
+                      const activeOpt = list.find((m) => m.value === aiConfig.groqModel) || list[0];
+                      return (
+                        <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                          <button
+                            type="button"
+                            className={`m3-dropdown-trigger settings-m3-model-trigger ${
+                              openPrefMenu === 'groqModel' ? 'open' : ''
+                            }`}
+                            aria-haspopup="listbox"
+                            aria-expanded={openPrefMenu === 'groqModel'}
+                            onClick={() =>
+                              setOpenPrefMenu((m) => (m === 'groqModel' ? null : 'groqModel'))
+                            }
+                          >
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {activeOpt.label}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className={`m3-dropdown-chevron ${
+                                openPrefMenu === 'groqModel' ? 'open' : ''
+                              }`}
+                            />
+                          </button>
+                          {openPrefMenu === 'groqModel' && (
+                            <div
+                              className="m3-dropdown-menu settings-m3-model-menu"
+                              role="listbox"
+                              aria-label="Modello Groq"
+                            >
+                              <div className="m3-dropdown-header">Modelli Groq</div>
+                              <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                                {list.map((m) => {
+                                  const isSelected = m.value === aiConfig.groqModel;
+                                  return (
+                                    <button
+                                      key={m.value}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={isSelected}
+                                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                                      onClick={() => {
+                                        setAiConfig((prev) => ({ ...prev, groqModel: m.value }));
+                                        setOpenPrefMenu(null);
+                                      }}
+                                    >
+                                      <span className="m3-dropdown-item-main">{m.label}</span>
+                                      {isSelected && <Check size={12} />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
                     })()}
-                  </select>
+                  </div>
                 </div>
               </div>
             )}
 
             {aiConfig.provider === 'gemini' && (
-              <div className="settings-section-card">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">Google Gemini API (AI Studio)</div>
-                  <div className="settings-row-desc">
-                    Ottieni la tua API Key su{' '}
-                    <button
-                      type="button"
-                      className="ai-inline-link"
-                      onClick={() => backend.openExternalUrl('https://aistudio.google.com/apikey')}
-                    >
-                      aistudio.google.com/apikey <ExternalLink size={11} />
-                    </button>
-                    . La chiave resta salvata solo su questo dispositivo.
+              <div className="settings-group">
+                <div className="settings-group-label">Configurazione Google Gemini</div>
+                <div className="settings-section-card padded">
+                  <div className="settings-row-info">
+                    <div className="settings-row-title">Google Gemini API (AI Studio)</div>
+                    <div className="settings-row-desc">
+                      Ottieni la tua API Key su{' '}
+                      <button
+                        type="button"
+                        className="ai-inline-link"
+                        onClick={() => backend.openExternalUrl('https://aistudio.google.com/apikey')}
+                      >
+                        aistudio.google.com/apikey <ExternalLink size={11} />
+                      </button>
+                      . La chiave resta salvata solo su questo dispositivo.
+                    </div>
                   </div>
-                </div>
-                <div className="field-group">
-                  <label className="field-label">Gemini API Key</label>
-                  <div className="ai-secret-row">
-                    <input
-                      type={showGeminiKey ? 'text' : 'password'}
-                      className="text-input"
-                      placeholder="AIza..."
-                      value={aiConfig.geminiApiKey}
-                      onChange={(e) =>
-                        setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))
-                      }
-                    />
-                    <button
-                      type="button"
-                      className="icon-btn-sm"
-                      title={showGeminiKey ? 'Nascondi chiave' : 'Mostra chiave'}
-                      onClick={() => setShowGeminiKey((v) => !v)}
-                    >
-                      {showGeminiKey ? <EyeOff size={14} /> : <Eye size={14} />}
-                    </button>
+                  <div className="field-group">
+                    <label className="field-label">Gemini API Key</label>
+                    <div className="ai-secret-row">
+                      <input
+                        type={showGeminiKey ? 'text' : 'password'}
+                        className="text-input"
+                        placeholder="AIza..."
+                        value={aiConfig.geminiApiKey}
+                        onChange={(e) =>
+                          setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))
+                        }
+                      />
+                      <button
+                        type="button"
+                        className="icon-btn-sm"
+                        title={showGeminiKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                        onClick={() => setShowGeminiKey((v) => !v)}
+                      >
+                        {showGeminiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                      </button>
+                    </div>
                   </div>
-                </div>
-                <div className="field-group">
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <label className="field-label" style={{ margin: 0 }}>
-                      Modello Gemini
-                    </label>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
-                      disabled={loadingGeminiModels || !aiConfig.geminiApiKey.trim()}
-                      onClick={handleLoadGeminiModels}
+                  <div className="field-group">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                      }}
                     >
-                      <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
-                      {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
-                    </button>
-                  </div>
-                  <select
-                    className="settings-select"
-                    value={aiConfig.geminiModel}
-                    onChange={(e) =>
-                      setAiConfig((prev) => ({ ...prev, geminiModel: e.target.value }))
-                    }
-                  >
+                      <label className="field-label" style={{ margin: 0 }}>
+                        Modello Gemini
+                      </label>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        style={{ height: 26, fontSize: 11, padding: '0 10px' }}
+                        disabled={loadingGeminiModels || !aiConfig.geminiApiKey.trim()}
+                        onClick={handleLoadGeminiModels}
+                      >
+                        <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
+                        {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
+                      </button>
+                    </div>
                     {(() => {
                       const base = geminiModels.length > 0 ? geminiModels : GEMINI_MODELS;
                       const list = base.some((m) => m.value === aiConfig.geminiModel)
                         ? base
                         : [{ value: aiConfig.geminiModel, label: aiConfig.geminiModel }, ...base];
-                      return list.map((m) => (
-                        <option key={m.value} value={m.value}>
-                          {m.label}
-                        </option>
-                      ));
+                      const activeOpt = list.find((m) => m.value === aiConfig.geminiModel) || list[0];
+                      return (
+                        <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                          <button
+                            type="button"
+                            className={`m3-dropdown-trigger settings-m3-model-trigger ${
+                              openPrefMenu === 'geminiModel' ? 'open' : ''
+                            }`}
+                            aria-haspopup="listbox"
+                            aria-expanded={openPrefMenu === 'geminiModel'}
+                            onClick={() =>
+                              setOpenPrefMenu((m) => (m === 'geminiModel' ? null : 'geminiModel'))
+                            }
+                          >
+                            <span
+                              style={{
+                                overflow: 'hidden',
+                                textOverflow: 'ellipsis',
+                                whiteSpace: 'nowrap',
+                              }}
+                            >
+                              {activeOpt.label}
+                            </span>
+                            <ChevronDown
+                              size={14}
+                              className={`m3-dropdown-chevron ${
+                                openPrefMenu === 'geminiModel' ? 'open' : ''
+                              }`}
+                            />
+                          </button>
+                          {openPrefMenu === 'geminiModel' && (
+                            <div
+                              className="m3-dropdown-menu settings-m3-model-menu"
+                              role="listbox"
+                              aria-label="Modello Gemini"
+                            >
+                              <div className="m3-dropdown-header">Modelli Gemini</div>
+                              <div className="m3-dropdown-scroll" style={{ maxHeight: 220 }}>
+                                {list.map((m) => {
+                                  const isSelected = m.value === aiConfig.geminiModel;
+                                  return (
+                                    <button
+                                      key={m.value}
+                                      type="button"
+                                      role="option"
+                                      aria-selected={isSelected}
+                                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                                      onClick={() => {
+                                        setAiConfig((prev) => ({ ...prev, geminiModel: m.value }));
+                                        setOpenPrefMenu(null);
+                                      }}
+                                    >
+                                      <span className="m3-dropdown-item-main">{m.label}</span>
+                                      {isSelected && <Check size={12} />}
+                                    </button>
+                                  );
+                                })}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      );
                     })()}
-                  </select>
+                  </div>
                 </div>
               </div>
             )}
@@ -3274,6 +3483,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </>
         )}
+        </div>
       </div>
     </div>
   );
