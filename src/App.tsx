@@ -152,6 +152,14 @@ export const App: React.FC = () => {
   const [showNewSection, setShowNewSection] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [settingsInitialTab, setSettingsInitialTab] = useState<SettingsModalTab>('preferences');
+  useEffect(() => {
+    const onOpenAiSettings = () => {
+      setSettingsInitialTab('ai');
+      setShowSettings(true);
+    };
+    window.addEventListener('giorno:open-ai-settings', onOpenAiSettings);
+    return () => window.removeEventListener('giorno:open-ai-settings', onOpenAiSettings);
+  }, []);
   const [confirmDialog, setConfirmDialog] = useState<ConfirmDialogState | null>(null);
   const [toast, setToast] = useState<ToastBannerState | null>(null);
 

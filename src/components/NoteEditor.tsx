@@ -75,6 +75,8 @@ import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
+import { AiAssistButton } from './AiAssistButton';
+import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
@@ -718,6 +720,38 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                   <Link2 size={12} /> Collega
                 </button>
               )}
+            <AiAssistButton
+              variant="pill"
+              contextLabel={`Nota: ${note.title.trim() || 'Senza titolo'}`}
+              onBeforeOpen={() => {
+                setHeaderMenu(null);
+                setMobileHeaderActionsOpen(false);
+              }}
+              getSourceText={() => {
+                if (editor && !editor.isDestroyed) {
+                  const { from, to } = editor.state.selection;
+                  if (from !== to) {
+                    const selected = editor.state.doc.textBetween(from, to, '\n').trim();
+                    if (selected) return selected;
+                  }
+                  return htmlToPlainText(editor.getHTML());
+                }
+                return htmlToPlainText(note.contentHtml || '');
+              }}
+              onApplyHtml={(html, mode) => {
+                if (editor && !editor.isDestroyed) {
+                  if (mode === 'replace') {
+                    editor.chain().focus().setContent(html, true).run();
+                  } else {
+                    editor.chain().focus('end').insertContent(html).run();
+                  }
+                } else {
+                  const nextHtml =
+                    mode === 'replace' ? html : `${note.contentHtml || ''}${html}`;
+                  onPatchNote(lockedNoteId, { contentHtml: nextHtml });
+                }
+              }}
+            />
             <button
               type="button"
               className="icon-btn-sm"

@@ -40,6 +40,9 @@ import {
   Download,
   ExternalLink,
   Info,
+  Sparkles,
+  Eye,
+  EyeOff,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -57,6 +60,16 @@ import {
   resolveCalendarBadge,
 } from '../utils/calendarBadge';
 import { DRIVE_SYNC_FILENAME, backend, isTauriRuntime } from '../services/backend';
+import {
+  GEMINI_MODELS,
+  GROQ_MODELS,
+  listOllamaModels,
+  loadAiConfig,
+  saveAiConfig,
+  testAiConnection,
+  type AiConfig,
+  type AiProvider,
+} from '../services/aiService';
 import {
   APP_ALL_RELEASES_URL,
   APP_VERSION,
@@ -1798,7 +1811,7 @@ export const NewSectionModal: React.FC<NewSectionModalProps> = ({ onClose, onCre
 };
 
 /* ==================== SETTINGS & OAUTH MODAL ==================== */
-export type SettingsModalTab = 'preferences' | 'account';
+export type SettingsModalTab = 'preferences' | 'account' | 'ai';
 
 interface SettingsModalProps {
   initialTab?: SettingsModalTab;
@@ -1898,6 +1911,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [microsoftClientId, setMicrosoftClientId] = useState(oauthConfig.microsoftClientId);
   const [oauthWorkerUrl, setOauthWorkerUrl] = useState(oauthConfig.oauthWorkerUrl || '');
   const [saved, setSaved] = useState(false);
+
+  // AI settings state (Groq, Gemini, Ollama)
+  const [aiConfig, setAiConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [showGroqKey, setShowGroqKey] = useState(false);
+  const [showGeminiKey, setShowGeminiKey] = useState(false);
+  const [aiSaved, setAiSaved] = useState(false);
+  const [aiTesting, setAiTesting] = useState(false);
+  const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
+  const [loadingOllamaModels, setLoadingOllamaModels] = useState(false);
+
+  const persistAiConfig = () => {
+    const clean = saveAiConfig(aiConfig);
+    setAiConfig(clean);
+    window.dispatchEvent(new CustomEvent('giorno:ai-config-updated'));
+    setAiSaved(true);
+    setTimeout(() => setAiSaved(false), 1800);
+    return clean;
+  };
+
+  const handleTestAi = async () => {
+    const clean = persistAiConfig();
+    setAiTesting(true);
+    setAiTestMsg(null);
+    try {
+      const reply = await testAiConnection(clean);
+      setAiTestMsg({ ok: true, text: `Connessione riuscita! Risposta: "${reply}"` });
+    } catch (err) {
+      setAiTestMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setAiTesting(false);
+    }
+  };
+
+  const handleLoadOllamaModels = async () => {
+    setLoadingOllamaModels(true);
+    setAiTestMsg(null);
+    try {
+      const list = await listOllamaModels(aiConfig.ollamaUrl);
+      setOllamaModels(list);
+      if (list.length > 0 && !list.includes(aiConfig.ollamaModel)) {
+        setAiConfig((prev) => ({ ...prev, ollamaModel: list[0] }));
+      }
+      if (list.length === 0) {
+        setAiTestMsg({
+          ok: false,
+          text: 'Nessun modello trovato su Ollama. Scaricane uno con "ollama pull llama3.2".',
+        });
+      }
+    } catch (err) {
+      setAiTestMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setLoadingOllamaModels(false);
+    }
+  };
 
   const isDesktopApp = isTauriRuntime();
   const runtimeChannel = useMemo(() => getAppRuntimeChannel(), []);
@@ -1999,7 +2073,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             <h2 className="modal-title">
               {activeTab === 'preferences'
                 ? 'Impostazioni'
-                : 'Account, Google Drive & Calendari OAuth'}
+                : activeTab === 'account'
+                  ? 'Account, Google Drive & Calendari OAuth'
+                  : 'Assistente AI (Groq, Gemini, Ollama)'}
             </h2>
             <span
               className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
@@ -2033,6 +2109,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           >
             <Cloud size={14} />
             Account &amp; Sync
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'ai'}
+            className={`settings-tab ${activeTab === 'ai' ? 'active' : ''}`}
+            onClick={() => setActiveTab('ai')}
+          >
+            <Sparkles size={14} />
+            AI
           </button>
         </div>
 
@@ -2631,7 +2717,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               </div>
             )}
           </>
-        ) : (
+        ) : activeTab === 'account' ? (
           <>
             {error && <div className="error-banner">{error}</div>}
 
@@ -2923,6 +3009,255 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
           </div>
         </details>
+          </>
+        ) : (
+          <>
+            <div className="settings-section-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <Sparkles size={14} />
+                    Provider AI predefinito
+                  </div>
+                  <div className="settings-row-desc">
+                    Scegli quale servizio usare dal pulsante ✨ AI nelle note e nei box data
+                  </div>
+                </div>
+                <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
+                  {(
+                    [
+                      { id: 'groq', label: 'Groq' },
+                      { id: 'gemini', label: 'Gemini' },
+                      { id: 'ollama', label: 'Ollama' },
+                    ] as Array<{ id: AiProvider; label: string }>
+                  ).map((p) => (
+                    <button
+                      key={p.id}
+                      type="button"
+                      role="radio"
+                      aria-checked={aiConfig.provider === p.id}
+                      className={`settings-seg-btn ${aiConfig.provider === p.id ? 'active' : ''}`}
+                      onClick={() => {
+                        setAiConfig((prev) => ({ ...prev, provider: p.id }));
+                        setAiTestMsg(null);
+                      }}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </div>
+
+            {aiConfig.provider === 'groq' && (
+              <div className="settings-section-card">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">Groq API (Piano gratuito veloce)</div>
+                  <div className="settings-row-desc">
+                    Chiave gratuita su{' '}
+                    <button
+                      type="button"
+                      className="ai-inline-link"
+                      onClick={() => backend.openExternalUrl('https://console.groq.com/keys')}
+                    >
+                      console.groq.com/keys <ExternalLink size={11} />
+                    </button>
+                    . La chiave resta salvata solo su questo dispositivo.
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Groq API Key</label>
+                  <div className="ai-secret-row">
+                    <input
+                      type={showGroqKey ? 'text' : 'password'}
+                      className="text-input"
+                      placeholder="gsk_..."
+                      value={aiConfig.groqApiKey}
+                      onChange={(e) =>
+                        setAiConfig((prev) => ({ ...prev, groqApiKey: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      title={showGroqKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                      onClick={() => setShowGroqKey((v) => !v)}
+                    >
+                      {showGroqKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Modello Groq</label>
+                  <select
+                    className="settings-select"
+                    value={aiConfig.groqModel}
+                    onChange={(e) =>
+                      setAiConfig((prev) => ({ ...prev, groqModel: e.target.value }))
+                    }
+                  >
+                    {GROQ_MODELS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {aiConfig.provider === 'gemini' && (
+              <div className="settings-section-card">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">Google Gemini API (AI Studio)</div>
+                  <div className="settings-row-desc">
+                    Ottieni la tua API Key su{' '}
+                    <button
+                      type="button"
+                      className="ai-inline-link"
+                      onClick={() => backend.openExternalUrl('https://aistudio.google.com/apikey')}
+                    >
+                      aistudio.google.com/apikey <ExternalLink size={11} />
+                    </button>
+                    . La chiave resta salvata solo su questo dispositivo.
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Gemini API Key</label>
+                  <div className="ai-secret-row">
+                    <input
+                      type={showGeminiKey ? 'text' : 'password'}
+                      className="text-input"
+                      placeholder="AIza..."
+                      value={aiConfig.geminiApiKey}
+                      onChange={(e) =>
+                        setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))
+                      }
+                    />
+                    <button
+                      type="button"
+                      className="icon-btn-sm"
+                      title={showGeminiKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                      onClick={() => setShowGeminiKey((v) => !v)}
+                    >
+                      {showGeminiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                    </button>
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Modello Gemini</label>
+                  <select
+                    className="settings-select"
+                    value={aiConfig.geminiModel}
+                    onChange={(e) =>
+                      setAiConfig((prev) => ({ ...prev, geminiModel: e.target.value }))
+                    }
+                  >
+                    {GEMINI_MODELS.map((m) => (
+                      <option key={m.value} value={m.value}>
+                        {m.label}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+              </div>
+            )}
+
+            {aiConfig.provider === 'ollama' && (
+              <div className="settings-section-card">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">Ollama (AI 100% locale e gratuita)</div>
+                  <div className="settings-row-desc">
+                    Nessun dato lascia il tuo PC. Funziona subito sull&apos;app Desktop Windows; dal
+                    browser richiede Ollama avviato con <code>OLLAMA_ORIGINS=*</code>.
+                  </div>
+                </div>
+                <div className="field-group">
+                  <label className="field-label">Indirizzo Ollama locale</label>
+                  <input
+                    className="text-input"
+                    placeholder="http://localhost:11434"
+                    value={aiConfig.ollamaUrl}
+                    onChange={(e) =>
+                      setAiConfig((prev) => ({ ...prev, ollamaUrl: e.target.value }))
+                    }
+                  />
+                </div>
+                <div className="field-group">
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Modello Ollama
+                    </label>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                      disabled={loadingOllamaModels}
+                      onClick={handleLoadOllamaModels}
+                    >
+                      <RefreshCw size={11} className={loadingOllamaModels ? 'spin' : ''} />
+                      {loadingOllamaModels ? 'Caricamento...' : 'Carica modelli installati'}
+                    </button>
+                  </div>
+                  {ollamaModels.length > 0 ? (
+                    <select
+                      className="settings-select"
+                      value={aiConfig.ollamaModel}
+                      onChange={(e) =>
+                        setAiConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))
+                      }
+                    >
+                      {ollamaModels.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      className="text-input"
+                      placeholder="es. llama3.2, gemma3, qwen2.5, mistral..."
+                      value={aiConfig.ollamaModel}
+                      onChange={(e) =>
+                        setAiConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))
+                      }
+                    />
+                  )}
+                </div>
+              </div>
+            )}
+
+            {aiTestMsg && (
+              <div
+                className={aiTestMsg.ok ? 'settings-update-banner' : 'error-banner'}
+                style={{ margin: 0, fontSize: 12 }}
+              >
+                {aiTestMsg.text}
+              </div>
+            )}
+
+            <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, flexWrap: 'wrap' }}>
+              <button
+                type="button"
+                className="pill-btn"
+                disabled={aiTesting}
+                onClick={handleTestAi}
+              >
+                <RefreshCw size={12} className={aiTesting ? 'spin' : ''} />
+                {aiTesting ? 'Test in corso...' : 'Testa connessione'}
+              </button>
+              <button type="button" className="pill-btn primary" onClick={persistAiConfig}>
+                {aiSaved ? <Check size={13} /> : <Sparkles size={13} />}
+                {aiSaved ? 'Salvato!' : 'Salva impostazioni AI'}
+              </button>
+            </div>
           </>
         )}
       </div>

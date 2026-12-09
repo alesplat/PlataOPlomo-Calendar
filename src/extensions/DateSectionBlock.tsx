@@ -49,6 +49,8 @@ import {
 import { useDateBlockContext } from '../utils/dateBlockContext';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { EditableTimeChip } from '../components/EditableTimeChip';
+import { AiAssistButton } from '../components/AiAssistButton';
+import { htmlToPlainText } from '../services/aiService';
 import type { Note, Section } from '../types';
 
 const dateBlockDragPluginKey = new PluginKey<{ dropPos: number | null }>('dateBlockDragReorder');
@@ -1210,6 +1212,29 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                 </div>
               )}
             </div>
+
+            {/* AI Assist for this Date Block */}
+            <AiAssistButton
+              variant="icon"
+              contextLabel={`Box data: ${title.trim() ? `${title.trim()} (${dateHeadingShort})` : dateHeadingShort}`}
+              onBeforeOpen={() => {
+                setMenu(null);
+                setMobileActionsOpen(false);
+              }}
+              getSourceText={() => htmlToPlainText(serializeInnerHtml())}
+              onApplyHtml={(html, mode) => {
+                if (editor.isDestroyed) return;
+                const pos = typeof getPos === 'function' ? getPos() : undefined;
+                if (typeof pos !== 'number' || pos < 0) return;
+                const from = pos + 1;
+                const to = pos + node.nodeSize - 1;
+                if (mode === 'replace') {
+                  editor.chain().focus().insertContentAt({ from, to }, html).run();
+                } else {
+                  editor.chain().focus().insertContentAt(to, html).run();
+                }
+              }}
+            />
 
             {/* Move to Trash */}
             <button

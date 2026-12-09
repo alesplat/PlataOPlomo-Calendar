@@ -81,6 +81,8 @@ import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
+import { AiAssistButton } from './AiAssistButton';
+import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
@@ -224,6 +226,7 @@ interface NoteQuickActionsProps {
   onCopyNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
   onCopyNoteIntoNewNoteInSection?: (sourceNoteId: string, targetSectionId: string) => void;
   onOpenLinkSync?: (note: Note) => void;
+  onPatchNote?: (noteId: string, patch: NotePatch) => void;
   onRequestDeleteNote: (note: Note) => void;
 }
 
@@ -240,6 +243,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   onCopyNoteIntoNote,
   onCopyNoteIntoNewNoteInSection,
   onOpenLinkSync,
+  onPatchNote,
   onRequestDeleteNote,
 }) => {
   const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
@@ -707,6 +711,23 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
           </div>
         )}
       </div>
+
+      {onPatchNote && (
+        <AiAssistButton
+          variant="icon"
+          contextLabel={`Nota: ${note.title.trim() || note.linkedEvent?.title?.trim() || 'Senza titolo'}`}
+          onBeforeOpen={() => {
+            setMenu(null);
+            setMobileActionsOpen(false);
+          }}
+          getSourceText={() => htmlToPlainText(note.contentHtml || '')}
+          onApplyHtml={(html, mode) => {
+            const nextHtml =
+              mode === 'replace' ? html : `${note.contentHtml || ''}${html}`;
+            onPatchNote(note.id, { contentHtml: nextHtml });
+          }}
+        />
+      )}
 
       <button
         type="button"
@@ -2304,6 +2325,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onCopyNoteIntoNewNoteInSection={onCopyNoteIntoNewNoteInSection}
                                 onOpenLinkSync={onOpenLinkSync}
+                                onPatchNote={onPatchNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             )}
@@ -2478,6 +2500,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onCopyNoteIntoNewNoteInSection={onCopyNoteIntoNewNoteInSection}
                                 onOpenLinkSync={onOpenLinkSync}
+                                onPatchNote={onPatchNote}
                                 onRequestDeleteNote={onRequestDeleteNote}
                               />
                             </div>
@@ -2601,6 +2624,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           }
                         : undefined
                     }
+                    onPatchNote={onPatchNote}
                     onRequestDeleteNote={(n) => {
                       closeFullscreen();
                       onRequestDeleteNote(n);
