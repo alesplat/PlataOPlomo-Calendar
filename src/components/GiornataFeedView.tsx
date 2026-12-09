@@ -79,10 +79,12 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
+import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
-import type { CalendarEvent, Note, Section } from '../types';
+import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
@@ -730,6 +732,7 @@ interface GiornataFeedViewProps {
   onSelectDate: (iso: string) => void;
   notesInSection: Note[];
   allEvents: CalendarEvent[];
+  availableGoogleCalendars?: GoogleCalendarInfo[];
   activeNoteId: string | null;
   onSelectNote: (noteId: string) => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
@@ -790,6 +793,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onSelectDate,
   notesInSection,
   allEvents,
+  availableGoogleCalendars = [],
   activeNoteId,
   onSelectNote,
   onPatchNote,
@@ -806,9 +810,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onRequestDeleteNote,
   onDiscardEmptyNote,
   eventTitleOverrides,
-  eventTimeOverrides,
   onUpdateEventTitleOverrides,
-  onUpdateEventTimeOverrides,
   focusTitleNoteId,
   onConsumeFocusTitle,
   searchJumpTarget = null,
@@ -830,12 +832,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [rangeEndIso, setRangeEndIso] = useState<string>(
     () =>
       initialSavedScrollRef.current?.rangeEndIso ||
-      format(addDays(parseISO(selectedDateIso), 7), 'yyyy-MM-dd')
+      format(addDays(parseISO(selectedDateIso), 14), 'yyyy-MM-dd')
   );
 
   // Calendar popover state (opened by clicking any date in the feed or header)
   const [showCalendarPopover, setShowCalendarPopover] = useState(false);
   const [calendarMonthDate, setCalendarMonthDate] = useState<Date>(() => parseISO(selectedDateIso));
+  const [scrollJumpToken, setScrollJumpToken] = useState(0);
 
   // Shared sticky toolbar state bound to whichever TipTap editor is focused
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
@@ -867,6 +870,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const pendingScrollDateRef = useRef<string | null>(
     initialSavedScrollRef.current ? null : selectedDateIso
   );
+  const jumpRetryTimerRef = useRef<number | null>(null);
   // On fresh launch, re-align today once async calendar events / notes finish populating days above today
   const pinToInitialDateRef = useRef<string | null>(
     initialSavedScrollRef.current || searchJumpTarget ? null : selectedDateIso
@@ -882,6 +886,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   });
   rangeWindowRef.current = { start: rangeStartIso, end: rangeEndIso };
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
+  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -916,22 +923,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       }
     },
     [eventTitleOverrides, onUpdateEventTitleOverrides, onPatchNote]
-  );
-
-  const handleEventTimeChange = useCallback(
-    (ev: CalendarEvent, nextStart: string, nextEnd: string, linkedNote?: Note) => {
-      onUpdateEventTimeOverrides({
-        ...eventTimeOverrides,
-        [ev.id]: { startTime: nextStart, endTime: nextEnd },
-      });
-      if (linkedNote) {
-        const baseEvent = linkedNote.linkedEvent || ev;
-        onPatchNote(linkedNote.id, {
-          linkedEvent: { ...baseEvent, startTime: nextStart, endTime: nextEnd },
-        });
-      }
-    },
-    [eventTimeOverrides, onUpdateEventTimeOverrides, onPatchNote]
   );
 
   const handleEventTitleBlur = useCallback(
@@ -989,6 +980,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (toolbarRef.current?.contains(target)) return;
+      if (target.closest('[data-toolbar-popover="true"]')) return;
       if (cursorBannerRef.current?.contains(target)) return;
       if (target.closest('.giornata-note-card') || target.closest('.giornata-event-card')) {
         return;
@@ -1038,6 +1030,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!openMenu && !showCalendarPopover) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (target instanceof Element && target.closest('[data-toolbar-popover="true"]')) {
+        return;
+      }
       if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
         setOpenMenu(null);
       }
@@ -1068,7 +1063,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (selectedDateIso < rangeStartIso || selectedDateIso > rangeEndIso) {
       const target = parseISO(selectedDateIso);
       setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
-      setRangeEndIso(format(addDays(target, 7), 'yyyy-MM-dd'));
+      setRangeEndIso(format(addDays(target, 14), 'yyyy-MM-dd'));
       pendingRestoreScrollTopRef.current = null;
       pendingScrollDateRef.current = selectedDateIso;
     }
@@ -1090,7 +1085,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     const scrollerRect = scroller.getBoundingClientRect();
     const elRect = el.getBoundingClientRect();
     const rawOffsetFromTop = scroller.scrollTop + (elRect.top - scrollerRect.top);
-    scroller.scrollTop = Math.max(0, rawOffsetFromTop - 4);
+    const targetTop = Math.max(0, Math.round(rawOffsetFromTop - 8));
+    scroller.scrollTop = targetTop;
+    writeSavedGiornataScroll({
+      rangeStartIso: rangeWindowRef.current.start,
+      rangeEndIso: rangeWindowRef.current.end,
+      scrollTop: scroller.scrollTop,
+    });
   }, []);
 
   // Restore last scroll position when returning to Giornata, or position to target date on first visit/jump
@@ -1113,13 +1114,40 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!targetIso) return;
     const el = dayRefs.current.get(targetIso);
     if (el) {
+      const wasExplicitJump = Boolean(pendingScrollDateRef.current);
       pendingScrollDateRef.current = null;
       scrollToDayElement(el);
+      if (wasExplicitJump) {
+        if (jumpRetryTimerRef.current !== null) {
+          window.clearTimeout(jumpRetryTimerRef.current);
+          jumpRetryTimerRef.current = null;
+        }
+        requestAnimationFrame(() => {
+          const latestEl = dayRefs.current.get(targetIso);
+          if (latestEl) scrollToDayElement(latestEl);
+        });
+        jumpRetryTimerRef.current = window.setTimeout(() => {
+          jumpRetryTimerRef.current = null;
+          const latestEl = dayRefs.current.get(targetIso);
+          if (latestEl) scrollToDayElement(latestEl);
+        }, 140);
+      }
     }
-  }, [visibleDays, selectedDateIso, allEvents.length, notesInSection.length, scrollToDayElement]);
+  }, [
+    visibleDays,
+    selectedDateIso,
+    allEvents.length,
+    notesInSection.length,
+    scrollJumpToken,
+    scrollToDayElement,
+  ]);
 
   const cancelInitialPin = useCallback(() => {
     pinToInitialDateRef.current = null;
+    if (jumpRetryTimerRef.current !== null) {
+      window.clearTimeout(jumpRetryTimerRef.current);
+      jumpRetryTimerRef.current = null;
+    }
   }, []);
 
   // Persist exact scroll position on scroll and before unmounting Giornata
@@ -1144,6 +1172,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     return () => {
       if (scrollSaveTimerRef.current !== null) {
         window.clearTimeout(scrollSaveTimerRef.current);
+      }
+      if (jumpRetryTimerRef.current !== null) {
+        window.clearTimeout(jumpRetryTimerRef.current);
       }
       const scroller = feedScrollRef.current;
       if (scroller) {
@@ -1242,6 +1273,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     (iso: string) => {
       setShowCalendarPopover(false);
       pinToInitialDateRef.current = null;
+      pendingRestoreScrollTopRef.current = null;
+      if (jumpRetryTimerRef.current !== null) {
+        window.clearTimeout(jumpRetryTimerRef.current);
+        jumpRetryTimerRef.current = null;
+      }
       if (
         window.innerWidth <= 768 &&
         document.activeElement instanceof HTMLElement &&
@@ -1249,18 +1285,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       ) {
         document.activeElement.blur();
       }
+      const target = parseISO(iso);
+      const minEndIso = format(addDays(target, 14), 'yyyy-MM-dd');
+      const isOutsideRange = iso < rangeStartIso || iso > rangeEndIso;
+      if (isOutsideRange) {
+        setRangeStartIso(format(subDays(target, 7), 'yyyy-MM-dd'));
+        setRangeEndIso(minEndIso);
+      } else if (rangeEndIso < minEndIso) {
+        setRangeEndIso(minEndIso);
+      }
       onSelectDate(iso);
-      setCalendarMonthDate(parseISO(iso));
+      setCalendarMonthDate(target);
       pendingScrollDateRef.current = iso;
-      if (iso >= rangeStartIso && iso <= rangeEndIso) {
+      setScrollJumpToken((t) => t + 1);
+      if (!isOutsideRange) {
         const el = dayRefs.current.get(iso);
         if (el) {
-          pendingScrollDateRef.current = null;
           scrollToDayElement(el);
-          requestAnimationFrame(() => {
-            const latestEl = dayRefs.current.get(iso);
-            if (latestEl) scrollToDayElement(latestEl);
-          });
         }
       }
     },
@@ -1499,7 +1540,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className="oggi-btn"
-              onClick={() => jumpToDate(todayIso)}
+              onClick={() => jumpToDate(format(new Date(), 'yyyy-MM-dd'))}
               title="Torna subito alla giornata di oggi"
             >
               Oggi
@@ -1565,7 +1606,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   <button
                     type="button"
                     className="oggi-btn"
-                    onClick={() => jumpToDate(todayIso)}
+                    onClick={() => jumpToDate(format(new Date(), 'yyyy-MM-dd'))}
                   >
                     Oggi
                   </button>
@@ -1613,7 +1654,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             aria-label="Formattazione testo"
           >
             {showExtraTools && (<span className="tb-mobile-extra-inline">
-            <div className="m3-dropdown-anchor">
+            <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
@@ -1636,40 +1677,40 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'fontFamily' && (
-                <div
-                  className="m3-dropdown-menu"
-                  style={{ minWidth: 175 }}
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  <div className="m3-dropdown-header">Carattere</div>
-                  <div className="m3-dropdown-list">
-                    {FONT_FAMILY_OPTIONS.map((opt) => {
-                      const isSelected = selectionFontFamily === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            applySelectionFontFamily(opt.value);
-                            setOpenMenu(null);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main">
-                            <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                            {opt.value === defaultNoteFontFamily && (
-                              <span className="m3-dropdown-badge">Default</span>
-                            )}
-                          </span>
-                          {isSelected && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <ToolbarPopover
+                open={openMenu === 'fontFamily'}
+                anchorRef={fontFamilyAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
+                className="m3-dropdown-menu"
+                style={{ minWidth: 175 }}
+              >
+                <div className="m3-dropdown-header">Carattere</div>
+                <div className="m3-dropdown-list">
+                  {FONT_FAMILY_OPTIONS.map((opt) => {
+                    const isSelected = selectionFontFamily === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontFamily(opt.value);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                          {opt.value === defaultNoteFontFamily && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </ToolbarPopover>
             </div>
 
             <span className="tb-divider" />
@@ -1684,7 +1725,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               <Minus size={12} />
             </button>
 
-            <div className="m3-dropdown-anchor">
+            <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
@@ -1699,38 +1740,42 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'fontSize' && (
-                <div className="m3-dropdown-menu font-size-menu" role="listbox">
-                  <div className="m3-dropdown-header">Dimensione testo</div>
-                  <div className="m3-dropdown-scroll">
-                    {FONT_SIZES.map((sz) => {
-                      const isSelected = selectionFontSize === sz;
-                      return (
-                        <button
-                          key={sz}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            applySelectionFontSize(sz);
-                            setOpenMenu(null);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main">
-                            <span style={{ fontWeight: 700 }}>{sz}</span>
-                            {sz === defaultNoteFontSize && (
-                              <span className="m3-dropdown-badge">Default</span>
-                            )}
-                          </span>
-                          {isSelected && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <ToolbarPopover
+                open={openMenu === 'fontSize'}
+                anchorRef={fontSizeAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
+                className="m3-dropdown-menu font-size-menu"
+                role="listbox"
+              >
+                <div className="m3-dropdown-header">Dimensione testo</div>
+                <div className="m3-dropdown-scroll">
+                  {FONT_SIZES.map((sz) => {
+                    const isSelected = selectionFontSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontSize(sz);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontWeight: 700 }}>{sz}</span>
+                          {sz === defaultNoteFontSize && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </ToolbarPopover>
             </div>
 
             <button
@@ -1745,7 +1790,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
             <span className="tb-divider" />
 
-            <div className="m3-dropdown-anchor">
+            <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
@@ -1763,34 +1808,38 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'lineHeight' && (
-                <div className="m3-dropdown-menu line-height-menu" role="listbox">
-                  <div className="m3-dropdown-header">Interlinea selezione</div>
-                  {LINE_HEIGHT_OPTIONS.map((opt) => {
-                    const isSelected = selectionLineHeight === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionLineHeight(opt.value);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span>{opt.label}</span>
-                          <span className="m3-dropdown-badge">{opt.value}</span>
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <ToolbarPopover
+                open={openMenu === 'lineHeight'}
+                anchorRef={lineHeightAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
+                className="m3-dropdown-menu line-height-menu"
+                role="listbox"
+              >
+                <div className="m3-dropdown-header">Interlinea selezione</div>
+                {LINE_HEIGHT_OPTIONS.map((opt) => {
+                  const isSelected = selectionLineHeight === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        applySelectionLineHeight(opt.value);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span>{opt.label}</span>
+                        <span className="m3-dropdown-badge">{opt.value}</span>
+                      </span>
+                      {isSelected && <Check size={12} />}
+                    </button>
+                  );
+                })}
+              </ToolbarPopover>
             </div>
 
             <span className="tb-divider" />
@@ -1988,20 +2037,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               }
             }
 
-            // Sort appointments by effective start time (respecting user-modified overrides)
+            // Sort appointments by live calendar start time
             const dayEvents = [...rawDayEvents].sort((a, b) => {
               const noteA = eventNoteMap.get(a.id);
               const noteB = eventNoteMap.get(b.id);
-              const startA =
-                eventTimeOverrides[a.id]?.startTime || noteA?.linkedEvent?.startTime || a.startTime;
-              const startB =
-                eventTimeOverrides[b.id]?.startTime || noteB?.linkedEvent?.startTime || b.startTime;
+              const startA = a.startTime || noteA?.linkedEvent?.startTime;
+              const startB = b.startTime || noteB?.linkedEvent?.startTime;
               const diffStart = timeSortKey(startA) - timeSortKey(startB);
               if (diffStart !== 0) return diffStart;
-              const endA =
-                eventTimeOverrides[a.id]?.endTime ?? noteA?.linkedEvent?.endTime ?? a.endTime;
-              const endB =
-                eventTimeOverrides[b.id]?.endTime ?? noteB?.linkedEvent?.endTime ?? b.endTime;
+              const endA = a.endTime ?? noteA?.linkedEvent?.endTime;
+              const endB = b.endTime ?? noteB?.linkedEvent?.endTime;
               const diffEnd = timeSortKey(endA) - timeSortKey(endB);
               if (diffEnd !== 0) return diffEnd;
               return a.id.localeCompare(b.id);
@@ -2012,16 +2057,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             const freeNotes = dayNotes
               .filter((n) => !primaryEventNoteIds.has(n.id))
               .sort((a, b) => {
-                const keyA = timeSortKey(
-                  a.linkedEvent
-                    ? eventTimeOverrides[a.linkedEvent.id]?.startTime || a.linkedEvent.startTime
-                    : undefined
-                );
-                const keyB = timeSortKey(
-                  b.linkedEvent
-                    ? eventTimeOverrides[b.linkedEvent.id]?.startTime || b.linkedEvent.startTime
-                    : undefined
-                );
+                const keyA = timeSortKey(a.linkedEvent?.startTime);
+                const keyB = timeSortKey(b.linkedEvent?.startTime);
                 if (keyA !== keyB) return keyA - keyB;
                 return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
               });
@@ -2089,16 +2126,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       const displayEventTitle =
                         ev.id in eventTitleOverrides
                           ? eventTitleOverrides[ev.id]
-                          : linkedNote?.title?.trim()
-                            ? linkedNote.title
-                            : ev.title;
-                      const timeOverride = eventTimeOverrides[ev.id];
-                      const effectiveStart =
-                        timeOverride?.startTime || linkedNote?.linkedEvent?.startTime || ev.startTime;
-                      const effectiveEnd =
-                        timeOverride !== undefined
-                          ? timeOverride.endTime
-                          : (linkedNote?.linkedEvent?.endTime ?? ev.endTime);
+                          : ev.title || linkedNote?.title?.trim() || '';
+                      const effectiveStart = ev.startTime || linkedNote?.linkedEvent?.startTime || '';
+                      const effectiveEnd = ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '';
                       return (
                         <div
                           key={ev.id}
@@ -2133,6 +2163,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (
+                              nextTarget instanceof Element &&
+                              nextTarget.closest('[data-toolbar-popover="true"]')
+                            ) {
+                              return;
+                            }
                             if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
                             setFocusedNoteId((cur) => (cur === linkedNote.id ? null : cur));
                             if (focusedNoteId === linkedNote.id) {
@@ -2164,15 +2200,29 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               <EditableTimeChip
                                 startTime={effectiveStart}
                                 endTime={effectiveEnd}
-                                title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
-                                onChangeTime={(nextStart, nextEnd) =>
-                                  handleEventTimeChange(ev, nextStart, nextEnd, linkedNote)
-                                }
+                                readOnly
                               />
-                              <span className={`provider-badge ${ev.provider}`}>
-                                <Video size={10} />
-                                {ev.provider === 'google' ? 'Google' : 'Teams'}
-                              </span>
+                              {(() => {
+                                const badge = resolveCalendarBadge(ev, availableGoogleCalendars);
+                                return (
+                                  <span
+                                    className={`provider-badge ${ev.provider}`}
+                                    style={badge.style}
+                                  >
+                                    {badge.isOfficialTeams ? (
+                                      <Video size={10} />
+                                    ) : badge.dotColor ? (
+                                      <span
+                                        className="provider-badge-dot"
+                                        style={{ background: badge.dotColor }}
+                                      />
+                                    ) : (
+                                      <Video size={10} />
+                                    )}
+                                    {badge.label}
+                                  </span>
+                                );
+                              })()}
                               <EventPeopleBadge
                                 organizer={ev.organizer || linkedNote?.linkedEvent?.organizer}
                                 attendees={
@@ -2339,6 +2389,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (
+                              nextTarget instanceof Element &&
+                              nextTarget.closest('[data-toolbar-popover="true"]')
+                            ) {
+                              return;
+                            }
                             if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
                             setFocusedNoteId((cur) => (cur === note.id ? null : cur));
                             setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));
@@ -2471,17 +2527,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         const fsEventTitle = fsNote.linkedEvent
           ? fsNote.linkedEvent.id in eventTitleOverrides
             ? eventTitleOverrides[fsNote.linkedEvent.id]
-            : fsNote.title.trim() || fsNote.linkedEvent.title
+            : originalFsEvent?.title || fsNote.title.trim() || fsNote.linkedEvent.title
           : '';
-        const fsTimeOverride = fsNote.linkedEvent
-          ? eventTimeOverrides[fsNote.linkedEvent.id]
-          : undefined;
-        const fsStartTime =
-          fsTimeOverride?.startTime || fsNote.linkedEvent?.startTime || '';
-        const fsEndTime =
-          fsTimeOverride !== undefined
-            ? fsTimeOverride.endTime
-            : (fsNote.linkedEvent?.endTime ?? '');
+        const fsStartTime = originalFsEvent?.startTime || fsNote.linkedEvent?.startTime || '';
+        const fsEndTime = originalFsEvent?.endTime ?? fsNote.linkedEvent?.endTime ?? '';
         return (
           <div
             className="giornata-fullscreen-overlay"
@@ -2575,15 +2624,32 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     <EditableTimeChip
                       startTime={fsStartTime}
                       endTime={fsEndTime}
-                      title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
-                      onChangeTime={(nextStart, nextEnd) =>
-                        handleEventTimeChange(originalFsEvent, nextStart, nextEnd, fsNote)
-                      }
+                      readOnly
                     />
-                    <span className={`provider-badge ${fsNote.linkedEvent.provider}`}>
-                      <Video size={11} />
-                      {fsNote.linkedEvent.provider === 'google' ? 'Google Calendar' : 'Teams'}
-                    </span>
+                    {(() => {
+                      const badge = resolveCalendarBadge(
+                        originalFsEvent || fsNote.linkedEvent,
+                        availableGoogleCalendars
+                      );
+                      return (
+                        <span
+                          className={`provider-badge ${fsNote.linkedEvent.provider}`}
+                          style={badge.style}
+                        >
+                          {badge.isOfficialTeams ? (
+                            <Video size={11} />
+                          ) : badge.dotColor ? (
+                            <span
+                              className="provider-badge-dot"
+                              style={{ background: badge.dotColor }}
+                            />
+                          ) : (
+                            <Video size={11} />
+                          )}
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
                     <EventPeopleBadge
                       organizer={originalFsEvent?.organizer || fsNote.linkedEvent.organizer}
                       attendees={

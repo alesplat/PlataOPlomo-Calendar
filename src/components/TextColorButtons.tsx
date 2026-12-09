@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { Baseline, Highlighter, X } from 'lucide-react';
 import {
@@ -6,6 +6,7 @@ import {
   setTextColorAcrossSelections,
   setTextHighlightAcrossSelections,
 } from '../extensions/editorExtensions';
+import { ToolbarPopover } from './ToolbarPopover';
 
 export const TEXT_COLOR_SWATCHES: Array<{ label: string; value: string | null }> = [
   { label: 'Predefinito', value: null },
@@ -45,28 +46,8 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
   onApplied,
 }) => {
   const [open, setOpen] = useState<'color' | 'highlight' | null>(null);
-  const [alignRight, setAlignRight] = useState(false);
-  const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onOutside = (e: MouseEvent | TouchEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(null);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(null);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('touchstart', onOutside);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('touchstart', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
+  const colorAnchorRef = useRef<HTMLDivElement | null>(null);
+  const highlightAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const ready = Boolean(editor && !editor.isDestroyed);
   const activeTextColor: string | null = ready
@@ -77,14 +58,7 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
     : null;
 
   const toggle = (which: 'color' | 'highlight') => {
-    setOpen((prev) => {
-      const next = prev === which ? null : which;
-      if (next && wrapRef.current) {
-        const rect = wrapRef.current.getBoundingClientRect();
-        setAlignRight(rect.left + 210 > window.innerWidth - 12);
-      }
-      return next;
-    });
+    setOpen((prev) => (prev === which ? null : which));
   };
 
   const applyTextColor = (color: string | null) => {
@@ -114,9 +88,9 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
   };
 
   return (
-    <div ref={wrapRef} style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
+    <div style={{ display: 'inline-flex', alignItems: 'center', gap: 1 }}>
       {/* Text Color */}
-      <div className="m3-dropdown-anchor">
+      <div ref={colorAnchorRef} className="m3-dropdown-anchor">
         <button
           type="button"
           className={`tb-btn tb-color-btn ${open === 'color' || activeTextColor ? 'active' : ''}`}
@@ -133,38 +107,38 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
           />
         </button>
 
-        {open === 'color' && (
-          <div
-            className={`m3-dropdown-menu color-swatch-menu ${alignRight ? 'right-aligned' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <div className="m3-dropdown-header">Colore testo</div>
-            <div className="color-swatch-grid">
-              {TEXT_COLOR_SWATCHES.map((sw) => {
-                const isSelected = (activeTextColor || null) === sw.value;
-                return (
-                  <button
-                    key={sw.label}
-                    type="button"
-                    className={`color-swatch-btn ${isSelected ? 'selected' : ''} ${
-                      sw.value === null ? 'is-reset' : ''
-                    }`}
-                    title={sw.label}
-                    aria-label={sw.label}
-                    style={sw.value ? { background: sw.value } : undefined}
-                    onClick={() => applyTextColor(sw.value)}
-                  >
-                    {sw.value === null && <X size={11} />}
-                  </button>
-                );
-              })}
-            </div>
+        <ToolbarPopover
+          open={open === 'color'}
+          anchorRef={colorAnchorRef}
+          onClose={() => setOpen((cur) => (cur === 'color' ? null : cur))}
+          className="m3-dropdown-menu color-swatch-menu"
+        >
+          <div className="m3-dropdown-header">Colore testo</div>
+          <div className="color-swatch-grid">
+            {TEXT_COLOR_SWATCHES.map((sw) => {
+              const isSelected = (activeTextColor || null) === sw.value;
+              return (
+                <button
+                  key={sw.label}
+                  type="button"
+                  className={`color-swatch-btn ${isSelected ? 'selected' : ''} ${
+                    sw.value === null ? 'is-reset' : ''
+                  }`}
+                  title={sw.label}
+                  aria-label={sw.label}
+                  style={sw.value ? { background: sw.value } : undefined}
+                  onClick={() => applyTextColor(sw.value)}
+                >
+                  {sw.value === null && <X size={11} />}
+                </button>
+              );
+            })}
           </div>
-        )}
+        </ToolbarPopover>
       </div>
 
       {/* Text Highlight */}
-      <div className="m3-dropdown-anchor">
+      <div ref={highlightAnchorRef} className="m3-dropdown-anchor">
         <button
           type="button"
           className={`tb-btn tb-color-btn ${
@@ -183,34 +157,34 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
           />
         </button>
 
-        {open === 'highlight' && (
-          <div
-            className={`m3-dropdown-menu color-swatch-menu ${alignRight ? 'right-aligned' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-          >
-            <div className="m3-dropdown-header">Evidenzia testo</div>
-            <div className="color-swatch-grid">
-              {HIGHLIGHT_COLOR_SWATCHES.map((sw) => {
-                const isSelected = (activeHighlightColor || null) === sw.value;
-                return (
-                  <button
-                    key={sw.label}
-                    type="button"
-                    className={`color-swatch-btn ${isSelected ? 'selected' : ''} ${
-                      sw.value === null ? 'is-reset' : ''
-                    }`}
-                    title={sw.label}
-                    aria-label={sw.label}
-                    style={sw.value ? { background: sw.value } : undefined}
-                    onClick={() => applyHighlight(sw.value)}
-                  >
-                    {sw.value === null && <X size={11} />}
-                  </button>
-                );
-              })}
-            </div>
+        <ToolbarPopover
+          open={open === 'highlight'}
+          anchorRef={highlightAnchorRef}
+          onClose={() => setOpen((cur) => (cur === 'highlight' ? null : cur))}
+          className="m3-dropdown-menu color-swatch-menu"
+        >
+          <div className="m3-dropdown-header">Evidenzia testo</div>
+          <div className="color-swatch-grid">
+            {HIGHLIGHT_COLOR_SWATCHES.map((sw) => {
+              const isSelected = (activeHighlightColor || null) === sw.value;
+              return (
+                <button
+                  key={sw.label}
+                  type="button"
+                  className={`color-swatch-btn ${isSelected ? 'selected' : ''} ${
+                    sw.value === null ? 'is-reset' : ''
+                  }`}
+                  title={sw.label}
+                  aria-label={sw.label}
+                  style={sw.value ? { background: sw.value } : undefined}
+                  onClick={() => applyHighlight(sw.value)}
+                >
+                  {sw.value === null && <X size={11} />}
+                </button>
+              );
+            })}
           </div>
-        )}
+        </ToolbarPopover>
       </div>
     </div>
   );

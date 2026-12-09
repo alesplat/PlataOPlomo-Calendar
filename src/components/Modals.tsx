@@ -1,5 +1,17 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react';
-import { format, parseISO } from 'date-fns';
+import {
+  addMonths,
+  eachDayOfInterval,
+  endOfMonth,
+  endOfWeek,
+  format,
+  isSameMonth,
+  parseISO,
+  startOfMonth,
+  startOfWeek,
+  subDays,
+  subMonths,
+} from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
   X,
@@ -17,8 +29,14 @@ import {
   RotateCcw,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   Monitor,
   Smartphone,
+  Layers,
+  Users,
+  Pin,
+  FileText,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -30,8 +48,14 @@ import {
   resolveFontFamilyCss,
 } from '../extensions/editorExtensions';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
+import {
+  OFFICIAL_TEAMS_COLOR,
+  isCalendarEventEnabledInEnvironment,
+  resolveCalendarBadge,
+} from '../utils/calendarBadge';
 import type {
   AuthStatus,
+  CalendarEvent,
   GoogleCalendarInfo,
   Note,
   OAuthConfig,
@@ -43,21 +67,191 @@ import type {
   WorkspaceEnvironment,
 } from '../types';
 
-/* ==================== COMMAND PALETTE (Ctrl+K) ==================== */
+/* ==================== COMMAND PALETTE & ADVANCED SEARCH (Ctrl+K) ==================== */
+const SEARCH_WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
+
+type OpenSearchFilterMenu =
+  | 'env'
+  | 'section'
+  | 'note'
+  | 'calendar'
+  | 'dateFrom'
+  | 'dateTo'
+  | null;
+
 interface CommandPaletteModalProps {
   notes: Note[];
   sections: Section[];
+  environments: WorkspaceEnvironment[];
+  activeEnvironmentId: string;
+  defaultEnvironmentId: string;
+  events: CalendarEvent[];
+  availableGoogleCalendars?: GoogleCalendarInfo[];
+  globalGoogleCalendars?: SelectedGoogleCalendar[];
+  microsoftConnected?: boolean;
+  eventTitleOverrides?: Record<string, string>;
   onClose: () => void;
-  onJumpToNote: (note: Note, query?: string) => void;
+  onJumpToNote: (note: Note, query?: string, targetEnvironmentId?: string) => void;
+  onJumpToEvent?: (event: CalendarEvent, targetEnvironmentId?: string) => void;
+}
+
+interface SearchResultItem {
+  key: string;
+  kind: 'note' | 'event';
+  note?: Note;
+  event?: CalendarEvent;
+  title: string;
+  dateIso: string;
+  sectionId: string;
+  sectionName: string;
+  sectionColor: SectionColorKey;
+  envId: string;
+  envName: string;
+  provider?: 'google' | 'teams';
+  calendarLabel?: string;
+  calendarColor?: string;
+  calendarStyle?: React.CSSProperties;
+  people: string[];
+  matchedPeople: string[];
+  snippet?: string;
+  pinned?: boolean;
+  isCalendarEvent?: boolean;
+  hasNotes?: boolean;
+}
+
+function hasRealNoteContent(html: string | undefined | null): boolean {
+  if (!html) return false;
+  if (/<img\b/i.test(html) || /<table\b/i.test(html) || /data-note-textbox/i.test(html)) {
+    return true;
+  }
+  const plain = html
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, '')
+    .replace(/\u200B/g, '')
+    .trim();
+  return plain.length > 0;
+}
+
+function extractEmbeddedDateIsos(html: string): string[] {
+  if (!html || !html.includes('data-date-iso')) return [];
+  const matches = html.matchAll(/data-date-iso="(\d{4}-\d{2}-\d{2})"/g);
+  const out: string[] = [];
+  for (const m of matches) {
+    if (m[1]) out.push(m[1]);
+  }
+  return out;
+}
+
+function getEventAllPeople(ev?: CalendarEvent | null): string[] {
+  if (!ev) return [];
+  const list: string[] = [];
+  const seen = new Set<string>();
+  const add = (p?: string | null) => {
+    const clean = (p || '').trim();
+    if (!clean) return;
+    const key = clean.toLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      list.push(clean);
+    }
+  };
+  add(ev.organizer);
+  (ev.attendees || []).forEach(add);
+  (ev.optionalAttendees || []).forEach(add);
+  return list;
+}
+
+function matchesCalendarFilter(ev: CalendarEvent | null | undefined, filter: string): boolean {
+  if (filter === '__all__') return true;
+  if (!ev) return false;
+  if (filter.startsWith('cal:')) {
+    const targetCalId = filter.slice(4);
+    if (ev.calendarId) return ev.calendarId === targetCalId;
+    if (targetCalId === 'ms_teams') return ev.id.startsWith('teams_');
+    if (targetCalId === 'primary') {
+      return ev.id.startsWith('gcal_') && !ev.id.slice(5).includes('_');
+    }
+    const prefix = `gcal_${targetCalId.slice(0, 10)}_`;
+    return ev.id.startsWith(prefix);
+  }
+  return true;
+}
+
+function buildTextSnippet(plainText: string, queryLower: string): string | undefined {
+  if (!queryLower || !plainText) return undefined;
+  const idx = plainText.toLowerCase().indexOf(queryLower);
+  if (idx === -1) return undefined;
+  const start = Math.max(0, idx - 42);
+  const end = Math.min(plainText.length, idx + queryLower.length + 72);
+  const slice = plainText.slice(start, end).replace(/\s+/g, ' ').trim();
+  return `${start > 0 ? '…' : ''}${slice}${end < plainText.length ? '…' : ''}`;
 }
 
 export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
   notes,
   sections,
+  environments,
+  activeEnvironmentId,
+  defaultEnvironmentId,
+  events,
+  availableGoogleCalendars = [],
+  globalGoogleCalendars = [{ id: 'primary', provider: 'google' }],
+  microsoftConnected = false,
+  eventTitleOverrides = {},
   onClose,
   onJumpToNote,
+  onJumpToEvent,
 }) => {
   const [query, setQuery] = useState('');
+  const [showFilters, setShowFilters] = useState(false);
+  const [openMenu, setOpenMenu] = useState<OpenSearchFilterMenu>(null);
+  const filtersPanelRef = useRef<HTMLDivElement | null>(null);
+
+  // Filters (default environment = currently active environment)
+  const [envFilter, setEnvFilter] = useState<string>(activeEnvironmentId);
+  const [sectionFilter, setSectionFilter] = useState<string>('__all__');
+  const [noteFilter, setNoteFilter] = useState<string>('__all__');
+  const [selectedCalendars, setSelectedCalendars] = useState<string[]>([]);
+  const [dateFrom, setDateFrom] = useState<string>('');
+  const [dateTo, setDateTo] = useState<string>('');
+  const [calMonthDate, setCalMonthDate] = useState<Date>(() => new Date());
+
+  // Multi-select meeting people
+  const [selectedPeople, setSelectedPeople] = useState<string[]>([]);
+  const [personInput, setPersonInput] = useState<string>('');
+  const [peopleMatchMode, setPeopleMatchMode] = useState<'all' | 'any'>('all');
+
+  const todayIso = useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
+
+  // Close open M3 dropdown / mini calendar on outside click or Escape
+  useEffect(() => {
+    if (!openMenu) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      if (filtersPanelRef.current && !filtersPanelRef.current.contains(e.target as Node)) {
+        setOpenMenu(null);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.stopPropagation();
+        setOpenMenu(null);
+      }
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [openMenu]);
+
+  const envMap = useMemo(() => {
+    const m = new Map<string, WorkspaceEnvironment>();
+    environments.forEach((e) => m.set(e.id, e));
+    return m;
+  }, [environments]);
 
   const sectionMap = useMemo(() => {
     const m = new Map<string, Section>();
@@ -65,107 +259,1449 @@ export const CommandPaletteModal: React.FC<CommandPaletteModalProps> = ({
     return m;
   }, [sections]);
 
-  const results = useMemo(() => {
-    const q = query.trim().toLowerCase();
+  const liveEventById = useMemo(() => {
+    const m = new Map<string, CalendarEvent>();
+    events.forEach((ev) => m.set(ev.id, ev));
+    return m;
+  }, [events]);
+
+  const googleCalNameById = useMemo(() => {
+    const m = new Map<string, string>();
+    availableGoogleCalendars.forEach((c) => {
+      m.set(c.id, c.summary || (c.primary ? 'Calendario principale' : c.id));
+    });
+    if (!m.has('primary')) {
+      const primaryCal = availableGoogleCalendars.find((c) => c.primary);
+      m.set('primary', primaryCal?.summary || 'Calendario principale');
+    }
+    return m;
+  }, [availableGoogleCalendars]);
+
+  const getNoteEnvironmentId = (n: Note): string => {
+    if (n.sectionId === 'giornata') {
+      return n.environmentId || defaultEnvironmentId;
+    }
+    const sec = sectionMap.get(n.sectionId);
+    return sec?.environmentId || n.environmentId || defaultEnvironmentId;
+  };
+
+  // Sections visible for the chosen environment(s)
+  const scopedSections = useMemo(() => {
+    return sections
+      .filter((s) => !s.deleted)
+      .filter((s) => {
+        if (s.isDefault || s.id === 'giornata') return true;
+        if (envFilter === '__all__') return true;
+        return (s.environmentId || defaultEnvironmentId) === envFilter;
+      })
+      .sort((a, b) => {
+        const aPin = a.isDefault || a.id === 'giornata';
+        const bPin = b.isDefault || b.id === 'giornata';
+        if (aPin !== bPin) return aPin ? -1 : 1;
+        return a.name.localeCompare(b.name, 'it');
+      });
+  }, [sections, envFilter, defaultEnvironmentId]);
+
+  useEffect(() => {
+    if (sectionFilter !== '__all__' && !scopedSections.some((s) => s.id === sectionFilter)) {
+      setSectionFilter('__all__');
+    }
+  }, [scopedSections, sectionFilter]);
+
+  // Notes visible in the selected environment & section (for the optional specific-note picker)
+  const scopedNotesForPicker = useMemo(() => {
     return notes
       .filter((n) => !n.deleted)
       .filter((n) => {
-        if (!q) return true;
-        const sec = sectionMap.get(n.sectionId)?.name.toLowerCase() || '';
-        const text = n.contentHtml.replace(/<[^>]+>/g, ' ').toLowerCase();
-        return (
-          n.title.toLowerCase().includes(q) ||
-          text.includes(q) ||
-          n.dateIso.includes(q) ||
-          sec.includes(q) ||
-          (n.linkedEvent?.title.toLowerCase().includes(q) ?? false)
-        );
+        const nEnv = getNoteEnvironmentId(n);
+        if (envFilter !== '__all__' && nEnv !== envFilter) return false;
+        if (sectionFilter !== '__all__' && n.sectionId !== sectionFilter) return false;
+        return true;
       })
-      .slice(0, 20);
-  }, [notes, query, sectionMap]);
+      .sort((a, b) => b.dateIso.localeCompare(a.dateIso) || a.title.localeCompare(b.title, 'it'))
+      .slice(0, 120);
+  }, [notes, envFilter, sectionFilter, sectionMap, defaultEnvironmentId]);
+
+  useEffect(() => {
+    if (noteFilter !== '__all__' && !scopedNotesForPicker.some((n) => n.id === noteFilter)) {
+      setNoteFilter('__all__');
+    }
+  }, [scopedNotesForPicker, noteFilter]);
+
+  // Calendar options: ONLY calendars imported in the selected environment(s) (with real name + color)
+  const calendarFilterOptions = useMemo(() => {
+    const opts: Array<{ value: string; label: string; color?: string }> = [];
+    const seenCalIds = new Set<string>();
+    const targetEnvs =
+      envFilter === '__all__'
+        ? environments
+        : environments.filter((e) => e.id === envFilter);
+
+    for (const env of targetEnvs) {
+      const cals =
+        env.googleCalendars !== undefined
+          ? env.googleCalendars
+          : env.id === defaultEnvironmentId
+            ? globalGoogleCalendars
+            : [];
+      for (const cal of cals) {
+        if (seenCalIds.has(cal.id)) continue;
+        seenCalIds.add(cal.id);
+        const meta = availableGoogleCalendars.find(
+          (c) => c.id === cal.id || (cal.id === 'primary' && c.primary)
+        );
+        const name =
+          meta?.summary ||
+          googleCalNameById.get(cal.id) ||
+          (cal.id === 'primary' ? 'Calendario principale' : cal.id);
+        opts.push({
+          value: `cal:${cal.id}`,
+          label: name,
+          color: meta?.backgroundColor,
+        });
+      }
+    }
+
+    const teamsImportedInScope = targetEnvs.some((e) => e.includeTeams !== false);
+    const hasOfficialTeamsEvents = events.some((ev) => ev.id.startsWith('teams_'));
+    if (
+      teamsImportedInScope &&
+      (microsoftConnected || hasOfficialTeamsEvents) &&
+      !seenCalIds.has('ms_teams')
+    ) {
+      seenCalIds.add('ms_teams');
+      opts.push({
+        value: 'cal:ms_teams',
+        label: 'Microsoft Teams',
+        color: OFFICIAL_TEAMS_COLOR,
+      });
+    }
+
+    return opts;
+  }, [
+    availableGoogleCalendars,
+    envFilter,
+    environments,
+    defaultEnvironmentId,
+    globalGoogleCalendars,
+    googleCalNameById,
+    microsoftConnected,
+    events,
+  ]);
+
+  useEffect(() => {
+    const valid = new Set(calendarFilterOptions.map((o) => o.value));
+    setSelectedCalendars((prev) => {
+      const next = prev.filter((v) => valid.has(v));
+      return next.length === prev.length ? prev : next;
+    });
+  }, [calendarFilterOptions]);
+
+  const toggleCalendarSelection = (val: string) => {
+    setSelectedCalendars((prev) =>
+      prev.includes(val) ? prev.filter((v) => v !== val) : [...prev, val]
+    );
+  };
+
+  // Unique people across scoped notes & events for multi-select suggestions
+  const knownPeople = useMemo(() => {
+    const counts = new Map<string, { label: string; count: number }>();
+    const addList = (people: string[]) => {
+      for (const p of people) {
+        const key = p.toLowerCase();
+        const cur = counts.get(key);
+        if (cur) cur.count += 1;
+        else counts.set(key, { label: p, count: 1 });
+      }
+    };
+
+    for (const n of notes) {
+      if (n.deleted) continue;
+      if (envFilter !== '__all__' && getNoteEnvironmentId(n) !== envFilter) continue;
+      if (n.linkedEvent) {
+        const live = liveEventById.get(n.linkedEvent.id);
+        addList(getEventAllPeople(live || n.linkedEvent));
+        if (live && n.linkedEvent) {
+          addList(getEventAllPeople(n.linkedEvent));
+        }
+      }
+    }
+    if (envFilter === '__all__' || envFilter === activeEnvironmentId) {
+      for (const ev of events) {
+        addList(getEventAllPeople(ev));
+      }
+    }
+
+    return Array.from(counts.values())
+      .sort((a, b) => b.count - a.count || a.label.localeCompare(b.label, 'it'))
+      .map((x) => x.label);
+  }, [notes, events, envFilter, activeEnvironmentId, liveEventById, sectionMap, defaultEnvironmentId]);
+
+  const selectedPeopleLower = useMemo(
+    () => new Set(selectedPeople.map((p) => p.toLowerCase())),
+    [selectedPeople]
+  );
+
+  const suggestedPeople = useMemo(() => {
+    const pq = personInput.trim().toLowerCase();
+    return knownPeople
+      .filter((p) => !selectedPeopleLower.has(p.toLowerCase()))
+      .filter((p) => (!pq ? true : p.toLowerCase().includes(pq)))
+      .slice(0, 10);
+  }, [knownPeople, personInput, selectedPeopleLower]);
+
+  const addPersonFilter = (raw: string) => {
+    const clean = raw.trim();
+    if (!clean) return;
+    if (!selectedPeopleLower.has(clean.toLowerCase())) {
+      setSelectedPeople((prev) => [...prev, clean]);
+    }
+    setPersonInput('');
+  };
+
+  const removePersonFilter = (target: string) => {
+    setSelectedPeople((prev) => prev.filter((p) => p.toLowerCase() !== target.toLowerCase()));
+  };
+
+  // Custom M3 Mini-Calendar days grid
+  const calMonthDays = useMemo(() => {
+    const start = startOfWeek(startOfMonth(calMonthDate), { weekStartsOn: 1 });
+    const end = endOfWeek(endOfMonth(calMonthDate), { weekStartsOn: 1 });
+    return eachDayOfInterval({ start, end });
+  }, [calMonthDate]);
+
+  const openDatePicker = (which: 'dateFrom' | 'dateTo') => {
+    if (openMenu === which) {
+      setOpenMenu(null);
+      return;
+    }
+    const seedIso = which === 'dateFrom' ? dateFrom || dateTo : dateTo || dateFrom;
+    setCalMonthDate(seedIso ? parseISO(seedIso) : new Date());
+    setOpenMenu(which);
+  };
+
+  const handlePickDate = (iso: string) => {
+    if (openMenu === 'dateFrom') {
+      setDateFrom(iso);
+      if (dateTo && iso > dateTo) setDateTo(iso);
+    } else if (openMenu === 'dateTo') {
+      setDateTo(iso);
+      if (dateFrom && iso < dateFrom) setDateFrom(iso);
+    }
+    setOpenMenu(null);
+  };
+
+  // Active filter count (excluding default activeEnvironmentId)
+  const activeFilterCount = useMemo(() => {
+    let count = 0;
+    if (envFilter !== activeEnvironmentId) count += 1;
+    if (sectionFilter !== '__all__') count += 1;
+    if (noteFilter !== '__all__') count += 1;
+    if (selectedCalendars.length > 0) count += 1;
+    if (dateFrom || dateTo) count += 1;
+    if (selectedPeople.length > 0 || personInput.trim()) count += 1;
+    return count;
+  }, [
+    envFilter,
+    activeEnvironmentId,
+    sectionFilter,
+    noteFilter,
+    selectedCalendars,
+    dateFrom,
+    dateTo,
+    selectedPeople,
+    personInput,
+  ]);
+
+  const resetAllFilters = () => {
+    setEnvFilter(activeEnvironmentId);
+    setSectionFilter('__all__');
+    setNoteFilter('__all__');
+    setSelectedCalendars([]);
+    setDateFrom('');
+    setDateTo('');
+    setSelectedPeople([]);
+    setPersonInput('');
+    setOpenMenu(null);
+  };
+
+  const applyDatePreset = (preset: 'today' | '7d' | 'month' | '30d') => {
+    const now = new Date();
+    const to = format(now, 'yyyy-MM-dd');
+    let from = to;
+    if (preset === '7d') from = format(subDays(now, 6), 'yyyy-MM-dd');
+    else if (preset === 'month') from = format(startOfMonth(now), 'yyyy-MM-dd');
+    else if (preset === '30d') from = format(subDays(now, 29), 'yyyy-MM-dd');
+
+    if (dateFrom === from && dateTo === to) {
+      setDateFrom('');
+      setDateTo('');
+    } else {
+      setDateFrom(from);
+      setDateTo(to);
+    }
+  };
+
+  const results = useMemo<SearchResultItem[]>(() => {
+    const q = query.trim().toLowerCase();
+    const activePeopleTokens = [
+      ...selectedPeople.map((p) => p.trim().toLowerCase()).filter(Boolean),
+      ...(personInput.trim() ? [personInput.trim().toLowerCase()] : []),
+    ];
+    const items: SearchResultItem[] = [];
+    const linkedEventIdsInNotes = new Set<string>();
+
+    const matchesSelectedCalendars = (ev: CalendarEvent | null | undefined): boolean => {
+      if (selectedCalendars.length === 0) return true;
+      if (!ev) return false;
+      return selectedCalendars.some((f) => matchesCalendarFilter(ev, f));
+    };
+
+    const matchesDateRange = (primaryIso: string, extraIsos: string[] = []): boolean => {
+      if (!dateFrom && !dateTo) return true;
+      const allDates = [primaryIso, ...extraIsos];
+      return allDates.some((d) => {
+        if (!d) return false;
+        if (dateFrom && d < dateFrom) return false;
+        if (dateTo && d > dateTo) return false;
+        return true;
+      });
+    };
+
+    const matchPeopleList = (people: string[]): { ok: boolean; matched: string[] } => {
+      if (activePeopleTokens.length === 0) {
+        const qMatched = q ? people.filter((p) => p.toLowerCase().includes(q)) : [];
+        return { ok: true, matched: qMatched };
+      }
+      const lowerPeople = people.map((p) => p.toLowerCase());
+      const tokenMatches = activePeopleTokens.map((tok) =>
+        lowerPeople.some((lp) => lp.includes(tok))
+      );
+      const ok =
+        peopleMatchMode === 'all' ? tokenMatches.every(Boolean) : tokenMatches.some(Boolean);
+      if (!ok) return { ok: false, matched: [] };
+      const matched = people.filter((p) => {
+        const lp = p.toLowerCase();
+        return activePeopleTokens.some((tok) => lp.includes(tok));
+      });
+      return { ok: true, matched };
+    };
+
+    // 1. Search Notes
+    for (const n of notes) {
+      if (n.deleted) continue;
+      if (n.linkedEvent?.id) linkedEventIdsInNotes.add(n.linkedEvent.id);
+
+      const nEnvId = getNoteEnvironmentId(n);
+      if (envFilter !== '__all__' && nEnvId !== envFilter) continue;
+      if (sectionFilter !== '__all__' && n.sectionId !== sectionFilter) continue;
+      if (noteFilter !== '__all__' && n.id !== noteFilter) continue;
+
+      const liveEv = n.linkedEvent ? liveEventById.get(n.linkedEvent.id) : undefined;
+      const mergedEv: CalendarEvent | null = n.linkedEvent
+        ? {
+            ...n.linkedEvent,
+            ...(liveEv
+              ? {
+                  organizer: liveEv.organizer || n.linkedEvent.organizer,
+                  attendees:
+                    liveEv.attendees && liveEv.attendees.length > 0
+                      ? liveEv.attendees
+                      : n.linkedEvent.attendees,
+                  optionalAttendees:
+                    liveEv.optionalAttendees && liveEv.optionalAttendees.length > 0
+                      ? liveEv.optionalAttendees
+                      : n.linkedEvent.optionalAttendees,
+                  calendarId: liveEv.calendarId || n.linkedEvent.calendarId,
+                  calendarName: liveEv.calendarName || n.linkedEvent.calendarName,
+                  calendarColor: liveEv.calendarColor || n.linkedEvent.calendarColor,
+                }
+              : {}),
+          }
+        : null;
+
+      const envObjForNote = envMap.get(nEnvId);
+      if (mergedEv && n.sectionId === 'giornata') {
+        if (envObjForNote?.hiddenEventIds?.includes(mergedEv.id)) continue;
+        if (
+          !isCalendarEventEnabledInEnvironment(
+            mergedEv,
+            envObjForNote,
+            defaultEnvironmentId,
+            globalGoogleCalendars,
+            availableGoogleCalendars
+          )
+        ) {
+          continue;
+        }
+      }
+
+      if (!matchesSelectedCalendars(mergedEv)) continue;
+
+      const embeddedDates = extractEmbeddedDateIsos(n.contentHtml);
+      if (!matchesDateRange(n.dateIso, embeddedDates)) continue;
+
+      const people = getEventAllPeople(mergedEv);
+      const peopleCheck = matchPeopleList(people);
+      if (!peopleCheck.ok) continue;
+
+      const sec = sectionMap.get(n.sectionId);
+      const secName = sec?.name || 'Giornata';
+      const plainText = n.contentHtml
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/&nbsp;/gi, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+      const displayTitle =
+        (mergedEv?.id && eventTitleOverrides[mergedEv.id]?.trim()) ||
+        n.title.trim() ||
+        mergedEv?.title?.trim() ||
+        'Nota senza titolo';
+
+      if (q) {
+        const hit =
+          displayTitle.toLowerCase().includes(q) ||
+          plainText.toLowerCase().includes(q) ||
+          n.dateIso.includes(q) ||
+          embeddedDates.some((d) => d.includes(q)) ||
+          secName.toLowerCase().includes(q) ||
+          (mergedEv?.title.toLowerCase().includes(q) ?? false) ||
+          people.some((p) => p.toLowerCase().includes(q));
+        if (!hit) continue;
+      }
+
+      const envObj = envObjForNote;
+      const resolvedBadge = mergedEv
+        ? resolveCalendarBadge(mergedEv, availableGoogleCalendars)
+        : undefined;
+
+      items.push({
+        key: `note_${n.id}`,
+        kind: 'note',
+        note: n,
+        event: mergedEv || undefined,
+        title: displayTitle,
+        dateIso: n.dateIso,
+        sectionId: n.sectionId,
+        sectionName: secName,
+        sectionColor: sec?.color || 'sage',
+        envId: nEnvId,
+        envName: envObj?.name || 'Lavoro',
+        provider: mergedEv?.provider,
+        calendarLabel: resolvedBadge?.label,
+        calendarColor: resolvedBadge?.dotColor,
+        calendarStyle: resolvedBadge?.style,
+        people,
+        matchedPeople: peopleCheck.matched,
+        snippet: q ? buildTextSnippet(plainText, q) : undefined,
+        pinned: Boolean(n.pinned),
+        isCalendarEvent: Boolean(mergedEv),
+        hasNotes: hasRealNoteContent(n.contentHtml),
+      });
+    }
+
+    // 2. Search live Calendar Events (without a note yet)
+    const includeLiveEvents =
+      (envFilter === '__all__' || envFilter === activeEnvironmentId) &&
+      (sectionFilter === '__all__' || sectionFilter === 'giornata') &&
+      noteFilter === '__all__';
+
+    if (includeLiveEvents) {
+      const giornataSec = sectionMap.get('giornata');
+      const activeEnvObj = envMap.get(activeEnvironmentId);
+      for (const ev of events) {
+        if (linkedEventIdsInNotes.has(ev.id)) continue;
+        if (!matchesSelectedCalendars(ev)) continue;
+        if (!matchesDateRange(ev.dateIso)) continue;
+
+        const people = getEventAllPeople(ev);
+        const peopleCheck = matchPeopleList(people);
+        if (!peopleCheck.ok) continue;
+
+        const displayTitle = eventTitleOverrides[ev.id]?.trim() || ev.title || '(Senza titolo)';
+        const resolvedBadge = resolveCalendarBadge(ev, availableGoogleCalendars);
+
+        if (q) {
+          const hit =
+            displayTitle.toLowerCase().includes(q) ||
+            ev.dateIso.includes(q) ||
+            resolvedBadge.label.toLowerCase().includes(q) ||
+            people.some((p) => p.toLowerCase().includes(q));
+          if (!hit) continue;
+        }
+
+        items.push({
+          key: `ev_${ev.id}`,
+          kind: 'event',
+          event: ev,
+          title: displayTitle,
+          dateIso: ev.dateIso,
+          sectionId: 'giornata',
+          sectionName: giornataSec?.name || 'Giornata',
+          sectionColor: giornataSec?.color || 'sage',
+          envId: activeEnvironmentId,
+          envName: activeEnvObj?.name || 'Lavoro',
+          provider: ev.provider,
+          calendarLabel: resolvedBadge.label,
+          calendarColor: resolvedBadge.dotColor,
+          calendarStyle: resolvedBadge.style,
+          people,
+          matchedPeople: peopleCheck.matched,
+          isCalendarEvent: true,
+          hasNotes: false,
+        });
+      }
+    }
+
+    return items
+      .sort((a, b) => b.dateIso.localeCompare(a.dateIso) || a.title.localeCompare(b.title, 'it'))
+      .slice(0, 60);
+  }, [
+    notes,
+    events,
+    query,
+    selectedPeople,
+    personInput,
+    peopleMatchMode,
+    envFilter,
+    sectionFilter,
+    noteFilter,
+    selectedCalendars,
+    dateFrom,
+    dateTo,
+    activeEnvironmentId,
+    defaultEnvironmentId,
+    sectionMap,
+    envMap,
+    liveEventById,
+    globalGoogleCalendars,
+    availableGoogleCalendars,
+    eventTitleOverrides,
+  ]);
+
+  const handleSelectItem = (item: SearchResultItem) => {
+    if (item.kind === 'note' && item.note) {
+      onJumpToNote(item.note, query.trim(), item.envId);
+      onClose();
+    } else if (item.kind === 'event' && item.event) {
+      onJumpToEvent?.(item.event, item.envId);
+      onClose();
+    }
+  };
+
+  const activeEnvLabel =
+    envFilter === '__all__'
+      ? 'Tutti gli ambienti'
+      : envMap.get(envFilter)?.name || 'Ambiente corrente';
+
+  const activeSectionLabel =
+    sectionFilter === '__all__'
+      ? 'Tutte le sezioni'
+      : sectionMap.get(sectionFilter)?.name || 'Sezione';
+
+  const activeNoteLabel = useMemo(() => {
+    if (noteFilter === '__all__') return 'Tutte le note';
+    const found = notes.find((n) => n.id === noteFilter);
+    if (!found) return 'Tutte le note';
+    return (
+      (found.linkedEvent?.id && eventTitleOverrides[found.linkedEvent.id]?.trim()) ||
+      found.title.trim() ||
+      found.linkedEvent?.title?.trim() ||
+      'Nota senza titolo'
+    );
+  }, [noteFilter, notes, eventTitleOverrides]);
+
+  const selectedCalendarOptions = useMemo(
+    () => calendarFilterOptions.filter((o) => selectedCalendars.includes(o.value)),
+    [calendarFilterOptions, selectedCalendars]
+  );
+
+  const activeCalendarLabel =
+    selectedCalendarOptions.length === 0
+      ? 'Tutti i calendari'
+      : selectedCalendarOptions.length === 1
+        ? selectedCalendarOptions[0].label
+        : `${selectedCalendarOptions.length} calendari`;
+
+  const isGlobalEnv = envFilter === '__all__';
+
+  const renderDateCalendarPopover = (which: 'dateFrom' | 'dateTo') => {
+    const selectedIso = which === 'dateFrom' ? dateFrom : dateTo;
+    return (
+      <div
+        className="cmd-cal-popover"
+        role="dialog"
+        aria-label={which === 'dateFrom' ? 'Scegli data iniziale' : 'Scegli data finale'}
+      >
+        <div className="mini-cal-header">
+          <div className="cal-nav-group">
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Mese precedente"
+              onClick={() => setCalMonthDate((d) => subMonths(d, 1))}
+            >
+              <ChevronLeft size={14} />
+            </button>
+            <span className="cal-month-title">
+              {format(calMonthDate, 'MMMM yyyy', { locale: it })}
+            </span>
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Mese successivo"
+              onClick={() => setCalMonthDate((d) => addMonths(d, 1))}
+            >
+              <ChevronRight size={14} />
+            </button>
+          </div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 4 }}>
+            <button
+              type="button"
+              className="oggi-btn"
+              onClick={() => handlePickDate(todayIso)}
+            >
+              Oggi
+            </button>
+            {selectedIso && (
+              <button
+                type="button"
+                className="icon-btn-sm"
+                title="Rimuovi data"
+                onClick={() => {
+                  if (which === 'dateFrom') setDateFrom('');
+                  else setDateTo('');
+                  setOpenMenu(null);
+                }}
+              >
+                <X size={13} />
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="cal-weekdays">
+          {SEARCH_WEEKDAYS_IT.map((d, idx) => (
+            <span key={idx}>{d}</span>
+          ))}
+        </div>
+
+        <div className="cal-grid">
+          {calMonthDays.map((day) => {
+            const iso = format(day, 'yyyy-MM-dd');
+            const isSelected = iso === dateFrom || iso === dateTo;
+            const inRange = Boolean(dateFrom && dateTo && iso > dateFrom && iso < dateTo);
+            const isToday = iso === todayIso;
+            const inMonth = isSameMonth(day, calMonthDate);
+            return (
+              <button
+                key={iso}
+                type="button"
+                className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                  isToday ? 'is-today' : ''
+                } ${isSelected ? 'selected' : ''} ${inRange ? 'in-range' : ''}`}
+                onClick={() => handlePickDate(iso)}
+              >
+                <span>{format(day, 'd')}</span>
+              </button>
+            );
+          })}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="modal-overlay" onClick={onClose}>
       <div
-        className="modal-card cmd-modal-card"
+        className={`modal-card cmd-modal-card cmd-advanced-modal ${
+          showFilters ? 'filters-open' : ''
+        }`}
         onClick={(e) => e.stopPropagation()}
-        style={{ maxWidth: 500 }}
       >
-        <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
-          <Search size={16} style={{ color: 'var(--text-muted)' }} />
+        {/* Top Search Input Row */}
+        <div className="cmd-search-bar">
+          <Search size={16} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
           <input
             autoFocus
-            className="text-input"
-            style={{ flex: 1, border: 'none', background: 'transparent', padding: 0, fontSize: 14 }}
-            placeholder="Cerca per titolo, testo, sezione o data (es. 2026-12)..."
+            className="text-input cmd-search-input"
+            placeholder="Cerca note, riunioni, persone, date..."
             value={query}
             onChange={(e) => setQuery(e.target.value)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' && results.length > 0) {
                 e.preventDefault();
-                onJumpToNote(results[0], query.trim());
-                onClose();
+                handleSelectItem(results[0]);
               }
             }}
           />
-          <button type="button" className="icon-btn-sm" onClick={onClose}>
+          {query && (
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Cancella testo"
+              onClick={() => setQuery('')}
+            >
+              <X size={13} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`cmd-filter-toggle-btn ${showFilters || activeFilterCount > 0 ? 'active' : ''}`}
+            onClick={() => {
+              setShowFilters((v) => !v);
+              setOpenMenu(null);
+            }}
+            aria-expanded={showFilters}
+            title="Apri o chiudi i filtri di ricerca avanzata"
+          >
+            <SlidersHorizontal size={13} />
+            <span>Filtri</span>
+            {activeFilterCount > 0 && (
+              <span className="cmd-filter-count-badge">{activeFilterCount}</span>
+            )}
+          </button>
+          <button type="button" className="icon-btn-sm" onClick={onClose} aria-label="Chiudi ricerca">
             <X size={15} />
           </button>
         </div>
 
+        {/* Quick Scope & Active Filter Chips Row (hidden when Filters panel is open and no extra filters are active to maximize results space) */}
+        {(!showFilters || activeFilterCount > 0) && (
+          <div className="cmd-quick-chips">
+            {environments.length > 1 && (
+              <button
+                type="button"
+                className={`cmd-chip ${isGlobalEnv ? 'active' : ''}`}
+                onClick={() =>
+                  setEnvFilter((cur) => (cur === '__all__' ? activeEnvironmentId : '__all__'))
+                }
+                title="Passa tra l'ambiente attuale e la ricerca globale in tutti gli ambienti"
+              >
+                <Layers size={11} />
+                <span>{activeEnvLabel}</span>
+              </button>
+            )}
+
+            {sectionFilter !== '__all__' && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => setSectionFilter('__all__')}
+              >
+                <span>Sezione: {activeSectionLabel}</span>
+                <X size={11} />
+              </button>
+            )}
+
+            {noteFilter !== '__all__' && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => setNoteFilter('__all__')}
+              >
+                <FileText size={11} />
+                <span>
+                  Nota:{' '}
+                  {activeNoteLabel.length > 24 ? `${activeNoteLabel.slice(0, 24)}…` : activeNoteLabel}
+                </span>
+                <X size={11} />
+              </button>
+            )}
+
+            {selectedCalendarOptions.map((calOpt) => (
+              <button
+                key={calOpt.value}
+                type="button"
+                className="cmd-chip active"
+                onClick={() => toggleCalendarSelection(calOpt.value)}
+              >
+                {calOpt.color ? (
+                  <span
+                    className="section-dot"
+                    style={{ background: calOpt.color, width: 7, height: 7, flexShrink: 0 }}
+                  />
+                ) : (
+                  <Calendar size={11} />
+                )}
+                <span>{calOpt.label}</span>
+                <X size={11} />
+              </button>
+            ))}
+
+            {(dateFrom || dateTo) && (
+              <button
+                type="button"
+                className="cmd-chip active"
+                onClick={() => {
+                  setDateFrom('');
+                  setDateTo('');
+                }}
+              >
+                <Calendar size={11} />
+                <span>
+                  {dateFrom && dateTo
+                    ? `${format(parseISO(dateFrom), 'd MMM', { locale: it })} – ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`
+                    : dateFrom
+                      ? `Dal ${format(parseISO(dateFrom), 'd MMM yy', { locale: it })}`
+                      : `Fino al ${format(parseISO(dateTo), 'd MMM yy', { locale: it })}`}
+                </span>
+                <X size={11} />
+              </button>
+            )}
+
+            {selectedPeople.map((person) => (
+              <button
+                key={person}
+                type="button"
+                className="cmd-chip active"
+                onClick={() => removePersonFilter(person)}
+              >
+                <Users size={11} />
+                <span>{person}</span>
+                <X size={11} />
+              </button>
+            ))}
+
+            {activeFilterCount > 0 && (
+              <button type="button" className="cmd-chip cmd-chip-reset" onClick={resetAllFilters}>
+                <RotateCcw size={11} />
+                <span>Azzera</span>
+              </button>
+            )}
+          </div>
+        )}
+
+        {/* Collapsible Advanced Filters Panel (Compact 2-row Material 3 Expressive layout) */}
+        {showFilters && (
+          <div className="cmd-filters-panel" ref={filtersPanelRef}>
+            {/* Row 1: 4 M3 Dropdowns */}
+            <div className="cmd-filters-grid">
+              {/* 1. Ambiente */}
+              <div className="cmd-filter-field">
+                <span className="cmd-filter-label">Ambiente</span>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'env' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'env'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'env' ? null : 'env'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      <Layers size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <span className="m3-select-trigger-label">{activeEnvLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'env' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'env' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={envFilter === '__all__'}
+                        className={`m3-dropdown-item ${envFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setEnvFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutti gli ambienti (globale)</span>
+                        {envFilter === '__all__' && <Check size={13} className="m3-dropdown-check" />}
+                      </button>
+                      {environments.map((env) => {
+                        const isSel = envFilter === env.id;
+                        return (
+                          <button
+                            key={env.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setEnvFilter(env.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              {env.name}
+                              {env.id === activeEnvironmentId ? ' (attuale)' : ''}
+                            </span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 2. Sezione */}
+              <div className="cmd-filter-field">
+                <span className="cmd-filter-label">Sezione</span>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'section' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'section'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'section' ? null : 'section'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      {sectionFilter !== '__all__' && (
+                        <span
+                          className="section-dot"
+                          style={{
+                            background:
+                              SECTION_PALETTES[sectionMap.get(sectionFilter)?.color || 'sage'].dot,
+                            width: 7,
+                            height: 7,
+                            flexShrink: 0,
+                          }}
+                        />
+                      )}
+                      <span className="m3-select-trigger-label">{activeSectionLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'section' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'section' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={sectionFilter === '__all__'}
+                        className={`m3-dropdown-item ${sectionFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setSectionFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutte le sezioni</span>
+                        {sectionFilter === '__all__' && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+                      {scopedSections.map((sec) => {
+                        const isSel = sectionFilter === sec.id;
+                        const pal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                        const secEnvName =
+                          envFilter === '__all__' && !sec.isDefault && sec.id !== 'giornata'
+                            ? envMap.get(sec.environmentId || defaultEnvironmentId)?.name
+                            : null;
+                        return (
+                          <button
+                            key={sec.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setSectionFilter(sec.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main">
+                              <span
+                                className="section-dot"
+                                style={{ background: pal.dot, width: 7, height: 7, flexShrink: 0 }}
+                              />
+                              <span>
+                                {sec.name}
+                                {secEnvName ? ` (${secEnvName})` : ''}
+                              </span>
+                            </span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 3. Nota specifica */}
+              <div className="cmd-filter-field">
+                <span className="cmd-filter-label">Nota specifica</span>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'note' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'note'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'note' ? null : 'note'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      <FileText size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      <span className="m3-select-trigger-label">{activeNoteLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'note' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'note' && (
+                    <div className="m3-dropdown-menu cmd-filter-dropdown" role="listbox">
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={noteFilter === '__all__'}
+                        className={`m3-dropdown-item ${noteFilter === '__all__' ? 'selected' : ''}`}
+                        onClick={() => {
+                          setNoteFilter('__all__');
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">Tutte le note</span>
+                        {noteFilter === '__all__' && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+                      {scopedNotesForPicker.map((n) => {
+                        const isSel = noteFilter === n.id;
+                        const label =
+                          (n.linkedEvent?.id && eventTitleOverrides[n.linkedEvent.id]?.trim()) ||
+                          n.title.trim() ||
+                          n.linkedEvent?.title?.trim() ||
+                          'Nota senza titolo';
+                        return (
+                          <button
+                            key={n.id}
+                            type="button"
+                            role="option"
+                            aria-selected={isSel}
+                            className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                            onClick={() => {
+                              setNoteFilter(n.id);
+                              setOpenMenu(null);
+                            }}
+                          >
+                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                              <span
+                                style={{
+                                  overflow: 'hidden',
+                                  textOverflow: 'ellipsis',
+                                  whiteSpace: 'nowrap',
+                                }}
+                              >
+                                {label}
+                              </span>
+                            </span>
+                            <span className="m3-dropdown-badge">{n.dateIso}</span>
+                            {isSel && <Check size={13} className="m3-dropdown-check" />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
+                </div>
+              </div>
+
+              {/* 4. Calendario / Tipo evento (multi-select solo calendari importati) */}
+              <div className="cmd-filter-field">
+                <span className="cmd-filter-label">Calendario / Evento</span>
+                <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                  <button
+                    type="button"
+                    className={`m3-select-trigger cmd-m3-select ${openMenu === 'calendar' ? 'open' : ''}`}
+                    aria-haspopup="listbox"
+                    aria-expanded={openMenu === 'calendar'}
+                    onClick={() => setOpenMenu((cur) => (cur === 'calendar' ? null : 'calendar'))}
+                  >
+                    <span className="cmd-m3-select-left">
+                      {selectedCalendarOptions.length === 0 ? (
+                        <Calendar size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                      ) : (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 3,
+                            flexShrink: 0,
+                          }}
+                        >
+                          {selectedCalendarOptions.slice(0, 3).map((opt) => (
+                            <span
+                              key={opt.value}
+                              className="section-dot"
+                              style={{
+                                background: opt.color || 'var(--accent)',
+                                width: 8,
+                                height: 8,
+                                flexShrink: 0,
+                              }}
+                            />
+                          ))}
+                        </span>
+                      )}
+                      <span className="m3-select-trigger-label">{activeCalendarLabel}</span>
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`m3-dropdown-chevron ${openMenu === 'calendar' ? 'open' : ''}`}
+                    />
+                  </button>
+                  {openMenu === 'calendar' && (
+                    <div
+                      className="m3-dropdown-menu right-aligned cmd-filter-dropdown"
+                      role="listbox"
+                      aria-multiselectable="true"
+                    >
+                      <button
+                        type="button"
+                        role="option"
+                        aria-selected={selectedCalendars.length === 0}
+                        className={`m3-dropdown-item ${selectedCalendars.length === 0 ? 'selected' : ''}`}
+                        onClick={() => {
+                          setSelectedCalendars([]);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <Calendar size={12} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                          <span>Tutti i calendari</span>
+                        </span>
+                        {selectedCalendars.length === 0 && (
+                          <Check size={13} className="m3-dropdown-check" />
+                        )}
+                      </button>
+
+                      {calendarFilterOptions.length === 0 ? (
+                        <div className="m3-dropdown-empty">
+                          Nessun calendario importato in questo ambiente
+                        </div>
+                      ) : (
+                        <>
+                          <div className="sync-copies-divider" />
+                          {calendarFilterOptions.map((opt) => {
+                            const isSel = selectedCalendars.includes(opt.value);
+                            return (
+                              <button
+                                key={opt.value}
+                                type="button"
+                                role="option"
+                                aria-selected={isSel}
+                                className={`m3-dropdown-item ${isSel ? 'selected' : ''}`}
+                                onClick={() => toggleCalendarSelection(opt.value)}
+                              >
+                                <span className="m3-dropdown-item-main">
+                                  <span
+                                    className={`link-sync-check ${isSel ? 'checked' : ''}`}
+                                    style={{ width: 15, height: 15, flexShrink: 0 }}
+                                  >
+                                    {isSel && <Check size={10} strokeWidth={3} />}
+                                  </span>
+                                  {opt.color && (
+                                    <span
+                                      className="section-dot"
+                                      style={{
+                                        background: opt.color,
+                                        width: 8,
+                                        height: 8,
+                                        flexShrink: 0,
+                                      }}
+                                    />
+                                  )}
+                                  <span>{opt.label}</span>
+                                </span>
+                              </button>
+                            );
+                          })}
+                        </>
+                      )}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            {/* Row 2: Date Range (left) + Multi-select Meeting People (right) */}
+            <div className="cmd-filters-row-2">
+              {/* 5. Range di date */}
+              <div className="cmd-filter-field">
+                <div className="cmd-people-header-row">
+                  <span className="cmd-filter-label">Range di date</span>
+                  <div className="cmd-date-presets">
+                    <button
+                      type="button"
+                      className={`cmd-preset-btn ${dateFrom === todayIso && dateTo === todayIso ? 'active' : ''}`}
+                      onClick={() => applyDatePreset('today')}
+                    >
+                      Oggi
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('7d')}
+                    >
+                      7g
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('month')}
+                    >
+                      Mese
+                    </button>
+                    <button
+                      type="button"
+                      className="cmd-preset-btn"
+                      onClick={() => applyDatePreset('30d')}
+                    >
+                      30g
+                    </button>
+                  </div>
+                </div>
+                <div className="cmd-date-inputs">
+                  <div className="m3-dropdown-anchor cmd-date-field">
+                    <button
+                      type="button"
+                      className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateFrom' ? 'open' : ''}`}
+                      onClick={() => openDatePicker('dateFrom')}
+                    >
+                      <span className="cmd-m3-select-left">
+                        <Calendar size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        <span
+                          className="m3-select-trigger-label"
+                          style={{
+                            textTransform: dateFrom ? 'capitalize' : undefined,
+                            color: dateFrom ? 'var(--text-primary)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {dateFrom
+                            ? format(parseISO(dateFrom), 'd MMM yyyy', { locale: it })
+                            : 'Dal...'}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${openMenu === 'dateFrom' ? 'open' : ''}`}
+                      />
+                    </button>
+                    {openMenu === 'dateFrom' && renderDateCalendarPopover('dateFrom')}
+                  </div>
+
+                  <div className="m3-dropdown-anchor cmd-date-field">
+                    <button
+                      type="button"
+                      className={`m3-select-trigger cmd-m3-select ${openMenu === 'dateTo' ? 'open' : ''}`}
+                      onClick={() => openDatePicker('dateTo')}
+                    >
+                      <span className="cmd-m3-select-left">
+                        <Calendar size={13} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                        <span
+                          className="m3-select-trigger-label"
+                          style={{
+                            textTransform: dateTo ? 'capitalize' : undefined,
+                            color: dateTo ? 'var(--text-primary)' : 'var(--text-muted)',
+                          }}
+                        >
+                          {dateTo
+                            ? format(parseISO(dateTo), 'd MMM yyyy', { locale: it })
+                            : 'Al...'}
+                        </span>
+                      </span>
+                      <ChevronDown
+                        size={13}
+                        className={`m3-dropdown-chevron ${openMenu === 'dateTo' ? 'open' : ''}`}
+                      />
+                    </button>
+                    {openMenu === 'dateTo' && renderDateCalendarPopover('dateTo')}
+                  </div>
+                </div>
+              </div>
+
+              {/* 6. Persone riunione (Multi-select) */}
+              <div className="cmd-filter-field">
+                <div className="cmd-people-header-row">
+                  <span className="cmd-filter-label">
+                    Persone riunione (organizzatore / invitati)
+                  </span>
+                  {selectedPeople.length >= 2 && (
+                    <div
+                      className="cmd-people-mode-toggle"
+                      role="group"
+                      aria-label="Modalità filtro persone"
+                    >
+                      <button
+                        type="button"
+                        className={`cmd-mode-pill ${peopleMatchMode === 'all' ? 'active' : ''}`}
+                        onClick={() => setPeopleMatchMode('all')}
+                        title="Mostra riunioni in cui erano presenti tutte le persone selezionate"
+                      >
+                        Tutte
+                      </button>
+                      <button
+                        type="button"
+                        className={`cmd-mode-pill ${peopleMatchMode === 'any' ? 'active' : ''}`}
+                        onClick={() => setPeopleMatchMode('any')}
+                        title="Mostra riunioni in cui era presente almeno una delle persone selezionate"
+                      >
+                        Almeno una
+                      </button>
+                    </div>
+                  )}
+                </div>
+
+                <div className="cmd-people-multi-box">
+                  {selectedPeople.map((person) => (
+                    <span key={person} className="cmd-selected-person-pill">
+                      <Users size={11} />
+                      <span>{person}</span>
+                      <button
+                        type="button"
+                        className="cmd-pill-remove-btn"
+                        aria-label={`Rimuovi ${person}`}
+                        onClick={() => removePersonFilter(person)}
+                      >
+                        <X size={11} />
+                      </button>
+                    </span>
+                  ))}
+                  <input
+                    type="text"
+                    className="cmd-people-inline-input"
+                    placeholder={
+                      selectedPeople.length > 0
+                        ? 'Aggiungi persona...'
+                        : 'Cerca o seleziona una o più persone...'
+                    }
+                    value={personInput}
+                    onChange={(e) => setPersonInput(e.target.value)}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter' && personInput.trim()) {
+                        e.preventDefault();
+                        addPersonFilter(suggestedPeople[0] || personInput);
+                      } else if (e.key === 'Backspace' && !personInput && selectedPeople.length > 0) {
+                        setSelectedPeople((prev) => prev.slice(0, -1));
+                      }
+                    }}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Single compact horizontally scrollable people suggestions row */}
+            {suggestedPeople.length > 0 && (
+              <div className="cmd-people-suggestions">
+                <span className="cmd-filter-sublabel">
+                  <Users size={11} /> Aggiungi:
+                </span>
+                {suggestedPeople.map((person) => (
+                  <button
+                    key={person}
+                    type="button"
+                    className="cmd-suggestion-chip"
+                    onClick={() => addPersonFilter(person)}
+                  >
+                    + {person}
+                  </button>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Result Count Header */}
+        <div className="cmd-results-meta">
+          <span>
+            {results.length === 0
+              ? 'Nessun risultato'
+              : results.length === 1
+                ? '1 risultato'
+                : `${results.length} risultati`}
+            {results.length === 60 ? ' (primi 60)' : ''}
+          </span>
+          {!isGlobalEnv && environments.length > 1 && (
+            <button
+              type="button"
+              className="cmd-global-link"
+              onClick={() => setEnvFilter('__all__')}
+            >
+              Cerca in tutti gli ambienti →
+            </button>
+          )}
+        </div>
+
+        {/* Results List */}
         <div className="cmd-list">
           {results.length === 0 ? (
-            <div style={{ padding: 16, textAlign: 'center', color: 'var(--text-muted)' }}>
-              Nessun risultato trovato.
+            <div style={{ padding: 24, textAlign: 'center', color: 'var(--text-muted)', fontSize: 13 }}>
+              Nessun risultato trovato con i filtri selezionati.
             </div>
           ) : (
-            results.map((n) => {
-              const sec = sectionMap.get(n.sectionId);
-              const pal = sec ? SECTION_PALETTES[sec.color] : SECTION_PALETTES.sage;
+            results.map((item) => {
+              const pal = SECTION_PALETTES[item.sectionColor] || SECTION_PALETTES.sage;
+              const showEnvBadge = isGlobalEnv || item.envId !== activeEnvironmentId;
               return (
                 <button
-                  key={n.id}
+                  key={item.key}
                   type="button"
-                  className="cmd-item"
-                  onClick={() => {
-                    onJumpToNote(n, query.trim());
-                    onClose();
-                  }}
+                  className="cmd-item cmd-result-item"
+                  onClick={() => handleSelectItem(item)}
                 >
-                  <div style={{ minWidth: 0 }}>
-                    <div
-                      style={{
-                        fontWeight: 600,
-                        fontSize: 13,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {n.title || 'Nota senza titolo'}
+                  <div style={{ minWidth: 0, flex: 1 }}>
+                    <div className="cmd-result-title-row">
+                      {item.pinned && (
+                        <Pin size={11} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      )}
+                      <span className="cmd-result-title">{item.title}</span>
                     </div>
-                    <div
-                      style={{
-                        fontSize: 11.5,
-                        color: 'var(--text-muted)',
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 6,
-                      }}
-                    >
-                      <span className="section-dot" style={{ background: pal.dot, width: 7, height: 7 }} />
-                      <span>{sec?.name || 'Giornata'}</span>
+                    <div className="cmd-result-sub">
+                      <span
+                        className="section-dot"
+                        style={{ background: pal.dot, width: 7, height: 7, flexShrink: 0 }}
+                      />
+                      <span>{item.sectionName}</span>
                       <span>·</span>
                       <span style={{ textTransform: 'capitalize' }}>
-                        {format(parseISO(n.dateIso), 'd MMM yyyy', { locale: it })}
+                        {format(parseISO(item.dateIso), 'd MMM yyyy', { locale: it })}
                       </span>
+                      {item.isCalendarEvent && (
+                        <>
+                          <span>·</span>
+                          <span style={{ opacity: 0.85 }}>Evento calendario</span>
+                          {item.hasNotes && (
+                            <span className="cmd-notes-pill">Con appunti</span>
+                          )}
+                        </>
+                      )}
+                      {showEnvBadge && <span className="cmd-env-pill">{item.envName}</span>}
                     </div>
+                    {item.matchedPeople.length > 0 && (
+                      <div className="cmd-result-people">
+                        <Users size={10} />
+                        <span>{item.matchedPeople.slice(0, 4).join(', ')}</span>
+                      </div>
+                    )}
+                    {item.snippet && <div className="cmd-result-snippet">{item.snippet}</div>}
                   </div>
-                  {n.linkedEvent && (
-                    <span className={`provider-badge ${n.linkedEvent.provider}`}>
-                      {n.linkedEvent.provider === 'google' ? 'Google' : 'Teams'}
-                    </span>
-                  )}
+                  <div className="cmd-result-badges">
+                    {item.isCalendarEvent && item.calendarLabel && (
+                      <span
+                        className={`provider-badge ${item.provider || 'google'}`}
+                        style={item.calendarStyle}
+                      >
+                        {item.calendarColor && (
+                          <span
+                            className="provider-badge-dot"
+                            style={{ background: item.calendarColor }}
+                          />
+                        )}
+                        <span>{item.calendarLabel}</span>
+                      </span>
+                    )}
+                    {item.people.length > 0 && (
+                      <span className="cmd-people-count" title={item.people.join(', ')}>
+                        <Users size={10} /> {item.people.length}
+                      </span>
+                    )}
+                  </div>
                 </button>
               );
             })
@@ -1061,14 +2597,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         selectedGoogleCalendars.filter((c) => c.id !== cal.id)
                       );
                     } else {
-                      const autoProvider: 'google' | 'teams' = /teams|lavoro|work|outlook/i.test(
-                        cal.summary
-                      )
-                        ? 'teams'
-                        : 'google';
                       onChangeGoogleCalendars([
                         ...selectedGoogleCalendars,
-                        { id: cal.id, provider: autoProvider },
+                        { id: cal.id, provider: 'google' },
                       ]);
                     }
                   };

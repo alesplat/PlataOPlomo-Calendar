@@ -6,6 +6,7 @@ import { SECTION_PALETTES } from '../theme';
 import type { Note, Section } from '../types';
 
 interface TrashViewProps {
+  environmentName?: string;
   trashedSections: Section[];
   trashedNotes: Note[];
   allSections: Section[];
@@ -42,6 +43,7 @@ function formatTrashedDateTime(item: { deletedAt?: string | null; updatedAt: str
 }
 
 export const TrashView: React.FC<TrashViewProps> = ({
+  environmentName,
   trashedSections,
   trashedNotes,
   allSections,
@@ -88,10 +90,12 @@ export const TrashView: React.FC<TrashViewProps> = ({
                   fontWeight: 800,
                 }}
               >
-                Cestino
+                {environmentName ? `Cestino · ${environmentName}` : 'Cestino'}
               </h1>
               <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                Gli elementi nel Cestino vengono eliminati definitivamente in automatico dopo 30 giorni.
+                {environmentName
+                  ? `Elementi eliminati nell'ambiente «${environmentName}». Vengono rimossi definitivamente dopo 30 giorni.`
+                  : 'Gli elementi nel Cestino vengono eliminati definitivamente in automatico dopo 30 giorni.'}
               </div>
             </div>
           </div>

@@ -1,6 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { Table2 } from 'lucide-react';
+import { ToolbarPopover } from './ToolbarPopover';
 
 interface TableMenuButtonProps {
   editor: Editor | null;
@@ -12,43 +13,15 @@ const MAX_COLS = 6;
 
 export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabled = false }) => {
   const [open, setOpen] = useState(false);
-  const [alignRight, setAlignRight] = useState(false);
   const [hoverRows, setHoverRows] = useState(3);
   const [hoverCols, setHoverCols] = useState(3);
   const wrapRef = useRef<HTMLDivElement | null>(null);
-
-  useEffect(() => {
-    if (!open) return;
-    const onOutside = (e: MouseEvent | TouchEvent) => {
-      if (wrapRef.current && !wrapRef.current.contains(e.target as Node)) {
-        setOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') setOpen(false);
-    };
-    document.addEventListener('mousedown', onOutside);
-    document.addEventListener('touchstart', onOutside);
-    document.addEventListener('keydown', onKey);
-    return () => {
-      document.removeEventListener('mousedown', onOutside);
-      document.removeEventListener('touchstart', onOutside);
-      document.removeEventListener('keydown', onKey);
-    };
-  }, [open]);
 
   const isInTable = Boolean(editor && !editor.isDestroyed && editor.isActive('table'));
 
   const toggleMenu = () => {
     if (!editor || editor.isDestroyed) return;
-    setOpen((prev) => {
-      const next = !prev;
-      if (next && wrapRef.current) {
-        const rect = wrapRef.current.getBoundingClientRect();
-        setAlignRight(rect.left + 230 > window.innerWidth - 12);
-      }
-      return next;
-    });
+    setOpen((prev) => !prev);
   };
 
   const insertGrid = (rows: number, cols: number) => {
@@ -111,49 +84,49 @@ export const TableMenuButton: React.FC<TableMenuButtonProps> = ({ editor, disabl
         <Table2 size={14} />
       </button>
 
-      {open && editor && !editor.isDestroyed && (
-        <div
-          className={`m3-dropdown-menu table-picker-menu ${alignRight ? 'right-aligned' : ''}`}
-          onMouseDown={(e) => e.preventDefault()}
-        >
-          <div className="m3-dropdown-header">
-            Inserisci tabella ({hoverRows} × {hoverCols})
-          </div>
-          <div
-            className="table-grid-picker"
-            onMouseLeave={() => {
-              setHoverRows(3);
-              setHoverCols(3);
-            }}
-          >
-            {Array.from({ length: MAX_ROWS }).map((_, rIdx) => (
-              <div key={rIdx} className="table-grid-row">
-                {Array.from({ length: MAX_COLS }).map((__, cIdx) => {
-                  const r = rIdx + 1;
-                  const c = cIdx + 1;
-                  const active = r <= hoverRows && c <= hoverCols;
-                  return (
-                    <button
-                      key={cIdx}
-                      type="button"
-                      className={`table-grid-cell ${active ? 'active' : ''}`}
-                      aria-label={`Inserisci tabella ${r} righe per ${c} colonne`}
-                      onMouseEnter={() => {
-                        setHoverRows(r);
-                        setHoverCols(c);
-                      }}
-                      onClick={() => insertGrid(r, c)}
-                    />
-                  );
-                })}
-              </div>
-            ))}
-          </div>
-          <div className="table-grid-hint">
-            Clicca per inserire (le opzioni di modifica appaiono sulla tabella)
-          </div>
+      <ToolbarPopover
+        open={Boolean(open && editor && !editor.isDestroyed)}
+        anchorRef={wrapRef}
+        onClose={() => setOpen(false)}
+        className="m3-dropdown-menu table-picker-menu"
+      >
+        <div className="m3-dropdown-header">
+          Inserisci tabella ({hoverRows} × {hoverCols})
         </div>
-      )}
+        <div
+          className="table-grid-picker"
+          onMouseLeave={() => {
+            setHoverRows(3);
+            setHoverCols(3);
+          }}
+        >
+          {Array.from({ length: MAX_ROWS }).map((_, rIdx) => (
+            <div key={rIdx} className="table-grid-row">
+              {Array.from({ length: MAX_COLS }).map((__, cIdx) => {
+                const r = rIdx + 1;
+                const c = cIdx + 1;
+                const active = r <= hoverRows && c <= hoverCols;
+                return (
+                  <button
+                    key={cIdx}
+                    type="button"
+                    className={`table-grid-cell ${active ? 'active' : ''}`}
+                    aria-label={`Inserisci tabella ${r} righe per ${c} colonne`}
+                    onMouseEnter={() => {
+                      setHoverRows(r);
+                      setHoverCols(c);
+                    }}
+                    onClick={() => insertGrid(r, c)}
+                  />
+                );
+              })}
+            </div>
+          ))}
+        </div>
+        <div className="table-grid-hint">
+          Clicca per inserire (le opzioni di modifica appaiono sulla tabella)
+        </div>
+      </ToolbarPopover>
     </div>
   );
 };

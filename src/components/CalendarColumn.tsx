@@ -12,8 +12,10 @@ import {
   PinOff,
   Plus,
   Trash2,
+  Video,
 } from 'lucide-react';
-import type { Note, NoteSortMode, Section } from '../types';
+import { resolveCalendarBadge } from '../utils/calendarBadge';
+import type { GoogleCalendarInfo, Note, NoteSortMode, Section } from '../types';
 
 export const NOTE_DRAG_MIME = 'application/x-giorno-note-id';
 
@@ -21,6 +23,7 @@ interface CalendarColumnProps {
   activeSection: Section;
   notesInSection: Note[];
   activeNoteId: string | null;
+  availableGoogleCalendars?: GoogleCalendarInfo[];
   sortMode: NoteSortMode;
   onSortNotes: (mode: Exclude<NoteSortMode, 'manual'>) => void;
   onReorderNotes: (draggedId: string, targetId: string, position: 'before' | 'after') => void;
@@ -34,6 +37,7 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
   activeSection,
   notesInSection,
   activeNoteId,
+  availableGoogleCalendars = [],
   sortMode,
   onSortNotes,
   onReorderNotes,
@@ -288,11 +292,25 @@ export const CalendarColumn: React.FC<CalendarColumnProps> = ({
                     <span className="day-card-time" style={{ textTransform: 'capitalize' }}>
                       {format(parseISO(note.dateIso), 'd MMM yyyy', { locale: it })}
                     </span>
-                    {note.linkedEvent && (
-                      <span className={`provider-badge ${note.linkedEvent.provider}`}>
-                        {note.linkedEvent.provider === 'google' ? 'Google' : 'Teams'}
-                      </span>
-                    )}
+                    {note.linkedEvent && (() => {
+                      const badge = resolveCalendarBadge(note.linkedEvent, availableGoogleCalendars);
+                      return (
+                        <span
+                          className={`provider-badge ${note.linkedEvent.provider}`}
+                          style={badge.style}
+                        >
+                          {badge.isOfficialTeams ? (
+                            <Video size={10} />
+                          ) : badge.dotColor ? (
+                            <span
+                              className="provider-badge-dot"
+                              style={{ background: badge.dotColor }}
+                            />
+                          ) : null}
+                          {badge.label}
+                        </span>
+                      );
+                    })()}
                   </div>
                 </div>
                 </React.Fragment>

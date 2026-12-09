@@ -47,6 +47,10 @@ import {
   type SettingsModalTab,
 } from './components/Modals';
 import { resolveFontFamilyCss } from './extensions/editorExtensions';
+import {
+  eventIdBelongsToCalendar,
+  isCalendarEventEnabledInEnvironment,
+} from './utils/calendarBadge';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -87,6 +91,7 @@ interface ConfirmDialogState {
   message: string;
   confirmLabel: string;
   secondaryLabel?: string;
+  danger?: boolean;
   onConfirm: () => void;
   onSecondary?: () => void;
 }
@@ -648,7 +653,58 @@ export const App: React.FC = () => {
     [activeEnvironment, googleCalendars]
   );
 
-  // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0, custom sections scoped to activeEnvironment
+  const activeEnvHiddenEventIds = useMemo(
+    () =>
+      activeEnvironment.hiddenEventIds !== undefined
+        ? activeEnvironment.hiddenEventIds
+        : activeEnvironment.id === DEFAULT_ENVIRONMENT_ID
+          ? hiddenEventIds
+          : [],
+    [activeEnvironment, hiddenEventIds]
+  );
+  const activeEnvHiddenEventIdsRef = useRef<string[]>(activeEnvHiddenEventIds);
+  activeEnvHiddenEventIdsRef.current = activeEnvHiddenEventIds;
+
+  const activeEnvEventTitleOverrides = useMemo(
+    () =>
+      activeEnvironment.eventTitleOverrides !== undefined
+        ? activeEnvironment.eventTitleOverrides
+        : activeEnvironment.id === DEFAULT_ENVIRONMENT_ID
+          ? eventTitleOverrides
+          : {},
+    [activeEnvironment, eventTitleOverrides]
+  );
+  eventTitleOverridesRef.current = activeEnvEventTitleOverrides;
+
+  const activeEnvEventTimeOverrides = useMemo(
+    () =>
+      activeEnvironment.eventTimeOverrides !== undefined
+        ? activeEnvironment.eventTimeOverrides
+        : activeEnvironment.id === DEFAULT_ENVIRONMENT_ID
+          ? eventTimeOverrides
+          : {},
+    [activeEnvironment, eventTimeOverrides]
+  );
+
+  const sectionEnvMap = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const s of allSections) {
+      map.set(s.id, s.environmentId || DEFAULT_ENVIRONMENT_ID);
+    }
+    return map;
+  }, [allSections]);
+
+  const getNoteEnvironmentId = useCallback(
+    (n: Note): string => {
+      if (n.sectionId === 'giornata') {
+        return n.environmentId || DEFAULT_ENVIRONMENT_ID;
+      }
+      return sectionEnvMap.get(n.sectionId) || n.environmentId || DEFAULT_ENVIRONMENT_ID;
+    },
+    [sectionEnvMap]
+  );
+
+  // Derived active & trashed lists — Giornata is ALWAYS pinned at index 0, custom sections & Trash scoped to activeEnvironment
   const sections = useMemo(() => {
     const active = allSections.filter(
       (s) =>
@@ -665,8 +721,17 @@ export const App: React.FC = () => {
     });
   }, [allSections, activeEnvironment.id]);
   const notes = useMemo(() => allNotes.filter((n) => !n.deleted), [allNotes]);
-  const trashedSections = useMemo(() => allSections.filter((s) => s.deleted), [allSections]);
-  const trashedNotes = useMemo(() => allNotes.filter((n) => n.deleted), [allNotes]);
+  const trashedSections = useMemo(
+    () =>
+      allSections.filter(
+        (s) => s.deleted && (s.environmentId || DEFAULT_ENVIRONMENT_ID) === activeEnvironment.id
+      ),
+    [allSections, activeEnvironment.id]
+  );
+  const trashedNotes = useMemo(
+    () => allNotes.filter((n) => n.deleted && getNoteEnvironmentId(n) === activeEnvironment.id),
+    [allNotes, activeEnvironment.id, getNoteEnvironmentId]
+  );
 
   // Apply light/dark theme attribute
   useEffect(() => {
@@ -992,21 +1057,169 @@ export const App: React.FC = () => {
     }
   }, [auth.google.connected]);
 
-  const handleChangeGoogleCalendars = useCallback(
-    (next: SelectedGoogleCalendar[]) => {
-      const nextEnvs = environments.map((env) =>
-        env.id === activeEnvironment.id ? { ...env, googleCalendars: next } : env
-      );
-      setEnvironments(nextEnvs);
-      if (activeEnvironment.id === DEFAULT_ENVIRONMENT_ID) {
-        setGoogleCalendars(next);
-        backend.patchUiSettings({ googleCalendars: next, environments: nextEnvs });
-      } else {
-        backend.patchUiSettings({ environments: nextEnvs });
-      }
+  const updateEnvHiddenEventIds = useCallback(
+    (targetEnvId: string, updater: (prev: string[]) => string[]) => {
+      let computedNext: string[] = [];
+      setEnvironments((prevEnvs) => {
+        const nextEnvs = prevEnvs.map((env) => {
+          if (env.id !== targetEnvId) return env;
+          const baseHidden =
+            env.hiddenEventIds !== undefined
+              ? env.hiddenEventIds
+              : env.id === DEFAULT_ENVIRONMENT_ID
+                ? hiddenEventIdsRef.current
+                : [];
+          computedNext = Array.from(new Set(updater(baseHidden)));
+          return { ...env, hiddenEventIds: computedNext };
+        });
+        if (targetEnvId === DEFAULT_ENVIRONMENT_ID) {
+          setHiddenEventIds(computedNext);
+          backend.patchUiSettings({ hiddenEventIds: computedNext, environments: nextEnvs });
+        } else {
+          backend.patchUiSettings({ environments: nextEnvs });
+        }
+        return nextEnvs;
+      });
       scheduleDriveSync();
     },
-    [environments, activeEnvironment.id, scheduleDriveSync]
+    [scheduleDriveSync]
+  );
+
+  const handleChangeGoogleCalendars = useCallback(
+    (next: SelectedGoogleCalendar[]) => {
+      const prevIds = new Set(activeEnvGoogleCalendars.map((c) => c.id));
+      const nextIds = new Set(next.map((c) => c.id));
+      const addedCal = next.find((c) => !prevIds.has(c.id));
+      const removedCal = activeEnvGoogleCalendars.find((c) => !nextIds.has(c.id));
+
+      const restoreTrashedNotesForCalendar = async (calId: string) => {
+        const trashedToRestore = allNotesRef.current.filter(
+          (n) =>
+            n.deleted &&
+            getNoteEnvironmentId(n) === activeEnvironment.id &&
+            n.linkedEvent &&
+            eventIdBelongsToCalendar(
+              n.linkedEvent.id,
+              calId,
+              availableGoogleCalendars,
+              allNotesRef.current
+            )
+        );
+        if (trashedToRestore.length === 0) return 0;
+        for (const n of trashedToRestore) {
+          await backend.restoreNote(n.id);
+        }
+        const refreshed = await backend.listAllNotes();
+        setAllNotes(sortNotesDeterministic(refreshed));
+        return trashedToRestore.length;
+      };
+
+      const applyCalendarChange = async (
+        restoreHiddenIds: string[] = [],
+        alsoRestoreTrashedForCalId?: string
+      ) => {
+        const restoreSet = new Set(restoreHiddenIds);
+        const nextHidden =
+          restoreSet.size > 0
+            ? activeEnvHiddenEventIdsRef.current.filter((id) => !restoreSet.has(id))
+            : undefined;
+        const nextEnvs = environments.map((env) => {
+          if (env.id !== activeEnvironment.id) return env;
+          return {
+            ...env,
+            googleCalendars: next,
+            ...(nextHidden !== undefined ? { hiddenEventIds: nextHidden } : {}),
+          };
+        });
+        setEnvironments(nextEnvs);
+        if (activeEnvironment.id === DEFAULT_ENVIRONMENT_ID) {
+          setGoogleCalendars(next);
+          if (nextHidden !== undefined) {
+            setHiddenEventIds(nextHidden);
+            backend.patchUiSettings({
+              googleCalendars: next,
+              hiddenEventIds: nextHidden,
+              environments: nextEnvs,
+            });
+          } else {
+            backend.patchUiSettings({ googleCalendars: next, environments: nextEnvs });
+          }
+        } else {
+          backend.patchUiSettings({ environments: nextEnvs });
+        }
+        if (alsoRestoreTrashedForCalId) {
+          await restoreTrashedNotesForCalendar(alsoRestoreTrashedForCalId).catch(() => 0);
+        }
+        scheduleDriveSync();
+        if (restoreSet.size > 0) {
+          showToast(
+            `${restoreSet.size} ${restoreSet.size === 1 ? 'evento nascosto ripristinato' : 'eventi nascosti ripristinati'}`
+          );
+        }
+      };
+
+      // Removing a calendar: apply immediately and auto-restore any trashed notes of that calendar
+      // (while keeping hiddenEventIds so re-adding later asks whether to restore them).
+      if (removedCal && !addedCal) {
+        void applyCalendarChange([], removedCal.id);
+        return;
+      }
+
+      // Re-adding a calendar: ask whether to restore previously hidden events
+      if (addedCal) {
+        const matchingHidden = activeEnvHiddenEventIdsRef.current.filter((evId) =>
+          eventIdBelongsToCalendar(evId, addedCal.id, availableGoogleCalendars, allNotesRef.current)
+        );
+        const matchingTrashedCount = allNotesRef.current.filter(
+          (n) =>
+            n.deleted &&
+            getNoteEnvironmentId(n) === activeEnvironment.id &&
+            n.linkedEvent &&
+            eventIdBelongsToCalendar(
+              n.linkedEvent.id,
+              addedCal.id,
+              availableGoogleCalendars,
+              allNotesRef.current
+            )
+        ).length;
+        const totalHidden = Math.max(matchingHidden.length, matchingTrashedCount);
+
+        if (totalHidden > 0) {
+          const calInfo = availableGoogleCalendars.find(
+            (c) => c.id === addedCal.id || (addedCal.id === 'primary' && c.primary)
+          );
+          const calName =
+            calInfo?.summary ||
+            (addedCal.id === 'primary' ? 'Calendario principale' : addedCal.id);
+          const countPhrase =
+            totalHidden === 1
+              ? "c'è 1 evento nascosto"
+              : `ci sono ${totalHidden} eventi nascosti`;
+          setConfirmDialog({
+            title: `Ripristinare gli eventi nascosti di «${calName}»?`,
+            message: `Stai riaggiungendo il calendario «${calName}» nell'ambiente «${activeEnvironment.name}». Nell'ambiente ${countPhrase} in precedenza: vuoi ripristinarli così rivedi tutti gli eventi?`,
+            confirmLabel: 'Ripristina eventi nascosti',
+            secondaryLabel: 'Mantieni nascosti',
+            danger: false,
+            onConfirm: () => void applyCalendarChange(matchingHidden, addedCal.id),
+            onSecondary: () => void applyCalendarChange([]),
+          });
+          return;
+        }
+      }
+
+      void applyCalendarChange([]);
+    },
+    [
+      activeEnvGoogleCalendars,
+      environments,
+      activeEnvironment.id,
+      activeEnvironment.name,
+      availableGoogleCalendars,
+      getNoteEnvironmentId,
+      scheduleDriveSync,
+      showToast,
+    ]
   );
 
   const handleSwitchEnvironment = useCallback(
@@ -1110,13 +1323,19 @@ export const App: React.FC = () => {
   const currentMonthKey = selectedDateIso.slice(0, 7);
   useEffect(() => {
     if (cloudBootStage !== 'ready') return;
+    let cancelled = false;
     const d = parseISO(`${currentMonthKey}-01`);
     const startIso = format(startOfMonth(subMonths(d, 1)), 'yyyy-MM-dd');
     const endIso = format(endOfMonth(addMonths(d, 1)), 'yyyy-MM-dd');
     backend
       .fetchCalendarEvents(startIso, endIso, activeEnvironment.id)
-      .then((list) => setEvents(list))
+      .then((list) => {
+        if (!cancelled) setEvents(list);
+      })
       .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
   }, [
     cloudBootStage,
     currentMonthKey,
@@ -1132,11 +1351,21 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (cloudBootStage !== 'ready' || !auth.google.connected) return;
 
+    let lastCalendarRefreshMs = Date.now();
+    const refreshCalendarIfStale = (minIntervalMs = 10000) => {
+      const now = Date.now();
+      if (now - lastCalendarRefreshMs >= minIntervalMs) {
+        lastCalendarRefreshMs = now;
+        setCalendarRefreshTick((t) => t + 1);
+      }
+    };
+
     const syncImmediatelyOnReturn = () => {
       if (document.visibilityState === 'visible') {
         if (Date.now() - lastSyncCompletedMsRef.current >= 1500) {
           runGoogleDriveSync().catch(() => {});
         }
+        refreshCalendarIfStale(10000);
       }
     };
 
@@ -1174,6 +1403,7 @@ export const App: React.FC = () => {
 
     const onOnline = () => {
       runGoogleDriveSync().catch(() => {});
+      lastCalendarRefreshMs = Date.now();
       setCalendarRefreshTick((t) => t + 1);
     };
 
@@ -1205,6 +1435,12 @@ export const App: React.FC = () => {
         });
     }, 15000);
 
+    // Periodic calendar refresh every 5 minutes while app stays open in foreground
+    const calendarPollInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || googleSessionExpired) return;
+      refreshCalendarIfStale(4 * 60 * 1000);
+    }, 5 * 60 * 1000);
+
     // Background token renewal every 25 minutes
     const tokenInterval = window.setInterval(() => {
       backend.refreshGoogleSessionIfNeeded().catch(() => {});
@@ -1222,6 +1458,7 @@ export const App: React.FC = () => {
 
     return () => {
       window.clearInterval(pollInterval);
+      window.clearInterval(calendarPollInterval);
       window.clearInterval(tokenInterval);
       window.removeEventListener('focus', syncImmediatelyOnReturn);
       window.removeEventListener('pageshow', syncImmediatelyOnReturn);
@@ -1277,10 +1514,27 @@ export const App: React.FC = () => {
   const isGiornataActive = isPinnedSection(activeSection);
 
   const notesInActiveSection = useMemo(() => {
+    const hiddenSet =
+      activeEnvHiddenEventIds.length > 0 ? new Set(activeEnvHiddenEventIds) : null;
     const list = notes.filter((n) => {
       if (n.sectionId !== activeSection.id) return false;
       if (isGiornataActive) {
-        return (n.environmentId || DEFAULT_ENVIRONMENT_ID) === activeEnvironment.id;
+        if ((n.environmentId || DEFAULT_ENVIRONMENT_ID) !== activeEnvironment.id) return false;
+        if (n.linkedEvent) {
+          if (hiddenSet && hiddenSet.has(n.linkedEvent.id)) return false;
+          if (
+            !isCalendarEventEnabledInEnvironment(
+              n.linkedEvent,
+              activeEnvironment,
+              DEFAULT_ENVIRONMENT_ID,
+              googleCalendars,
+              availableGoogleCalendars
+            )
+          ) {
+            return false;
+          }
+        }
+        return true;
       }
       return true;
     });
@@ -1298,13 +1552,36 @@ export const App: React.FC = () => {
       if (!aHas && bHas) return 1;
       return b.createdAt.localeCompare(a.createdAt) || a.id.localeCompare(b.id);
     });
-  }, [notes, activeSection.id, isGiornataActive, activeEnvironment.id]);
+  }, [
+    notes,
+    activeSection.id,
+    isGiornataActive,
+    activeEnvironment,
+    activeEnvHiddenEventIds,
+    googleCalendars,
+    availableGoogleCalendars,
+  ]);
 
   const visibleEvents = useMemo(() => {
-    if (hiddenEventIds.length === 0) return events;
-    const hiddenSet = new Set(hiddenEventIds);
-    return events.filter((e) => !hiddenSet.has(e.id));
-  }, [events, hiddenEventIds]);
+    const hiddenSet =
+      activeEnvHiddenEventIds.length > 0 ? new Set(activeEnvHiddenEventIds) : null;
+    return events.filter((e) => {
+      if (hiddenSet && hiddenSet.has(e.id)) return false;
+      return isCalendarEventEnabledInEnvironment(
+        e,
+        activeEnvironment,
+        DEFAULT_ENVIRONMENT_ID,
+        googleCalendars,
+        availableGoogleCalendars
+      );
+    });
+  }, [
+    events,
+    activeEnvHiddenEventIds,
+    activeEnvironment,
+    googleCalendars,
+    availableGoogleCalendars,
+  ]);
 
   // Synchronously resolve the active note with ZERO render lag
   const activeNote = useMemo(() => {
@@ -2605,13 +2882,9 @@ export const App: React.FC = () => {
           onSecondary: trashNoteOnly,
           onConfirm: async () => {
             await trashNoteOnly();
-            const cur = hiddenEventIdsRef.current;
-            if (!cur.includes(eventId)) {
-              const next = [...cur, eventId];
-              setHiddenEventIds(next);
-              backend.patchUiSettings({ hiddenEventIds: next });
-              scheduleDriveSync();
-            }
+            updateEnvHiddenEventIds(activeEnvironment.id, (cur) =>
+              cur.includes(eventId) ? cur : [...cur, eventId]
+            );
           },
         });
         return;
@@ -2624,7 +2897,7 @@ export const App: React.FC = () => {
         onConfirm: trashNoteOnly,
       });
     },
-    [resolvedActiveNoteId, scheduleDriveSync]
+    [resolvedActiveNoteId, scheduleDriveSync, updateEnvHiddenEventIds, activeEnvironment.id]
   );
 
   // Silently discard an untouched/empty free note (e.g. clicking "+ Aggiungi nota" then clicking away)
@@ -2828,10 +3101,10 @@ export const App: React.FC = () => {
       const trashed = allNotesRef.current.find((n) => n.id === noteId);
       const parsedBlock = parseTrashedDateBlockContent(trashed?.contentHtml);
 
-      if (trashed?.linkedEvent?.id && hiddenEventIdsRef.current.includes(trashed.linkedEvent.id)) {
-        const nextHidden = hiddenEventIdsRef.current.filter((id) => id !== trashed.linkedEvent!.id);
-        setHiddenEventIds(nextHidden);
-        backend.patchUiSettings({ hiddenEventIds: nextHidden });
+      if (trashed?.linkedEvent?.id) {
+        const noteEnvId = getNoteEnvironmentId(trashed);
+        const evIdToRestore = trashed.linkedEvent.id;
+        updateEnvHiddenEventIds(noteEnvId, (cur) => cur.filter((id) => id !== evIdToRestore));
       }
 
       if (trashed && parsedBlock) {
@@ -2896,7 +3169,7 @@ export const App: React.FC = () => {
       setAllNotes(sortNotesDeterministic(noteList));
       scheduleDriveSync();
     },
-    [handleJumpToNote, scheduleDriveSync, showToast]
+    [handleJumpToNote, scheduleDriveSync, showToast, getNoteEnvironmentId, updateEnvHiddenEventIds]
   );
 
   const handlePermanentDeleteSection = useCallback(
@@ -2920,7 +3193,7 @@ export const App: React.FC = () => {
     (note: Note) => {
       setConfirmDialog({
         title: 'Eliminare definitivamente la nota?',
-        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà rimossa in modo permanente e non sarà più recuperabile.`,
+        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà rimossa in modo permanente e non saranno più recuperabili.`,
         confirmLabel: 'Elimina definitivamente',
         onConfirm: async () => {
           await backend.permanentlyDeleteNote(note.id);
@@ -2933,19 +3206,26 @@ export const App: React.FC = () => {
   );
 
   const handleEmptyTrash = useCallback(() => {
+    const targetEnvId = activeEnvironment.id;
+    const targetEnvName = activeEnvironment.name;
     setConfirmDialog({
-      title: 'Svuotare il Cestino?',
-      message:
-        'Tutte le sezioni e le note presenti nel Cestino verranno eliminate definitivamente e non saranno più recuperabili.',
+      title: `Svuotare il Cestino di «${targetEnvName}»?`,
+      message: `Tutte le sezioni e le note presenti nel Cestino dell'ambiente «${targetEnvName}» verranno eliminate definitivamente e non saranno più recuperabili. Gli altri ambienti non verranno toccati.`,
       confirmLabel: 'Svuota cestino',
       onConfirm: async () => {
-        await backend.emptyTrash();
-        setAllSections((prev) => prev.filter((s) => !s.deleted));
-        setAllNotes((prev) => prev.filter((n) => !n.deleted));
+        await backend.emptyTrash(targetEnvId);
+        setAllSections((prev) =>
+          prev.filter(
+            (s) => !(s.deleted && (s.environmentId || DEFAULT_ENVIRONMENT_ID) === targetEnvId)
+          )
+        );
+        setAllNotes((prev) =>
+          prev.filter((n) => !(n.deleted && getNoteEnvironmentId(n) === targetEnvId))
+        );
         scheduleDriveSync();
       },
     });
-  }, [scheduleDriveSync]);
+  }, [activeEnvironment.id, activeEnvironment.name, getNoteEnvironmentId, scheduleDriveSync]);
 
   const handleSaveOAuthConfig = useCallback(async (cfg: OAuthConfig) => {
     setOAuthConfig(cfg);
@@ -3008,20 +3288,42 @@ export const App: React.FC = () => {
 
   const handleUpdateEventTitleOverrides = useCallback(
     (next: Record<string, string>) => {
-      setEventTitleOverrides(next);
-      backend.patchUiSettings({ eventTitleOverrides: next });
+      const targetEnvId = activeEnvironment.id;
+      setEnvironments((prevEnvs) => {
+        const nextEnvs = prevEnvs.map((env) =>
+          env.id === targetEnvId ? { ...env, eventTitleOverrides: next } : env
+        );
+        if (targetEnvId === DEFAULT_ENVIRONMENT_ID) {
+          setEventTitleOverrides(next);
+          backend.patchUiSettings({ eventTitleOverrides: next, environments: nextEnvs });
+        } else {
+          backend.patchUiSettings({ environments: nextEnvs });
+        }
+        return nextEnvs;
+      });
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [activeEnvironment.id, scheduleDriveSync]
   );
 
   const handleUpdateEventTimeOverrides = useCallback(
     (next: Record<string, EventTimeOverride>) => {
-      setEventTimeOverrides(next);
-      backend.patchUiSettings({ eventTimeOverrides: next });
+      const targetEnvId = activeEnvironment.id;
+      setEnvironments((prevEnvs) => {
+        const nextEnvs = prevEnvs.map((env) =>
+          env.id === targetEnvId ? { ...env, eventTimeOverrides: next } : env
+        );
+        if (targetEnvId === DEFAULT_ENVIRONMENT_ID) {
+          setEventTimeOverrides(next);
+          backend.patchUiSettings({ eventTimeOverrides: next, environments: nextEnvs });
+        } else {
+          backend.patchUiSettings({ environments: nextEnvs });
+        }
+        return nextEnvs;
+      });
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [activeEnvironment.id, scheduleDriveSync]
   );
 
   const handleLoginMicrosoft = useCallback(async () => {
@@ -3199,6 +3501,7 @@ export const App: React.FC = () => {
           if (!ok) {
             await handleReconnectGoogle();
           } else {
+            setCalendarRefreshTick((t) => t + 1);
             await runGoogleDriveSync().catch(() => {});
           }
         }}
@@ -3313,6 +3616,7 @@ export const App: React.FC = () => {
 
         {isTrashView ? (
           <TrashView
+            environmentName={activeEnvironment.name}
             trashedSections={trashedSections}
             trashedNotes={trashedNotes}
             allSections={allSections}
@@ -3331,6 +3635,7 @@ export const App: React.FC = () => {
             onSelectDate={setSelectedDateIso}
             notesInSection={notesInActiveSection}
             allEvents={visibleEvents}
+            availableGoogleCalendars={availableGoogleCalendars}
             activeNoteId={resolvedActiveNoteId}
             onSelectNote={setActiveNoteId}
             onPatchNote={handlePatchNote}
@@ -3346,8 +3651,8 @@ export const App: React.FC = () => {
             onOpenLinkSync={openLinkSyncForNote}
             onRequestDeleteNote={handleRequestDeleteNote}
             onDiscardEmptyNote={handleDiscardEmptyNote}
-            eventTitleOverrides={eventTitleOverrides}
-            eventTimeOverrides={eventTimeOverrides}
+            eventTitleOverrides={activeEnvEventTitleOverrides}
+            eventTimeOverrides={activeEnvEventTimeOverrides}
             onUpdateEventTitleOverrides={handleUpdateEventTitleOverrides}
             onUpdateEventTimeOverrides={handleUpdateEventTimeOverrides}
             focusTitleNoteId={focusTitleNoteId}
@@ -3364,6 +3669,7 @@ export const App: React.FC = () => {
               activeSection={activeSection}
               notesInSection={notesInActiveSection}
               activeNoteId={resolvedActiveNoteId}
+              availableGoogleCalendars={availableGoogleCalendars}
               sortMode={activeNoteSortMode}
               onSortNotes={handleSortNotes}
               onReorderNotes={handleReorderNotes}
@@ -3396,6 +3702,7 @@ export const App: React.FC = () => {
               sections={sections}
               allNotes={notes}
               selectedDateIso={selectedDateIso}
+              availableGoogleCalendars={availableGoogleCalendars}
               defaultNoteFontSize={defaultNoteFontSize}
               defaultNoteFontFamily={defaultNoteFontFamily}
               defaultNoteLineHeight={defaultNoteLineHeight}
@@ -3440,10 +3747,22 @@ export const App: React.FC = () => {
 
       {showSearch && (
         <CommandPaletteModal
-          notes={notes}
-          sections={sections}
+          notes={allNotes}
+          sections={allSections}
+          environments={environments}
+          activeEnvironmentId={activeEnvironment.id}
+          defaultEnvironmentId={DEFAULT_ENVIRONMENT_ID}
+          events={visibleEvents}
+          availableGoogleCalendars={availableGoogleCalendars}
+          globalGoogleCalendars={googleCalendars}
+          microsoftConnected={auth.microsoft.connected}
+          eventTitleOverrides={activeEnvEventTitleOverrides}
           onClose={() => setShowSearch(false)}
-          onJumpToNote={(n, q) => {
+          onJumpToNote={(n, q, targetEnvId) => {
+            if (targetEnvId && targetEnvId !== activeEnvironment.id) {
+              userSwitchedEnvInSessionRef.current = true;
+              setActiveEnvironmentId(targetEnvId);
+            }
             setIsTrashView(false);
             setActiveSectionId(n.sectionId);
             setSelectedDateIso(n.dateIso);
@@ -3455,6 +3774,18 @@ export const App: React.FC = () => {
               query: (q || '').trim(),
               token: Date.now(),
             });
+          }}
+          onJumpToEvent={(ev, targetEnvId) => {
+            if (targetEnvId && targetEnvId !== activeEnvironment.id) {
+              userSwitchedEnvInSessionRef.current = true;
+              setActiveEnvironmentId(targetEnvId);
+            }
+            setIsTrashView(false);
+            setActiveSectionId('giornata');
+            setSelectedDateIso(ev.dateIso);
+            setActiveNoteId(null);
+            setMobileNavOpen(false);
+            setMobileEditorOpen(false);
           }}
         />
       )}
@@ -3495,6 +3826,7 @@ export const App: React.FC = () => {
             if (googleSessionExpired) {
               await handleReconnectGoogle();
             } else {
+              setCalendarRefreshTick((t) => t + 1);
               await runGoogleDriveSync().catch(() => {});
             }
           }}
@@ -3539,6 +3871,7 @@ export const App: React.FC = () => {
           message={confirmDialog.message}
           confirmLabel={confirmDialog.confirmLabel}
           secondaryLabel={confirmDialog.secondaryLabel}
+          danger={confirmDialog.danger}
           onCancel={() => setConfirmDialog(null)}
           onConfirm={confirmDialog.onConfirm}
           onSecondary={confirmDialog.onSecondary}

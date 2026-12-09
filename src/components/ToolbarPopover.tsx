@@ -1,0 +1,144 @@
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+
+interface ToolbarPopoverProps {
+  open: boolean;
+  anchorRef: React.RefObject<HTMLElement | null>;
+  onClose: () => void;
+  className?: string;
+  style?: React.CSSProperties;
+  role?: string;
+  ariaLabel?: string;
+  children: React.ReactNode;
+}
+
+export const ToolbarPopover: React.FC<ToolbarPopoverProps> = ({
+  open,
+  anchorRef,
+  onClose,
+  className = 'm3-dropdown-menu',
+  style,
+  role,
+  ariaLabel,
+  children,
+}) => {
+  const menuRef = useRef<HTMLDivElement | null>(null);
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({ top: 0, left: 8, maxHeight: 320, ready: false });
+
+  useLayoutEffect(() => {
+    if (!open) {
+      setCoords((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+
+    const updatePosition = () => {
+      const anchor = anchorRef.current;
+      const menu = menuRef.current;
+      if (!anchor) return;
+
+      const rect = anchor.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vpWidth = vv ? vv.width : window.innerWidth;
+      const vpHeight = vv ? vv.height : window.innerHeight;
+      const vpOffsetTop = vv ? vv.offsetTop : 0;
+      const vpOffsetLeft = vv ? vv.offsetLeft : 0;
+
+      const menuRect = menu ? menu.getBoundingClientRect() : null;
+      const menuWidth = menuRect && menuRect.width > 0 ? menuRect.width : 210;
+      const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 200;
+
+      const margin = 8;
+      let left = rect.left;
+      const minLeft = vpOffsetLeft + margin;
+      const maxLeft = Math.max(minLeft, vpOffsetLeft + vpWidth - menuWidth - margin);
+      left = Math.max(minLeft, Math.min(left, maxLeft));
+
+      const spaceBelow = vpOffsetTop + vpHeight - rect.bottom - margin - 6;
+      const spaceAbove = rect.top - vpOffsetTop - margin - 6;
+
+      let top = rect.bottom + 6;
+      let maxHeight = Math.max(140, Math.floor(spaceBelow));
+
+      if (spaceBelow < Math.min(menuHeight, 180) && spaceAbove > spaceBelow) {
+        maxHeight = Math.max(140, Math.floor(spaceAbove));
+        top = Math.max(vpOffsetTop + margin, rect.top - Math.min(menuHeight, maxHeight) - 6);
+      }
+
+      setCoords({
+        top: Math.round(top),
+        left: Math.round(left),
+        maxHeight,
+        ready: true,
+      });
+    };
+
+    updatePosition();
+    const raf = window.requestAnimationFrame(updatePosition);
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('scroll', updatePosition);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('scroll', updatePosition);
+    };
+  }, [open, anchorRef]);
+
+  useEffect(() => {
+    if (!open) return;
+    const onOutside = (e: MouseEvent | TouchEvent) => {
+      const target = e.target as Node | null;
+      if (!target) return;
+      if (anchorRef.current?.contains(target)) return;
+      if (menuRef.current?.contains(target)) return;
+      onClose();
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, anchorRef, onClose]);
+
+  if (!open || typeof document === 'undefined') return null;
+
+  return createPortal(
+    <div
+      ref={menuRef}
+      data-toolbar-popover="true"
+      className={`${className} toolbar-popover-portal`}
+      role={role}
+      aria-label={ariaLabel}
+      onMouseDown={(e) => e.preventDefault()}
+      style={{
+        ...style,
+        position: 'fixed',
+        top: coords.top,
+        left: coords.left,
+        right: 'auto',
+        bottom: 'auto',
+        maxHeight: coords.maxHeight,
+        overflowY: 'auto',
+        zIndex: 4000,
+        visibility: coords.ready ? 'visible' : 'hidden',
+      }}
+    >
+      {children}
+    </div>,
+    document.body
+  );
+};
