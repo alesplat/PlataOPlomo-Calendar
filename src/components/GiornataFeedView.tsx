@@ -809,9 +809,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   onRequestDeleteNote,
   onDiscardEmptyNote,
   eventTitleOverrides,
-  eventTimeOverrides,
   onUpdateEventTitleOverrides,
-  onUpdateEventTimeOverrides,
   focusTitleNoteId,
   onConsumeFocusTitle,
   searchJumpTarget = null,
@@ -919,30 +917,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       }
     },
     [eventTitleOverrides, onUpdateEventTitleOverrides, onPatchNote]
-  );
-
-  const handleEventTimeChange = useCallback(
-    (ev: CalendarEvent, nextStart: string, nextEnd: string, linkedNote?: Note) => {
-      if (nextStart === ev.startTime && nextEnd === ev.endTime) {
-        if (ev.id in eventTimeOverrides) {
-          const next = { ...eventTimeOverrides };
-          delete next[ev.id];
-          onUpdateEventTimeOverrides(next);
-        }
-      } else {
-        onUpdateEventTimeOverrides({
-          ...eventTimeOverrides,
-          [ev.id]: { startTime: nextStart, endTime: nextEnd },
-        });
-      }
-      if (linkedNote) {
-        const baseEvent = linkedNote.linkedEvent || ev;
-        onPatchNote(linkedNote.id, {
-          linkedEvent: { ...baseEvent, startTime: nextStart, endTime: nextEnd },
-        });
-      }
-    },
-    [eventTimeOverrides, onUpdateEventTimeOverrides, onPatchNote]
   );
 
   const handleEventTitleBlur = useCallback(
@@ -1999,20 +1973,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               }
             }
 
-            // Sort appointments by effective start time (explicit override -> live calendar time -> note fallback)
+            // Sort appointments by live calendar start time
             const dayEvents = [...rawDayEvents].sort((a, b) => {
               const noteA = eventNoteMap.get(a.id);
               const noteB = eventNoteMap.get(b.id);
-              const startA =
-                eventTimeOverrides[a.id]?.startTime || a.startTime || noteA?.linkedEvent?.startTime;
-              const startB =
-                eventTimeOverrides[b.id]?.startTime || b.startTime || noteB?.linkedEvent?.startTime;
+              const startA = a.startTime || noteA?.linkedEvent?.startTime;
+              const startB = b.startTime || noteB?.linkedEvent?.startTime;
               const diffStart = timeSortKey(startA) - timeSortKey(startB);
               if (diffStart !== 0) return diffStart;
-              const endA =
-                eventTimeOverrides[a.id]?.endTime ?? a.endTime ?? noteA?.linkedEvent?.endTime;
-              const endB =
-                eventTimeOverrides[b.id]?.endTime ?? b.endTime ?? noteB?.linkedEvent?.endTime;
+              const endA = a.endTime ?? noteA?.linkedEvent?.endTime;
+              const endB = b.endTime ?? noteB?.linkedEvent?.endTime;
               const diffEnd = timeSortKey(endA) - timeSortKey(endB);
               if (diffEnd !== 0) return diffEnd;
               return a.id.localeCompare(b.id);
@@ -2023,16 +1993,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             const freeNotes = dayNotes
               .filter((n) => !primaryEventNoteIds.has(n.id))
               .sort((a, b) => {
-                const keyA = timeSortKey(
-                  a.linkedEvent
-                    ? eventTimeOverrides[a.linkedEvent.id]?.startTime || a.linkedEvent.startTime
-                    : undefined
-                );
-                const keyB = timeSortKey(
-                  b.linkedEvent
-                    ? eventTimeOverrides[b.linkedEvent.id]?.startTime || b.linkedEvent.startTime
-                    : undefined
-                );
+                const keyA = timeSortKey(a.linkedEvent?.startTime);
+                const keyB = timeSortKey(b.linkedEvent?.startTime);
                 if (keyA !== keyB) return keyA - keyB;
                 return a.createdAt.localeCompare(b.createdAt) || a.id.localeCompare(b.id);
               });
@@ -2101,16 +2063,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                         ev.id in eventTitleOverrides
                           ? eventTitleOverrides[ev.id]
                           : ev.title || linkedNote?.title?.trim() || '';
-                      const timeOverride = eventTimeOverrides[ev.id];
-                      const effectiveStart =
-                        timeOverride?.startTime ||
-                        ev.startTime ||
-                        linkedNote?.linkedEvent?.startTime ||
-                        '';
-                      const effectiveEnd =
-                        timeOverride !== undefined
-                          ? timeOverride.endTime
-                          : (ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '');
+                      const effectiveStart = ev.startTime || linkedNote?.linkedEvent?.startTime || '';
+                      const effectiveEnd = ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '';
                       return (
                         <div
                           key={ev.id}
@@ -2176,10 +2130,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               <EditableTimeChip
                                 startTime={effectiveStart}
                                 endTime={effectiveEnd}
-                                title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
-                                onChangeTime={(nextStart, nextEnd) =>
-                                  handleEventTimeChange(ev, nextStart, nextEnd, linkedNote)
-                                }
+                                readOnly
                               />
                               {(() => {
                                 const badge = resolveCalendarBadge(ev, availableGoogleCalendars);
@@ -2502,18 +2453,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             ? eventTitleOverrides[fsNote.linkedEvent.id]
             : originalFsEvent?.title || fsNote.title.trim() || fsNote.linkedEvent.title
           : '';
-        const fsTimeOverride = fsNote.linkedEvent
-          ? eventTimeOverrides[fsNote.linkedEvent.id]
-          : undefined;
-        const fsStartTime =
-          fsTimeOverride?.startTime ||
-          originalFsEvent?.startTime ||
-          fsNote.linkedEvent?.startTime ||
-          '';
-        const fsEndTime =
-          fsTimeOverride !== undefined
-            ? fsTimeOverride.endTime
-            : (originalFsEvent?.endTime ?? fsNote.linkedEvent?.endTime ?? '');
+        const fsStartTime = originalFsEvent?.startTime || fsNote.linkedEvent?.startTime || '';
+        const fsEndTime = originalFsEvent?.endTime ?? fsNote.linkedEvent?.endTime ?? '';
         return (
           <div
             className="giornata-fullscreen-overlay"
@@ -2607,10 +2548,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     <EditableTimeChip
                       startTime={fsStartTime}
                       endTime={fsEndTime}
-                      title="Clicca per modificare l’orario solo in Giorno (non modifica Google Calendar / Teams)"
-                      onChangeTime={(nextStart, nextEnd) =>
-                        handleEventTimeChange(originalFsEvent, nextStart, nextEnd, fsNote)
-                      }
+                      readOnly
                     />
                     {(() => {
                       const badge = resolveCalendarBadge(

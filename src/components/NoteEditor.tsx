@@ -772,17 +772,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <EditableTimeChip
                 startTime={note.linkedEvent.startTime}
                 endTime={note.linkedEvent.endTime}
-                title="Clicca per modificare l’orario solo in Giorno"
-                onChangeTime={(nextStart, nextEnd) => {
-                  if (!note.linkedEvent) return;
-                  onPatchNote(lockedNoteId, {
-                    linkedEvent: {
-                      ...note.linkedEvent,
-                      startTime: nextStart,
-                      endTime: nextEnd,
-                    },
-                  });
-                }}
+                readOnly
               />
               <EventPeopleBadge
                 organizer={note.linkedEvent.organizer}

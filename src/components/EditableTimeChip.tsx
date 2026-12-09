@@ -4,8 +4,9 @@ import { AlertCircle, Check, Clock } from 'lucide-react';
 interface EditableTimeChipProps {
   startTime: string;
   endTime?: string;
-  onChangeTime: (nextStart: string, nextEnd: string) => void;
+  onChangeTime?: (nextStart: string, nextEnd: string) => void;
   title?: string;
+  readOnly?: boolean;
 }
 
 function normalizeTimeForInput(raw: string | undefined): string {
@@ -33,6 +34,7 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
   endTime = '',
   onChangeTime,
   title = 'Clicca per modificare l’orario solo in Giorno',
+  readOnly = false,
 }) => {
   const [editing, setEditing] = useState(false);
   const [draftStart, setDraftStart] = useState(() => normalizeTimeForInput(startTime));
@@ -63,7 +65,7 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
     }
     setTimeError(null);
     if (nextStart !== startTime || nextEnd !== endTime) {
-      onChangeTime(nextStart, nextEnd);
+      onChangeTime?.(nextStart, nextEnd);
     }
     setEditing(false);
   };
@@ -91,6 +93,18 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
       document.removeEventListener('keydown', onKey);
     };
   });
+
+  if (readOnly) {
+    return (
+      <span className="meta-chip accent">
+        <Clock size={10} />
+        <span>
+          {startTime}
+          {endTime ? ` – ${endTime}` : ''}
+        </span>
+      </span>
+    );
+  }
 
   if (editing) {
     const invalidOrder = Boolean(draftEnd && isStartAfterEnd(draftStart, draftEnd));
