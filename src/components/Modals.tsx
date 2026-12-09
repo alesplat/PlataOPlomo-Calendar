@@ -63,6 +63,9 @@ import { backend, isTauriRuntime } from '../services/backend';
 import {
   GEMINI_MODELS,
   GROQ_MODELS,
+  fetchWorkerAiStatus,
+  getCachedWorkerAiStatus,
+  isAiProviderReady,
   listGeminiModels,
   listGroqModels,
   loadAiConfig,
@@ -70,6 +73,7 @@ import {
   testAiConnection,
   type AiConfig,
   type AiProvider,
+  type WorkerAiStatus,
 } from '../services/aiService';
 import {
   APP_ALL_RELEASES_URL,
@@ -1919,6 +1923,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   // AI settings state (Groq & Gemini)
   const [aiConfig, setAiConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
+    getCachedWorkerAiStatus()
+  );
   const [showGroqKey, setShowGroqKey] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [aiSaved, setAiSaved] = useState(false);
@@ -1928,6 +1935,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
   const [groqModels, setGroqModels] = useState<Array<{ value: string; label: string }>>([]);
   const [loadingGroqModels, setLoadingGroqModels] = useState(false);
+
+  useEffect(() => {
+    if (activeTab !== 'ai') return;
+    let cancelled = false;
+    void fetchWorkerAiStatus(true).then((status) => {
+      if (!cancelled) setWorkerAiStatus(status);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [activeTab]);
 
   const handleLoadGeminiModels = async () => {
     setLoadingGeminiModels(true);
@@ -1944,7 +1962,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       setAiTestMsg({
         ok: true,
-        text: `Caricati ${list.length} modelli Gemini disponibili per la tua chiave.`,
+        text: `Caricati ${list.length} modelli Gemini disponibili.`,
       });
     } catch (err) {
       setAiTestMsg({
@@ -1971,7 +1989,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       }
       setAiTestMsg({
         ok: true,
-        text: `Caricati ${list.length} modelli Groq disponibili per la tua chiave.`,
+        text: `Caricati ${list.length} modelli Groq disponibili.`,
       });
     } catch (err) {
       setAiTestMsg({
@@ -3115,8 +3133,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
                     {(
                       [
-                        { id: 'groq', label: 'Groq', ready: Boolean(aiConfig.groqApiKey.trim()) },
-                        { id: 'gemini', label: 'Gemini', ready: Boolean(aiConfig.geminiApiKey.trim()) },
+                        {
+                          id: 'groq',
+                          label: 'Groq',
+                          ready: isAiProviderReady(aiConfig, 'groq', workerAiStatus),
+                        },
+                        {
+                          id: 'gemini',
+                          label: 'Gemini',
+                          ready: isAiProviderReady(aiConfig, 'gemini', workerAiStatus),
+                        },
                       ] as Array<{ id: AiProvider; label: string; ready: boolean }>
                     ).map((p) => (
                       <button
@@ -3144,10 +3170,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="settings-group">
                 <div className="settings-group-label">Configurazione Groq</div>
                 <div className="settings-section-card padded">
+                  {workerAiStatus.groq && !aiConfig.groqApiKey.trim() && (
+                    <div className="ai-shared-banner">
+                      <span className="ai-status-dot ready" style={{ marginTop: 4, flexShrink: 0 }} />
+                      <span>
+                        <strong>Accesso condiviso attivo tramite Cloudflare Worker</strong> — puoi
+                        usare Groq subito senza inserire una chiave, oppure inserire una tua API Key
+                        personale qui sotto per usarla al posto di quella condivisa.
+                      </span>
+                    </div>
+                  )}
                   <div className="settings-row-info">
                     <div className="settings-row-title">Groq API (Piano gratuito veloce)</div>
                     <div className="settings-row-desc">
-                      Chiave gratuita su{' '}
+                      Chiave personale gratuita su{' '}
                       <button
                         type="button"
                         className="ai-inline-link"
@@ -3159,12 +3195,14 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                   <div className="field-group">
-                    <label className="field-label">Groq API Key</label>
+                    <label className="field-label">
+                      Groq API Key {workerAiStatus.groq ? '(opzionale — sovrascrive quella condivisa)' : ''}
+                    </label>
                     <div className="ai-secret-row">
                       <input
                         type={showGroqKey ? 'text' : 'password'}
                         className="text-input"
-                        placeholder="gsk_..."
+                        placeholder={workerAiStatus.groq ? 'Opzionale (usa chiave condivisa)' : 'gsk_...'}
                         value={aiConfig.groqApiKey}
                         onChange={(e) =>
                           setAiConfig((prev) => ({ ...prev, groqApiKey: e.target.value }))
@@ -3196,7 +3234,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="button"
                         className="pill-btn"
                         style={{ height: 26, fontSize: 11, padding: '0 10px' }}
-                        disabled={loadingGroqModels || !aiConfig.groqApiKey.trim()}
+                        disabled={
+                          loadingGroqModels ||
+                          (!aiConfig.groqApiKey.trim() && !workerAiStatus.groq)
+                        }
                         onClick={handleLoadGroqModels}
                       >
                         <RefreshCw size={11} className={loadingGroqModels ? 'spin' : ''} />
@@ -3280,10 +3321,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
               <div className="settings-group">
                 <div className="settings-group-label">Configurazione Google Gemini</div>
                 <div className="settings-section-card padded">
+                  {workerAiStatus.gemini && !aiConfig.geminiApiKey.trim() && (
+                    <div className="ai-shared-banner">
+                      <span className="ai-status-dot ready" style={{ marginTop: 4, flexShrink: 0 }} />
+                      <span>
+                        <strong>Accesso condiviso attivo tramite Cloudflare Worker</strong> — puoi
+                        usare Gemini subito senza inserire una chiave, oppure inserire una tua API
+                        Key personale qui sotto per usarla al posto di quella condivisa.
+                      </span>
+                    </div>
+                  )}
                   <div className="settings-row-info">
                     <div className="settings-row-title">Google Gemini API (AI Studio)</div>
                     <div className="settings-row-desc">
-                      Ottieni la tua API Key su{' '}
+                      Ottieni una API Key personale su{' '}
                       <button
                         type="button"
                         className="ai-inline-link"
@@ -3295,12 +3346,16 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     </div>
                   </div>
                   <div className="field-group">
-                    <label className="field-label">Gemini API Key</label>
+                    <label className="field-label">
+                      Gemini API Key {workerAiStatus.gemini ? '(opzionale — sovrascrive quella condivisa)' : ''}
+                    </label>
                     <div className="ai-secret-row">
                       <input
                         type={showGeminiKey ? 'text' : 'password'}
                         className="text-input"
-                        placeholder="AIza..."
+                        placeholder={
+                          workerAiStatus.gemini ? 'Opzionale (usa chiave condivisa)' : 'AIza...'
+                        }
                         value={aiConfig.geminiApiKey}
                         onChange={(e) =>
                           setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))
@@ -3332,7 +3387,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         type="button"
                         className="pill-btn"
                         style={{ height: 26, fontSize: 11, padding: '0 10px' }}
-                        disabled={loadingGeminiModels || !aiConfig.geminiApiKey.trim()}
+                        disabled={
+                          loadingGeminiModels ||
+                          (!aiConfig.geminiApiKey.trim() && !workerAiStatus.gemini)
+                        }
                         onClick={handleLoadGeminiModels}
                       >
                         <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />

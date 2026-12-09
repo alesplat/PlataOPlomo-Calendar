@@ -19,7 +19,6 @@ import {
   Underline as UnderlineIcon,
   Strikethrough,
   CheckSquare,
-  List,
   Link2,
   Trash2,
   Check,
@@ -75,6 +74,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { BulletListButton } from './BulletListButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
@@ -1179,15 +1179,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           >
             <CheckSquare size={15} />
           </button>
-          <button
-            type="button"
-            className={`tb-btn ${editor?.isActive('bulletList') ? 'active' : ''}`}
-            onMouseDown={(e) => e.preventDefault()}
-            onClick={() => editor?.chain().focus().toggleBulletList().run()}
-            title="Elenco puntato"
-          >
-            <List size={15} />
-          </button>
+          <BulletListButton editor={editor} iconSize={15} />
           {showExtraTools && (<span className="tb-mobile-extra-inline">
           <SymbolPickerButton editor={editor} />
 

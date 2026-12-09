@@ -1,31 +1,49 @@
 /**
- * Giorno OAuth Refresh Worker (Cloudflare Workers — Free Tier)
+ * Giorno OAuth Refresh & Shared AI Worker (Cloudflare Workers — Free Tier)
  *
- * Keeps users permanently signed in to Google Drive & Calendar on the static GitHub Pages PWA
- * without ever exposing GOOGLE_CLIENT_SECRET or raw refresh_token to browser JavaScript.
+ * 1) Keeps users permanently signed in to Google Drive & Calendar on the static GitHub Pages PWA
+ *    and Desktop app without ever exposing GOOGLE_CLIENT_SECRET or raw refresh_token.
+ * 2) Optionally proxies AI requests (Groq / Gemini) using developer-managed Secrets so users
+ *    can use Giorno AI out of the box without creating their own API keys.
  *
- * Required Cloudflare Secrets (Settings -> Variables and Secrets):
+ * Required Cloudflare Secrets for Google OAuth (Settings -> Variables and Secrets):
  *   - GOOGLE_CLIENT_ID      : Your Google Web OAuth Client ID
  *   - GOOGLE_CLIENT_SECRET  : Your Google Web OAuth Client Secret
  *   - TOKEN_ENCRYPTION_KEY  : Any random 32+ character string (used for AES-256-GCM encryption)
  *
+ * Optional Cloudflare Secrets for Shared AI:
+ *   - GEMINI_API_KEY        : Google AI Studio API key (AIza...)
+ *   - GROQ_API_KEY          : Groq API key (gsk_...)
+ *
  * Optional Environment Variable:
- *   - ALLOWED_ORIGINS       : Comma-separated origins (default: "https://alesplat.github.io,http://localhost:5173")
+ *   - ALLOWED_ORIGINS       : Comma-separated origins (default: "https://alesplat.github.io,http://localhost:5173,http://127.0.0.1:5173")
  */
 
 const DEFAULT_ALLOWED_ORIGINS = [
   'https://alesplat.github.io',
   'http://localhost:5173',
   'http://127.0.0.1:5173',
+  'http://localhost:1420',
+  'http://127.0.0.1:1420',
+  'tauri://localhost',
+  'http://tauri.localhost',
+  'https://tauri.localhost',
 ];
 
 function getAllowedOrigins(env) {
   if (env.ALLOWED_ORIGINS && typeof env.ALLOWED_ORIGINS === 'string') {
-    return env.ALLOWED_ORIGINS.split(',')
+    const custom = env.ALLOWED_ORIGINS.split(',')
       .map((s) => s.trim())
       .filter(Boolean);
+    return Array.from(new Set([...custom, 'tauri://localhost', 'http://tauri.localhost', 'https://tauri.localhost']));
   }
   return DEFAULT_ALLOWED_ORIGINS;
+}
+
+function isOriginAllowed(request, env) {
+  const origin = request.headers.get('Origin') || '';
+  if (!origin) return true; // Non-browser / Desktop native requests
+  return getAllowedOrigins(env).includes(origin);
 }
 
 function buildCorsHeaders(request, env) {
@@ -120,11 +138,193 @@ export default {
           configured: Boolean(
             env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET && env.TOKEN_ENCRYPTION_KEY
           ),
+          ai: {
+            groq: Boolean(env.GROQ_API_KEY),
+            gemini: Boolean(env.GEMINI_API_KEY),
+          },
         },
         200,
         request,
         env
       );
+    }
+
+    // Shared AI status (never exposes keys)
+    if (url.pathname === '/ai/status' && request.method === 'GET') {
+      return jsonResponse(
+        {
+          ok: true,
+          providers: {
+            groq: Boolean(env.GROQ_API_KEY),
+            gemini: Boolean(env.GEMINI_API_KEY),
+          },
+        },
+        200,
+        request,
+        env
+      );
+    }
+
+    // Shared AI models discovery using developer secrets
+    if (url.pathname === '/ai/models' && request.method === 'GET') {
+      if (!isOriginAllowed(request, env)) {
+        return jsonResponse({ error: 'Origine non autorizzata.' }, 403, request, env);
+      }
+      const provider = (url.searchParams.get('provider') || '').toLowerCase();
+      try {
+        if (provider === 'gemini') {
+          if (!env.GEMINI_API_KEY) {
+            return jsonResponse({ error: 'Chiave Gemini condivisa non configurata sul Worker.' }, 503, request, env);
+          }
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(env.GEMINI_API_KEY)}`
+          );
+          const data = await res.json();
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore Gemini (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          return jsonResponse({ models: data.models || [] }, 200, request, env);
+        }
+        if (provider === 'groq') {
+          if (!env.GROQ_API_KEY) {
+            return jsonResponse({ error: 'Chiave Groq condivisa non configurata sul Worker.' }, 503, request, env);
+          }
+          const res = await fetch('https://api.groq.com/openai/v1/models', {
+            headers: { Authorization: `Bearer ${env.GROQ_API_KEY}` },
+          });
+          const data = await res.json();
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore Groq (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          return jsonResponse({ data: data.data || [] }, 200, request, env);
+        }
+        return jsonResponse({ error: 'Provider non valido (usa groq o gemini).' }, 400, request, env);
+      } catch (err) {
+        return jsonResponse({ error: String(err?.message || err) }, 500, request, env);
+      }
+    }
+
+    // Shared AI generation proxy (Groq / Gemini) using Cloudflare Secrets
+    if (url.pathname === '/ai/generate' && request.method === 'POST') {
+      if (!isOriginAllowed(request, env)) {
+        return jsonResponse({ error: 'Origine non autorizzata.' }, 403, request, env);
+      }
+      try {
+        const body = await request.json();
+        const provider = String(body.provider || 'groq').toLowerCase();
+        const model = String(body.model || '').trim();
+        const systemPrompt = String(body.systemPrompt || '').trim();
+        const userMessage = String(body.userMessage || '').trim();
+
+        if (!userMessage) {
+          return jsonResponse({ error: 'Testo richiesta mancante.' }, 400, request, env);
+        }
+        if (userMessage.length + systemPrompt.length > 32000) {
+          return jsonResponse(
+            { error: 'Testo troppo lungo per la richiesta AI condivisa (max 32.000 caratteri).' },
+            413,
+            request,
+            env
+          );
+        }
+
+        if (provider === 'groq') {
+          if (!env.GROQ_API_KEY) {
+            return jsonResponse(
+              { error: 'Groq condiviso non configurato sul Worker. Inserisci la tua Groq API Key nelle Impostazioni.' },
+              503,
+              request,
+              env
+            );
+          }
+          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${env.GROQ_API_KEY}`,
+            },
+            body: JSON.stringify({
+              model: model || 'llama-3.3-70b-versatile',
+              temperature: 0.35,
+              messages: [
+                ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+                { role: 'user', content: userMessage },
+              ],
+            }),
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore Groq API (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          if (!text) {
+            return jsonResponse({ error: 'Groq ha restituito una risposta vuota.' }, 502, request, env);
+          }
+          return jsonResponse({ text }, 200, request, env);
+        }
+
+        if (provider === 'gemini') {
+          if (!env.GEMINI_API_KEY) {
+            return jsonResponse(
+              { error: 'Gemini condiviso non configurato sul Worker. Inserisci la tua Gemini API Key nelle Impostazioni.' },
+              503,
+              request,
+              env
+            );
+          }
+          const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
+          const res = await fetch(
+            `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+            {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                ...(systemPrompt
+                  ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+                  : {}),
+                contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+                generationConfig: { temperature: 0.35 },
+              }),
+            }
+          );
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore Gemini API (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
+          if (!text) {
+            return jsonResponse({ error: 'Gemini ha restituito una risposta vuota.' }, 502, request, env);
+          }
+          return jsonResponse({ text }, 200, request, env);
+        }
+
+        return jsonResponse({ error: 'Provider AI non supportato.' }, 400, request, env);
+      } catch (err) {
+        return jsonResponse({ error: String(err?.message || err) }, 500, request, env);
+      }
     }
 
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {

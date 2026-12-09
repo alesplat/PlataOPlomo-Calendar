@@ -65,21 +65,86 @@ export const GEMINI_MODELS: Array<{ value: string; label: string }> = [
   { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
 ];
 
+export const DEFAULT_AI_WORKER_URL = 'https://giorno-oauth-worker.alesplat98.workers.dev';
+const LS_OAUTH_CFG_KEY = 'giorno_oauth_cfg_v1';
+
+export interface WorkerAiStatus {
+  groq: boolean;
+  gemini: boolean;
+}
+
+const EMPTY_WORKER_AI_STATUS: WorkerAiStatus = { groq: false, gemini: false };
+let cachedWorkerAiStatus: { url: string; status: WorkerAiStatus; ts: number } | null = null;
+
+export function resolveAiWorkerUrl(): string {
+  if (typeof window !== 'undefined') {
+    try {
+      const raw = localStorage.getItem(LS_OAUTH_CFG_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as { oauthWorkerUrl?: string };
+        const custom = (parsed.oauthWorkerUrl || '').trim().replace(/\/+$/, '');
+        if (custom) return custom;
+      }
+    } catch {
+      // ignore storage errors
+    }
+  }
+  return DEFAULT_AI_WORKER_URL;
+}
+
+export function getCachedWorkerAiStatus(): WorkerAiStatus {
+  return cachedWorkerAiStatus?.status || EMPTY_WORKER_AI_STATUS;
+}
+
+export async function fetchWorkerAiStatus(forceRefresh = false): Promise<WorkerAiStatus> {
+  const workerUrl = resolveAiWorkerUrl();
+  if (
+    !forceRefresh &&
+    cachedWorkerAiStatus &&
+    cachedWorkerAiStatus.url === workerUrl &&
+    Date.now() - cachedWorkerAiStatus.ts < 60_000
+  ) {
+    return cachedWorkerAiStatus.status;
+  }
+  try {
+    const res = await fetch(`${workerUrl}/ai/status`, {
+      method: 'GET',
+      cache: 'no-store',
+    });
+    if (!res.ok) {
+      return EMPTY_WORKER_AI_STATUS;
+    }
+    const data = (await res.json()) as {
+      providers?: { groq?: boolean; gemini?: boolean };
+    };
+    const status: WorkerAiStatus = {
+      groq: Boolean(data?.providers?.groq),
+      gemini: Boolean(data?.providers?.gemini),
+    };
+    cachedWorkerAiStatus = { url: workerUrl, status, ts: Date.now() };
+    return status;
+  } catch {
+    return EMPTY_WORKER_AI_STATUS;
+  }
+}
+
 export async function listGeminiModels(
   apiKey: string
 ): Promise<Array<{ value: string; label: string }>> {
   const key = apiKey.trim();
-  if (!key) throw new Error('Inserisci prima la tua Gemini API Key.');
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(key)}`
-  );
+  const res = key
+    ? await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(key)}`
+      )
+    : await fetch(`${resolveAiWorkerUrl()}/ai/models?provider=gemini`, { cache: 'no-store' });
+
   if (!res.ok) {
     const errJson = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: string | { message?: string };
     } | null;
-    throw new Error(
-      errJson?.error?.message || `Errore caricamento modelli Gemini (HTTP ${res.status})`
-    );
+    const msg =
+      typeof errJson?.error === 'string' ? errJson.error : errJson?.error?.message;
+    throw new Error(msg || `Errore caricamento modelli Gemini (HTTP ${res.status})`);
   }
   const data = (await res.json()) as {
     models?: Array<{
@@ -119,17 +184,19 @@ export async function listGroqModels(
   apiKey: string
 ): Promise<Array<{ value: string; label: string }>> {
   const key = apiKey.trim();
-  if (!key) throw new Error('Inserisci prima la tua Groq API Key.');
-  const res = await fetch('https://api.groq.com/openai/v1/models', {
-    headers: { Authorization: `Bearer ${key}` },
-  });
+  const res = key
+    ? await fetch('https://api.groq.com/openai/v1/models', {
+        headers: { Authorization: `Bearer ${key}` },
+      })
+    : await fetch(`${resolveAiWorkerUrl()}/ai/models?provider=groq`, { cache: 'no-store' });
+
   if (!res.ok) {
     const errJson = (await res.json().catch(() => null)) as {
-      error?: { message?: string };
+      error?: string | { message?: string };
     } | null;
-    throw new Error(
-      errJson?.error?.message || `Errore caricamento modelli Groq (HTTP ${res.status})`
-    );
+    const msg =
+      typeof errJson?.error === 'string' ? errJson.error : errJson?.error?.message;
+    throw new Error(msg || `Errore caricamento modelli Groq (HTTP ${res.status})`);
   }
   const data = (await res.json()) as {
     data?: Array<{ id?: string; active?: boolean }>;
@@ -217,9 +284,15 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
   return clean;
 }
 
-export function isAiProviderReady(cfg: AiConfig, provider: AiProvider = cfg.provider): boolean {
-  if (provider === 'groq') return Boolean(cfg.groqApiKey.trim());
-  return Boolean(cfg.geminiApiKey.trim());
+export function isAiProviderReady(
+  cfg: AiConfig,
+  provider: AiProvider = cfg.provider,
+  workerStatus?: WorkerAiStatus
+): boolean {
+  if (provider === 'groq') {
+    return Boolean(cfg.groqApiKey.trim()) || Boolean(workerStatus?.groq);
+  }
+  return Boolean(cfg.geminiApiKey.trim()) || Boolean(workerStatus?.gemini);
 }
 
 export function getProviderDisplayName(provider: AiProvider): string {
@@ -397,16 +470,46 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     .filter(Boolean)
     .join('\n');
 
-  if (provider === 'groq') {
-    const apiKey = config.groqApiKey.trim();
-    if (!apiKey) {
-      throw new Error('Inserisci la tua Groq API Key nelle Impostazioni → AI.');
+  const personalKey =
+    provider === 'groq' ? config.groqApiKey.trim() : config.geminiApiKey.trim();
+
+  // Fallback to shared Cloudflare Worker proxy when no personal API key is configured
+  if (!personalKey) {
+    const workerUrl = resolveAiWorkerUrl();
+    const res = await fetch(`${workerUrl}/ai/generate`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        provider,
+        model:
+          model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : 'gemini-3.5-flash-lite'),
+        systemPrompt,
+        userMessage,
+      }),
+    });
+    const data = (await res.json().catch(() => null)) as {
+      text?: string;
+      error?: string;
+    } | null;
+    if (!res.ok) {
+      throw new Error(
+        data?.error ||
+          `Servizio AI condiviso non disponibile per ${getProviderDisplayName(provider)} (HTTP ${res.status}). Inserisci la tua API Key nelle Impostazioni → AI.`
+      );
     }
+    const text = (data?.text || '').trim();
+    if (!text) {
+      throw new Error(`${getProviderDisplayName(provider)} ha restituito una risposta vuota.`);
+    }
+    return text;
+  }
+
+  if (provider === 'groq') {
     const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        Authorization: `Bearer ${apiKey}`,
+        Authorization: `Bearer ${personalKey}`,
       },
       body: JSON.stringify({
         model: model || 'llama-3.3-70b-versatile',
@@ -433,12 +536,8 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     return text;
   }
 
-  const apiKey = config.geminiApiKey.trim();
-  if (!apiKey) {
-    throw new Error('Inserisci la tua Gemini API Key nelle Impostazioni → AI.');
-  }
   const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
-  const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(personalKey)}`;
   const res = await fetch(url, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

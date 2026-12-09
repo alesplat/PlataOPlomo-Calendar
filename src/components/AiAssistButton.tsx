@@ -18,7 +18,9 @@ import {
 import {
   AI_ACTIONS,
   buildCopilotPrompt,
+  fetchWorkerAiStatus,
   getActiveModelName,
+  getCachedWorkerAiStatus,
   getProviderDisplayName,
   isAiProviderReady,
   loadAiConfig,
@@ -27,6 +29,7 @@ import {
   type AiActionId,
   type AiConfig,
   type AiProvider,
+  type WorkerAiStatus,
 } from '../services/aiService';
 
 export interface AiAssistButtonProps {
@@ -50,6 +53,9 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
   const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
+  const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
+    getCachedWorkerAiStatus()
+  );
   const [sourceText, setSourceText] = useState('');
   const [selectedAction, setSelectedAction] = useState<AiActionId | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
@@ -88,6 +94,15 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     setError(null);
     setResultMarkdown(null);
     setOpen(true);
+    void fetchWorkerAiStatus().then((status) => {
+      setWorkerAiStatus(status);
+      if (!isAiProviderReady(freshCfg, freshCfg.provider, status)) {
+        const alt: AiProvider = freshCfg.provider === 'groq' ? 'gemini' : 'groq';
+        if (isAiProviderReady(freshCfg, alt, status)) {
+          setProvider(alt);
+        }
+      }
+    });
   };
 
   useLayoutEffect(() => {
@@ -196,7 +211,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     window.dispatchEvent(new CustomEvent('giorno:open-ai-settings'));
   };
 
-  const providerReady = isAiProviderReady(config, provider);
+  const providerReady = isAiProviderReady(config, provider, workerAiStatus);
   const activeModel = getActiveModelName(config, provider);
 
   const executeAi = async (action: AiActionId, promptText?: string) => {
@@ -312,7 +327,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
               <div className="ai-popover-head-right">
                 <div className="ai-mini-segmented" role="radiogroup" aria-label="Provider AI">
                   {(['groq', 'gemini'] as AiProvider[]).map((p) => {
-                    const ready = isAiProviderReady(config, p);
+                    const ready = isAiProviderReady(config, p, workerAiStatus);
                     return (
                       <button
                         key={p}

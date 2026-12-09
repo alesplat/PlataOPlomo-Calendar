@@ -33,7 +33,6 @@ import {
   ImagePlus,
   Italic,
   Link2,
-  List,
   Maximize2,
   Minimize2,
   Minus,
@@ -79,6 +78,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { BulletListButton } from './BulletListButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
@@ -1933,15 +1933,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             >
               <CheckSquare size={14} />
             </button>
-            <button
-              type="button"
-              className={`tb-btn ${editorReady && activeEditor?.isActive('bulletList') ? 'active' : ''}`}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => activeEditor?.chain().focus().toggleBulletList().run()}
-              title="Elenco puntato"
-            >
-              <List size={14} />
-            </button>
+            <BulletListButton
+              editor={activeEditor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
             {showExtraTools && (<span className="tb-mobile-extra-inline">
             <SymbolPickerButton editor={activeEditor} />
 
@@ -2980,15 +2976,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   >
                     <CheckSquare size={14} />
                   </button>
-                  <button
-                    type="button"
-                    className={`tb-btn ${editorReady && activeEditor?.isActive('bulletList') ? 'active' : ''}`}
-                    onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => activeEditor?.chain().focus().toggleBulletList().run()}
-                    title="Elenco puntato"
-                  >
-                    <List size={14} />
-                  </button>
+                  <BulletListButton
+                    editor={activeEditor}
+                    iconSize={14}
+                    onApplied={() => setToolbarTick((t) => t + 1)}
+                  />
                   <SymbolPickerButton editor={activeEditor} />
                   <span className="tb-divider" />
                   <button
