@@ -4319,38 +4319,41 @@ body.is-resizing-pane * {
   display: flex;
   flex-direction: column;
   gap: 8px;
-  padding: 8px;
+  padding: 10px;
   overflow-y: auto;
 }
 
 .ai-popover-actions {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 4px;
 }
 
 .ai-popover-action-item {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 9px;
-  padding: 7px 9px;
-  border-radius: 10px;
-  border: none;
+  justify-content: flex-start;
+  gap: 11px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  border: 1px solid transparent;
   background: transparent;
   color: var(--text-primary);
   text-align: left;
   cursor: pointer;
-  transition: background 0.13s ease, color 0.13s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .ai-popover-action-item:hover:not(:disabled) {
-  background: var(--surface-container-high, var(--surface-container));
+  background: var(--surface-container-low, var(--surface-container));
+  border-color: var(--outline-subtle);
 }
 
 .ai-popover-action-item.active {
   background: var(--primary-container);
   color: var(--on-primary-container);
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
 }
 
 .ai-popover-action-item:disabled {
@@ -4359,42 +4362,45 @@ body.is-resizing-pane * {
 }
 
 .ai-popover-action-icon {
-  width: 24px;
-  height: 24px;
-  border-radius: 8px;
-  background: var(--surface-container-low, var(--surface-container));
-  color: var(--text-secondary);
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface-container);
+  border: 1px solid var(--outline-subtle);
+  color: var(--primary);
   display: inline-flex;
   align-items: center;
   justify-content: center;
   flex-shrink: 0;
-  transition: background 0.13s ease, color 0.13s ease;
+  transition: background 0.14s ease, border-color 0.14s ease, color 0.14s ease;
 }
 
 .ai-popover-action-item:hover:not(:disabled) .ai-popover-action-icon,
 .ai-popover-action-item.active .ai-popover-action-icon {
   background: var(--primary-container);
+  border-color: color-mix(in srgb, var(--primary) 28%, transparent);
   color: var(--on-primary-container);
 }
 
 .ai-popover-action-text {
   display: flex;
   flex-direction: column;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
+  flex: 1;
 }
 
 .ai-popover-action-label {
-  font-size: 0.78rem;
-  font-weight: 650;
+  font-size: 0.8rem;
+  font-weight: 700;
   color: inherit;
-  line-height: 1.2;
+  line-height: 1.25;
 }
 
 .ai-popover-action-desc {
-  font-size: 0.69rem;
-  color: var(--text-muted);
-  line-height: 1.2;
+  font-size: 0.71rem;
+  color: var(--text-secondary);
+  line-height: 1.25;
 }
 
 .ai-setup-callout {
@@ -4412,22 +4418,22 @@ body.is-resizing-pane * {
   display: flex;
   gap: 6px;
   align-items: center;
-  padding-top: 6px;
-  border-top: 1px solid var(--outline);
+  padding-top: 8px;
+  border-top: 1px solid var(--outline-subtle);
 }
 
 .ai-popover-input {
   flex: 1;
-  height: 32px;
-  padding: 0 10px;
-  font-size: 0.76rem;
-  border-radius: 10px;
+  height: 34px;
+  padding: 0 11px;
+  font-size: 0.77rem;
+  border-radius: 11px;
 }
 
 .ai-send-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 10px;
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
   background: var(--primary);
   color: var(--on-primary, #fff);
   flex-shrink: 0;
@@ -4448,33 +4454,39 @@ body.is-resizing-pane * {
 }
 
 .ai-model-inline {
-  font-size: 0.67rem;
+  font-size: 0.68rem;
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   color: var(--text-muted);
+  background: var(--surface-container-low, var(--surface-container));
+  border: 1px solid var(--outline-subtle);
+  padding: 2px 8px;
+  border-radius: 999px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  max-width: 175px;
+  max-width: 210px;
 }
 
 .ai-copilot-copy-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
-  font-size: 0.69rem;
-  font-weight: 600;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 650;
   color: var(--text-secondary);
-  background: transparent;
-  border: none;
-  padding: 3px 6px;
-  border-radius: 7px;
+  background: var(--surface-container-low, var(--surface-container));
+  border: 1px solid var(--outline-subtle);
+  padding: 4px 10px;
+  border-radius: 999px;
   cursor: pointer;
   white-space: nowrap;
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
 }
 
 .ai-copilot-copy-btn:hover:not(:disabled) {
-  background: var(--surface-container);
-  color: var(--text-primary);
+  background: var(--primary-container);
+  border-color: color-mix(in srgb, var(--primary) 26%, transparent);
+  color: var(--on-primary-container);
 }
 
 .ai-copilot-copy-btn:disabled {

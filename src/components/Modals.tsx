@@ -59,7 +59,7 @@ import {
   isCalendarEventEnabledInEnvironment,
   resolveCalendarBadge,
 } from '../utils/calendarBadge';
-import { DRIVE_SYNC_FILENAME, backend, isTauriRuntime } from '../services/backend';
+import { backend, isTauriRuntime } from '../services/backend';
 import {
   GEMINI_MODELS,
   GROQ_MODELS,
@@ -1880,7 +1880,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   oauthConfig,
   syncState,
   lastSyncedLabel,
-  syncDiagnostics,
   error,
   loadingProvider,
   onClose,
@@ -1889,8 +1888,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   onLoginMicrosoft,
   onLogout,
   onSyncNow,
-  onForcePushToDrive,
-  onForcePullFromDrive,
   availableGoogleCalendars = [],
   activeEnvironmentName = 'Lavoro',
   selectedGoogleCalendars = [{ id: 'primary', provider: 'google' }],
@@ -2884,60 +2881,18 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
 
-                {auth.google.connected && (
-                  <div className="settings-diag-strip">
-                    <div className="settings-diag-chips">
-                      {lastSyncedLabel && (
-                        <span className="settings-diag-chip">
-                          Ultimo sync: <strong>{lastSyncedLabel}</strong>
-                        </span>
-                      )}
-                      {syncDiagnostics && (
-                        <>
-                          <span className="settings-diag-chip">
-                            Su Drive: <strong>{syncDiagnostics.sectionsCount}</strong> sez. ·{' '}
-                            <strong>{syncDiagnostics.notesCount}</strong> note
-                          </span>
-                          {syncDiagnostics.driveFileId && (
-                            <span className="settings-diag-chip" title={syncDiagnostics.driveFileId}>
-                              ID: <code>{syncDiagnostics.driveFileId.slice(0, 10)}…</code>
-                            </span>
-                          )}
-                        </>
-                      )}
-                      <span className="settings-diag-chip">
-                        File: <code>{DRIVE_SYNC_FILENAME}</code>
-                      </span>
-                      <span className="settings-diag-chip">
-                        Versione: <code>{APP_VERSION_LABEL} ({runtimeChannel})</code>
-                      </span>
-                    </div>
-                    {(onForcePushToDrive || onForcePullFromDrive) && (
-                      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
-                        {onForcePushToDrive && (
-                          <button
-                            type="button"
-                            className="pill-btn"
-                            disabled={syncState === 'syncing'}
-                            onClick={onForcePushToDrive}
-                            title="Carica su Google Drive esattamente i dati presenti su questo dispositivo"
-                          >
-                            Invia questo dispositivo su Drive
-                          </button>
-                        )}
-                        {onForcePullFromDrive && (
-                          <button
-                            type="button"
-                            className="pill-btn"
-                            disabled={syncState === 'syncing'}
-                            onClick={onForcePullFromDrive}
-                            title="Scarica da Google Drive e sostituisce completamente la copia locale"
-                          >
-                            Ricarica da Drive
-                          </button>
-                        )}
-                      </div>
-                    )}
+                {auth.google.connected && lastSyncedLabel && (
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      paddingBottom: 12,
+                      paddingLeft: 44,
+                    }}
+                  >
+                    <span className="settings-diag-chip">
+                      Ultimo sync: <strong>{lastSyncedLabel}</strong>
+                    </span>
                   </div>
                 )}
               </div>

@@ -8,6 +8,9 @@ import {
   Copy,
   CornerDownRight,
   Wand2,
+  SpellCheck,
+  List,
+  ListChecks,
   Send,
   AlertCircle,
   ArrowLeft,
@@ -435,26 +438,36 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                 <>
                   {/* Uniform M3 action list — NO option pre-selected */}
                   <div className="ai-popover-actions" role="menu">
-                    {AI_ACTIONS.map((act) => (
-                      <button
-                        key={act.id}
-                        type="button"
-                        role="menuitem"
-                        className={`m3-dropdown-item ai-popover-action-item ${
-                          selectedAction === act.id ? 'active' : ''
-                        }`}
-                        disabled={!providerReady}
-                        onClick={() => executeAi(act.id)}
-                      >
-                        <span className="ai-popover-action-icon">
-                          <Wand2 size={13} />
-                        </span>
-                        <span className="ai-popover-action-text">
-                          <span className="ai-popover-action-label">{act.label}</span>
-                          <span className="ai-popover-action-desc">{act.shortDesc}</span>
-                        </span>
-                      </button>
-                    ))}
+                    {AI_ACTIONS.map((act) => {
+                      const actionIcon =
+                        act.id === 'rewrite' ? (
+                          <Wand2 size={14} />
+                        ) : act.id === 'grammar' ? (
+                          <SpellCheck size={14} />
+                        ) : act.id === 'summarize' ? (
+                          <List size={14} />
+                        ) : (
+                          <ListChecks size={14} />
+                        );
+                      return (
+                        <button
+                          key={act.id}
+                          type="button"
+                          role="menuitem"
+                          className={`ai-popover-action-item ${
+                            selectedAction === act.id ? 'active' : ''
+                          }`}
+                          disabled={!providerReady}
+                          onClick={() => executeAi(act.id)}
+                        >
+                          <span className="ai-popover-action-icon">{actionIcon}</span>
+                          <span className="ai-popover-action-text">
+                            <span className="ai-popover-action-label">{act.label}</span>
+                            <span className="ai-popover-action-desc">{act.shortDesc}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
                   </div>
 
                   {/* Custom prompt inline */}
@@ -492,10 +505,10 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                       className="ai-copilot-copy-btn"
                       disabled={!sourceText.trim()}
                       onClick={handleCopyForCopilot}
-                      title="Copia prompt + testo per incollarlo su Copilot aziendale"
+                      title="Copia prompt e testo negli appunti"
                     >
-                      {copiedPrompt ? <Check size={11} /> : <Copy size={11} />}
-                      {copiedPrompt ? 'Copiato!' : 'Copia per Copilot'}
+                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedPrompt ? 'Copiato!' : 'Copia'}
                     </button>
                   </div>
                 </>
