@@ -79,6 +79,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
@@ -885,6 +886,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   });
   rangeWindowRef.current = { start: rangeStartIso, end: rangeEndIso };
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
+  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
   const calPopoverRef = useRef<HTMLDivElement | null>(null);
   const cursorBannerRef = useRef<HTMLButtonElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -976,6 +980,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (toolbarRef.current?.contains(target)) return;
+      if (target.closest('[data-toolbar-popover="true"]')) return;
       if (cursorBannerRef.current?.contains(target)) return;
       if (target.closest('.giornata-note-card') || target.closest('.giornata-event-card')) {
         return;
@@ -1025,6 +1030,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (!openMenu && !showCalendarPopover) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (target instanceof Element && target.closest('[data-toolbar-popover="true"]')) {
+        return;
+      }
       if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
         setOpenMenu(null);
       }
@@ -1646,7 +1654,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             aria-label="Formattazione testo"
           >
             {showExtraTools && (<span className="tb-mobile-extra-inline">
-            <div className="m3-dropdown-anchor">
+            <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
@@ -1669,40 +1677,40 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'fontFamily' && (
-                <div
-                  className="m3-dropdown-menu"
-                  style={{ minWidth: 175 }}
-                  onMouseDown={(e) => e.preventDefault()}
-                >
-                  <div className="m3-dropdown-header">Carattere</div>
-                  <div className="m3-dropdown-list">
-                    {FONT_FAMILY_OPTIONS.map((opt) => {
-                      const isSelected = selectionFontFamily === opt.value;
-                      return (
-                        <button
-                          key={opt.value}
-                          type="button"
-                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            applySelectionFontFamily(opt.value);
-                            setOpenMenu(null);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main">
-                            <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                            {opt.value === defaultNoteFontFamily && (
-                              <span className="m3-dropdown-badge">Default</span>
-                            )}
-                          </span>
-                          {isSelected && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <ToolbarPopover
+                open={openMenu === 'fontFamily'}
+                anchorRef={fontFamilyAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
+                className="m3-dropdown-menu"
+                style={{ minWidth: 175 }}
+              >
+                <div className="m3-dropdown-header">Carattere</div>
+                <div className="m3-dropdown-list">
+                  {FONT_FAMILY_OPTIONS.map((opt) => {
+                    const isSelected = selectionFontFamily === opt.value;
+                    return (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontFamily(opt.value);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                          {opt.value === defaultNoteFontFamily && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </ToolbarPopover>
             </div>
 
             <span className="tb-divider" />
@@ -1717,7 +1725,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               <Minus size={12} />
             </button>
 
-            <div className="m3-dropdown-anchor">
+            <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
@@ -1732,38 +1740,42 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'fontSize' && (
-                <div className="m3-dropdown-menu font-size-menu" role="listbox">
-                  <div className="m3-dropdown-header">Dimensione testo</div>
-                  <div className="m3-dropdown-scroll">
-                    {FONT_SIZES.map((sz) => {
-                      const isSelected = selectionFontSize === sz;
-                      return (
-                        <button
-                          key={sz}
-                          type="button"
-                          role="option"
-                          aria-selected={isSelected}
-                          className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                          onMouseDown={(e) => e.preventDefault()}
-                          onClick={() => {
-                            applySelectionFontSize(sz);
-                            setOpenMenu(null);
-                          }}
-                        >
-                          <span className="m3-dropdown-item-main">
-                            <span style={{ fontWeight: 700 }}>{sz}</span>
-                            {sz === defaultNoteFontSize && (
-                              <span className="m3-dropdown-badge">Default</span>
-                            )}
-                          </span>
-                          {isSelected && <Check size={12} />}
-                        </button>
-                      );
-                    })}
-                  </div>
+              <ToolbarPopover
+                open={openMenu === 'fontSize'}
+                anchorRef={fontSizeAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
+                className="m3-dropdown-menu font-size-menu"
+                role="listbox"
+              >
+                <div className="m3-dropdown-header">Dimensione testo</div>
+                <div className="m3-dropdown-scroll">
+                  {FONT_SIZES.map((sz) => {
+                    const isSelected = selectionFontSize === sz;
+                    return (
+                      <button
+                        key={sz}
+                        type="button"
+                        role="option"
+                        aria-selected={isSelected}
+                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                        onMouseDown={(e) => e.preventDefault()}
+                        onClick={() => {
+                          applySelectionFontSize(sz);
+                          setOpenMenu(null);
+                        }}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <span style={{ fontWeight: 700 }}>{sz}</span>
+                          {sz === defaultNoteFontSize && (
+                            <span className="m3-dropdown-badge">Default</span>
+                          )}
+                        </span>
+                        {isSelected && <Check size={12} />}
+                      </button>
+                    );
+                  })}
                 </div>
-              )}
+              </ToolbarPopover>
             </div>
 
             <button
@@ -1778,7 +1790,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
             <span className="tb-divider" />
 
-            <div className="m3-dropdown-anchor">
+            <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
@@ -1796,34 +1808,38 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 />
               </button>
 
-              {openMenu === 'lineHeight' && (
-                <div className="m3-dropdown-menu line-height-menu" role="listbox">
-                  <div className="m3-dropdown-header">Interlinea selezione</div>
-                  {LINE_HEIGHT_OPTIONS.map((opt) => {
-                    const isSelected = selectionLineHeight === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionLineHeight(opt.value);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span>{opt.label}</span>
-                          <span className="m3-dropdown-badge">{opt.value}</span>
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              )}
+              <ToolbarPopover
+                open={openMenu === 'lineHeight'}
+                anchorRef={lineHeightAnchorRef}
+                onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
+                className="m3-dropdown-menu line-height-menu"
+                role="listbox"
+              >
+                <div className="m3-dropdown-header">Interlinea selezione</div>
+                {LINE_HEIGHT_OPTIONS.map((opt) => {
+                  const isSelected = selectionLineHeight === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        applySelectionLineHeight(opt.value);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span>{opt.label}</span>
+                        <span className="m3-dropdown-badge">{opt.value}</span>
+                      </span>
+                      {isSelected && <Check size={12} />}
+                    </button>
+                  );
+                })}
+              </ToolbarPopover>
             </div>
 
             <span className="tb-divider" />
@@ -2147,6 +2163,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (
+                              nextTarget instanceof Element &&
+                              nextTarget.closest('[data-toolbar-popover="true"]')
+                            ) {
+                              return;
+                            }
                             if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
                             setFocusedNoteId((cur) => (cur === linkedNote.id ? null : cur));
                             if (focusedNoteId === linkedNote.id) {
@@ -2367,6 +2389,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             const nextTarget = e.relatedTarget as Node | null;
                             if (nextTarget && e.currentTarget.contains(nextTarget)) return;
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
+                            if (
+                              nextTarget instanceof Element &&
+                              nextTarget.closest('[data-toolbar-popover="true"]')
+                            ) {
+                              return;
+                            }
                             if (nextTarget && cursorBannerRef.current?.contains(nextTarget)) return;
                             setFocusedNoteId((cur) => (cur === note.id ? null : cur));
                             setAutoFocusNoteId((cur) => (cur === note.id ? null : cur));

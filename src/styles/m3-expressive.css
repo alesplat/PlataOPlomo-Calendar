@@ -6779,11 +6779,31 @@ body.is-resizing-pane * {
   }
 
   .cmd-filters-panel {
-    max-height: 44vh;
+    max-height: 50vh;
     overflow-y: auto;
     -webkit-overflow-scrolling: touch;
-    padding: 10px;
-    gap: 8px;
+    padding: 10px 10px 14px;
+    gap: 9px;
+  }
+
+  .cmd-filters-panel > *,
+  .cmd-filters-row2,
+  .cmd-filters-row2 > * {
+    flex-shrink: 0;
+  }
+
+  .cmd-people-suggestions {
+    flex-wrap: wrap;
+    overflow-x: visible;
+    gap: 6px;
+    padding: 2px 0 4px;
+  }
+
+  .cmd-person-suggest-btn {
+    min-height: 28px;
+    padding: 4px 9px;
+    font-size: 0.76rem;
+    flex-shrink: 0;
   }
 
   .cmd-m3-select {
@@ -6818,6 +6838,13 @@ body.is-resizing-pane * {
     height: 28px;
     font-size: 0.76rem;
   }
+}
+
+.toolbar-popover-portal {
+  margin-top: 0 !important;
+  max-width: calc(100vw - 16px);
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
 }
 
 

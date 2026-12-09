@@ -73,6 +73,7 @@ import { TableMenuButton } from './TableMenuButton';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { SymbolPickerButton } from './SymbolPickerButton';
+import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
@@ -175,7 +176,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   >(null);
   const [dateBlockDraftIso, setDateBlockDraftIso] = useState<string>(() => todayIso);
   const [dateBlockMonthDate, setDateBlockMonthDate] = useState<Date>(() => new Date());
-  const [dateBlockAlignRight, setDateBlockAlignRight] = useState<boolean>(false);
   const dateBlockAnchorRef = useRef<HTMLDivElement | null>(null);
   const dateBlockMonthDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(dateBlockMonthDate), { weekStartsOn: 1 });
@@ -207,6 +207,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   defaultLineHeightRef.current = defaultNoteLineHeight;
 
   const toolbarRef = useRef<HTMLDivElement | null>(null);
+  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
+  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
   const headerActionsRef = useRef<HTMLDivElement | null>(null);
   const titleInputRef = useRef<HTMLInputElement | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
@@ -223,6 +226,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     if (!openMenu && !headerMenu) return;
     const handleOutside = (e: MouseEvent) => {
       const target = e.target as Node;
+      if (target instanceof Element && target.closest('[data-toolbar-popover="true"]')) {
+        return;
+      }
       if (openMenu && toolbarRef.current && !toolbarRef.current.contains(target)) {
         setOpenMenu(null);
       }
@@ -818,7 +824,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         >
           {showExtraTools && (<span className="tb-mobile-extra-inline">
           {/* Font Family selector */}
-          <div className="m3-dropdown-anchor">
+          <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
             <button
               type="button"
               className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
@@ -843,40 +849,40 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               />
             </button>
 
-            {openMenu === 'fontFamily' && (
-              <div
-                className="m3-dropdown-menu"
-                style={{ minWidth: 175 }}
-                onMouseDown={(e) => e.preventDefault()}
-              >
-                <div className="m3-dropdown-header">Carattere</div>
-                <div className="m3-dropdown-list">
-                  {FONT_FAMILY_OPTIONS.map((opt) => {
-                    const isSelected = selectionFontFamily === opt.value;
-                    return (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionFontFamily(opt.value);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
-                          {opt.value === defaultNoteFontFamily && (
-                            <span className="m3-dropdown-badge">Default</span>
-                          )}
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
+            <ToolbarPopover
+              open={openMenu === 'fontFamily'}
+              anchorRef={fontFamilyAnchorRef}
+              onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
+              className="m3-dropdown-menu"
+              style={{ minWidth: 175 }}
+            >
+              <div className="m3-dropdown-header">Carattere</div>
+              <div className="m3-dropdown-list">
+                {FONT_FAMILY_OPTIONS.map((opt) => {
+                  const isSelected = selectionFontFamily === opt.value;
+                  return (
+                    <button
+                      key={opt.value}
+                      type="button"
+                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        applySelectionFontFamily(opt.value);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span style={{ fontFamily: opt.cssFamily }}>{opt.label}</span>
+                        {opt.value === defaultNoteFontFamily && (
+                          <span className="m3-dropdown-badge">Default</span>
+                        )}
+                      </span>
+                      {isSelected && <Check size={12} />}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </ToolbarPopover>
           </div>
 
           <span className="tb-divider" />
@@ -892,7 +898,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <Minus size={12} />
           </button>
 
-          <div className="m3-dropdown-anchor">
+          <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
             <button
               type="button"
               className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
@@ -910,42 +916,43 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               />
             </button>
 
-            {openMenu === 'fontSize' && (
-              <div
-                className="m3-dropdown-menu font-size-menu"
-                role="listbox"
-                aria-label="Dimensioni font"
-              >
-                <div className="m3-dropdown-header">Dimensione testo</div>
-                <div className="m3-dropdown-scroll">
-                  {FONT_SIZES.map((sz) => {
-                    const isSelected = selectionFontSize === sz;
-                    return (
-                      <button
-                        key={sz}
-                        type="button"
-                        role="option"
-                        aria-selected={isSelected}
-                        className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          applySelectionFontSize(sz);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <span style={{ fontWeight: 700 }}>{sz}</span>
-                          {sz === defaultNoteFontSize && (
-                            <span className="m3-dropdown-badge">Default</span>
-                          )}
-                        </span>
-                        {isSelected && <Check size={12} />}
-                      </button>
-                    );
-                  })}
-                </div>
+            <ToolbarPopover
+              open={openMenu === 'fontSize'}
+              anchorRef={fontSizeAnchorRef}
+              onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
+              className="m3-dropdown-menu font-size-menu"
+              role="listbox"
+              ariaLabel="Dimensioni font"
+            >
+              <div className="m3-dropdown-header">Dimensione testo</div>
+              <div className="m3-dropdown-scroll">
+                {FONT_SIZES.map((sz) => {
+                  const isSelected = selectionFontSize === sz;
+                  return (
+                    <button
+                      key={sz}
+                      type="button"
+                      role="option"
+                      aria-selected={isSelected}
+                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        applySelectionFontSize(sz);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <span style={{ fontWeight: 700 }}>{sz}</span>
+                        {sz === defaultNoteFontSize && (
+                          <span className="m3-dropdown-badge">Default</span>
+                        )}
+                      </span>
+                      {isSelected && <Check size={12} />}
+                    </button>
+                  );
+                })}
               </div>
-            )}
+            </ToolbarPopover>
           </div>
 
           <button
@@ -961,7 +968,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           <span className="tb-divider" />
 
           {/* Word-style per-selection Line Height (Interlinea) dropdown */}
-          <div className="m3-dropdown-anchor">
+          <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
             <button
               type="button"
               className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
@@ -982,38 +989,39 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               />
             </button>
 
-            {openMenu === 'lineHeight' && (
-              <div
-                className="m3-dropdown-menu line-height-menu"
-                role="listbox"
-                aria-label="Opzioni interlinea"
-              >
-                <div className="m3-dropdown-header">Interlinea selezione</div>
-                {LINE_HEIGHT_OPTIONS.map((opt) => {
-                  const isSelected = selectionLineHeight === opt.value;
-                  return (
-                    <button
-                      key={opt.value}
-                      type="button"
-                      role="option"
-                      aria-selected={isSelected}
-                      className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => {
-                        applySelectionLineHeight(opt.value);
-                        setOpenMenu(null);
-                      }}
-                    >
-                      <span className="m3-dropdown-item-main">
-                        <span>{opt.label}</span>
-                        <span className="m3-dropdown-badge">{opt.value}</span>
-                      </span>
-                      {isSelected && <Check size={12} />}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
+            <ToolbarPopover
+              open={openMenu === 'lineHeight'}
+              anchorRef={lineHeightAnchorRef}
+              onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
+              className="m3-dropdown-menu line-height-menu"
+              role="listbox"
+              ariaLabel="Opzioni interlinea"
+            >
+              <div className="m3-dropdown-header">Interlinea selezione</div>
+              {LINE_HEIGHT_OPTIONS.map((opt) => {
+                const isSelected = selectionLineHeight === opt.value;
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="option"
+                    aria-selected={isSelected}
+                    className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      applySelectionLineHeight(opt.value);
+                      setOpenMenu(null);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>{opt.label}</span>
+                      <span className="m3-dropdown-badge">{opt.value}</span>
+                    </span>
+                    {isSelected && <Check size={12} />}
+                  </button>
+                );
+              })}
+            </ToolbarPopover>
           </div>
 
           <span className="tb-divider" />
@@ -1181,10 +1189,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 if (openMenu === 'dateBlock') {
                   setOpenMenu(null);
                 } else {
-                  if (dateBlockAnchorRef.current) {
-                    const rect = dateBlockAnchorRef.current.getBoundingClientRect();
-                    setDateBlockAlignRight(rect.left + 286 > window.innerWidth - 12);
-                  }
                   setDateBlockDraftIso(todayIso);
                   setDateBlockMonthDate(new Date());
                   setOpenMenu('dateBlock');
@@ -1196,104 +1200,103 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               <span>Data</span>
             </button>
 
-            {openMenu === 'dateBlock' && (
-              <div
-                className={`m3-dropdown-menu date-block-cal-popover ${
-                  dateBlockAlignRight ? 'right-aligned' : ''
-                }`}
-                role="dialog"
-                aria-label="Inserisci blocco data"
-              >
-                <div className="mini-cal-header">
-                  <div className="cal-nav-group">
-                    <button
-                      type="button"
-                      className="icon-btn-sm"
-                      title="Mese precedente"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => setDateBlockMonthDate((d) => subMonths(d, 1))}
-                    >
-                      <ChevronLeft size={15} />
-                    </button>
-                    <span className="cal-month-title">
-                      {format(dateBlockMonthDate, 'MMMM yyyy', { locale: it })}
-                    </span>
-                    <button
-                      type="button"
-                      className="icon-btn-sm"
-                      title="Mese successivo"
-                      onMouseDown={(e) => e.preventDefault()}
-                      onClick={() => setDateBlockMonthDate((d) => addMonths(d, 1))}
-                    >
-                      <ChevronRight size={15} />
-                    </button>
-                  </div>
+            <ToolbarPopover
+              open={openMenu === 'dateBlock'}
+              anchorRef={dateBlockAnchorRef}
+              onClose={() => setOpenMenu((m) => (m === 'dateBlock' ? null : m))}
+              className="m3-dropdown-menu date-block-cal-popover"
+              role="dialog"
+              ariaLabel="Inserisci blocco data"
+            >
+              <div className="mini-cal-header">
+                <div className="cal-nav-group">
                   <button
                     type="button"
-                    className="oggi-btn"
+                    className="icon-btn-sm"
+                    title="Mese precedente"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      setDateBlockDraftIso(todayIso);
-                      setDateBlockMonthDate(new Date());
-                    }}
+                    onClick={() => setDateBlockMonthDate((d) => subMonths(d, 1))}
                   >
-                    Oggi
+                    <ChevronLeft size={15} />
                   </button>
-                </div>
-
-                <div className="cal-weekdays">
-                  {WEEKDAYS_IT.map((d, idx) => (
-                    <span key={idx}>{d}</span>
-                  ))}
-                </div>
-
-                <div className="cal-grid">
-                  {dateBlockMonthDays.map((day) => {
-                    const iso = format(day, 'yyyy-MM-dd');
-                    const isSelected = iso === dateBlockDraftIso;
-                    const isTodayDay = iso === todayIso;
-                    const inMonth = isSameMonth(day, dateBlockMonthDate);
-                    return (
-                      <button
-                        key={iso}
-                        type="button"
-                        className={`cal-day ${!inMonth ? 'other-month' : ''} ${
-                          isTodayDay ? 'is-today' : ''
-                        } ${isSelected ? 'selected' : ''}`}
-                        onMouseDown={(e) => e.preventDefault()}
-                        onClick={() => {
-                          setDateBlockDraftIso(iso);
-                          if (!inMonth) setDateBlockMonthDate(day);
-                        }}
-                        onDoubleClick={() => {
-                          editor?.commands.insertDateSection(iso);
-                          setOpenMenu(null);
-                        }}
-                      >
-                        <span>{format(day, 'd')}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="date-block-cal-footer">
-                  <span className="date-block-cal-selected">
-                    {format(parseISO(dateBlockDraftIso), 'EEE d MMM yyyy', { locale: it })}
+                  <span className="cal-month-title">
+                    {format(dateBlockMonthDate, 'MMMM yyyy', { locale: it })}
                   </span>
                   <button
                     type="button"
-                    className="pill-btn primary date-block-insert-btn"
+                    className="icon-btn-sm"
+                    title="Mese successivo"
                     onMouseDown={(e) => e.preventDefault()}
-                    onClick={() => {
-                      editor?.commands.insertDateSection(dateBlockDraftIso);
-                      setOpenMenu(null);
-                    }}
+                    onClick={() => setDateBlockMonthDate((d) => addMonths(d, 1))}
                   >
-                    <Plus size={13} /> Inserisci box data
+                    <ChevronRight size={15} />
                   </button>
                 </div>
+                <button
+                  type="button"
+                  className="oggi-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    setDateBlockDraftIso(todayIso);
+                    setDateBlockMonthDate(new Date());
+                  }}
+                >
+                  Oggi
+                </button>
               </div>
-            )}
+
+              <div className="cal-weekdays">
+                {WEEKDAYS_IT.map((d, idx) => (
+                  <span key={idx}>{d}</span>
+                ))}
+              </div>
+
+              <div className="cal-grid">
+                {dateBlockMonthDays.map((day) => {
+                  const iso = format(day, 'yyyy-MM-dd');
+                  const isSelected = iso === dateBlockDraftIso;
+                  const isTodayDay = iso === todayIso;
+                  const inMonth = isSameMonth(day, dateBlockMonthDate);
+                  return (
+                    <button
+                      key={iso}
+                      type="button"
+                      className={`cal-day ${!inMonth ? 'other-month' : ''} ${
+                        isTodayDay ? 'is-today' : ''
+                      } ${isSelected ? 'selected' : ''}`}
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={() => {
+                        setDateBlockDraftIso(iso);
+                        if (!inMonth) setDateBlockMonthDate(day);
+                      }}
+                      onDoubleClick={() => {
+                        editor?.commands.insertDateSection(iso);
+                        setOpenMenu(null);
+                      }}
+                    >
+                      <span>{format(day, 'd')}</span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="date-block-cal-footer">
+                <span className="date-block-cal-selected">
+                  {format(parseISO(dateBlockDraftIso), 'EEE d MMM yyyy', { locale: it })}
+                </span>
+                <button
+                  type="button"
+                  className="pill-btn primary date-block-insert-btn"
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    editor?.commands.insertDateSection(dateBlockDraftIso);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <Plus size={13} /> Inserisci box data
+                </button>
+              </div>
+            </ToolbarPopover>
           </div>
 
           <button
