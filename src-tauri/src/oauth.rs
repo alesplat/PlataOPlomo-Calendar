@@ -15,9 +15,32 @@ const GOOGLE_AUTH_URL: &str = "https://accounts.google.com/o/oauth2/v2/auth";
 const GOOGLE_TOKEN_URL: &str = "https://oauth2.googleapis.com/token";
 const GOOGLE_USERINFO_URL: &str = "https://www.googleapis.com/oauth2/v3/userinfo";
 
+const DEFAULT_GOOGLE_CLIENT_ID: &str =
+    "373246705745-6orft54279bn4n01uqvtfac5ql6qkend.apps.googleusercontent.com";
+const DEFAULT_OAUTH_WORKER_URL: &str = "https://giorno-oauth-worker.alesplat98.workers.dev";
+const WORKER_SESSION_PREFIX: &str = "worker:";
+
 const MS_AUTH_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/authorize";
 const MS_TOKEN_URL: &str = "https://login.microsoftonline.com/common/oauth2/v2.0/token";
 const MS_ME_URL: &str = "https://graph.microsoft.com/v1.0/me";
+
+fn resolve_google_client_id(raw: &str) -> String {
+    let trimmed = raw.trim();
+    if trimmed.is_empty() {
+        DEFAULT_GOOGLE_CLIENT_ID.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
+
+fn resolve_oauth_worker_url(raw: &str) -> String {
+    let trimmed = raw.trim().trim_end_matches('/');
+    if trimmed.is_empty() {
+        DEFAULT_OAUTH_WORKER_URL.to_string()
+    } else {
+        trimmed.to_string()
+    }
+}
 
 fn generate_pkce() -> (String, String) {
     let mut bytes = [0u8; 32];
@@ -111,6 +134,13 @@ struct OAuthTokenResponse {
 }
 
 #[derive(Deserialize)]
+struct WorkerTokenResponse {
+    access_token: String,
+    expires_in: Option<i64>,
+    encrypted_session: Option<String>,
+}
+
+#[derive(Deserialize)]
 struct GoogleUserInfo {
     email: Option<String>,
     name: Option<String>,
@@ -128,13 +158,23 @@ struct MicrosoftMe {
 
 pub async fn login_google(db: &Database) -> Result<StoredToken, String> {
     let cfg = db.load_oauth_config()?;
-    if cfg.google_client_id.trim().is_empty() {
-        return Err("Inserisci prima il tuo Google OAuth Client ID nelle Impostazioni OAuth.".to_string());
-    }
+    let client_id = resolve_google_client_id(&cfg.google_client_id);
+    let client_secret = cfg.google_client_secret.trim().to_string();
+    let worker_url = resolve_oauth_worker_url(&cfg.oauth_worker_url);
+    let use_worker = client_secret.is_empty() && !worker_url.is_empty();
 
-    let listener = TcpListener::bind("127.0.0.1:0")
-        .await
-        .map_err(|e| format!("Impossibile avviare il server locale OAuth: {e}"))?;
+    let listener = if use_worker {
+        match TcpListener::bind("127.0.0.1:14285").await {
+            Ok(l) => l,
+            Err(_) => TcpListener::bind("127.0.0.1:0")
+                .await
+                .map_err(|e| format!("Impossibile avviare il server locale OAuth: {e}"))?,
+        }
+    } else {
+        TcpListener::bind("127.0.0.1:0")
+            .await
+            .map_err(|e| format!("Impossibile avviare il server locale OAuth: {e}"))?
+    };
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let redirect_uri = format!("http://127.0.0.1:{port}/callback");
 
@@ -144,7 +184,7 @@ pub async fn login_google(db: &Database) -> Result<StoredToken, String> {
     let mut auth_url = Url::parse(GOOGLE_AUTH_URL).map_err(|e| e.to_string())?;
     auth_url
         .query_pairs_mut()
-        .append_pair("client_id", cfg.google_client_id.trim())
+        .append_pair("client_id", &client_id)
         .append_pair("redirect_uri", &redirect_uri)
         .append_pair("response_type", "code")
         .append_pair(
@@ -161,39 +201,71 @@ pub async fn login_google(db: &Database) -> Result<StoredToken, String> {
         .map_err(|e| format!("Impossibile aprire il browser per l'accesso Google: {e}"))?;
 
     let code = wait_for_oauth_callback(listener, &state).await?;
-
     let client = Client::new();
-    let mut form = vec![
-        ("client_id", cfg.google_client_id.trim().to_string()),
-        ("code", code),
-        ("code_verifier", verifier),
-        ("grant_type", "authorization_code".to_string()),
-        ("redirect_uri", redirect_uri),
-    ];
-    if !cfg.google_client_secret.trim().is_empty() {
-        form.push(("client_secret", cfg.google_client_secret.trim().to_string()));
-    }
 
-    let token_res = client
-        .post(GOOGLE_TOKEN_URL)
-        .form(&form)
-        .send()
-        .await
-        .map_err(|e| format!("Errore scambio token Google: {e}"))?;
+    let (access_token, refresh_token, expires_in) = if use_worker {
+        let token_res = client
+            .post(format!("{worker_url}/oauth/exchange"))
+            .json(&serde_json::json!({
+                "code": code,
+                "redirect_uri": redirect_uri,
+                "code_verifier": verifier,
+            }))
+            .send()
+            .await
+            .map_err(|e| format!("Errore scambio token Google tramite Worker: {e}"))?;
 
-    if !token_res.status().is_success() {
-        let err_body = token_res.text().await.unwrap_or_default();
-        return Err(format!("Scambio token Google fallito: {err_body}"));
-    }
+        if !token_res.status().is_success() {
+            let err_body = token_res.text().await.unwrap_or_default();
+            return Err(format!("Scambio token Google fallito: {err_body}"));
+        }
 
-    let parsed: OAuthTokenResponse = token_res
-        .json()
-        .await
-        .map_err(|e| format!("Risposta token Google non valida: {e}"))?;
+        let parsed: WorkerTokenResponse = token_res
+            .json()
+            .await
+            .map_err(|e| format!("Risposta token Worker non valida: {e}"))?;
+
+        (
+            parsed.access_token,
+            parsed
+                .encrypted_session
+                .map(|s| format!("{WORKER_SESSION_PREFIX}{s}")),
+            parsed.expires_in,
+        )
+    } else {
+        let mut form = vec![
+            ("client_id", client_id),
+            ("code", code),
+            ("code_verifier", verifier),
+            ("grant_type", "authorization_code".to_string()),
+            ("redirect_uri", redirect_uri),
+        ];
+        if !client_secret.is_empty() {
+            form.push(("client_secret", client_secret));
+        }
+
+        let token_res = client
+            .post(GOOGLE_TOKEN_URL)
+            .form(&form)
+            .send()
+            .await
+            .map_err(|e| format!("Errore scambio token Google: {e}"))?;
+
+        if !token_res.status().is_success() {
+            let err_body = token_res.text().await.unwrap_or_default();
+            return Err(format!("Scambio token Google fallito: {err_body}"));
+        }
+
+        let parsed: OAuthTokenResponse = token_res
+            .json()
+            .await
+            .map_err(|e| format!("Risposta token Google non valida: {e}"))?;
+        (parsed.access_token, parsed.refresh_token, parsed.expires_in)
+    };
 
     let profile = match client
         .get(GOOGLE_USERINFO_URL)
-        .bearer_auth(&parsed.access_token)
+        .bearer_auth(&access_token)
         .send()
         .await
     {
@@ -201,11 +273,11 @@ pub async fn login_google(db: &Database) -> Result<StoredToken, String> {
         _ => None,
     };
 
-    let expires_at = Utc::now().timestamp() + parsed.expires_in.unwrap_or(3600) - 60;
+    let expires_at = Utc::now().timestamp() + expires_in.unwrap_or(3600) - 60;
     let stored = StoredToken {
         provider: "google".to_string(),
-        access_token: parsed.access_token,
-        refresh_token: parsed.refresh_token,
+        access_token,
+        refresh_token,
         expires_at,
         user_email: profile.as_ref().and_then(|p| p.email.clone()),
         user_name: profile.as_ref().and_then(|p| p.name.clone()),
@@ -321,10 +393,46 @@ pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<
     let cfg = db.load_oauth_config()?;
     let client = Client::new();
 
+    if provider == "google" {
+        if let Some(encrypted_session) = refresh_token.strip_prefix(WORKER_SESSION_PREFIX) {
+            let worker_url = resolve_oauth_worker_url(&cfg.oauth_worker_url);
+            let res = client
+                .post(format!("{worker_url}/oauth/refresh"))
+                .json(&serde_json::json!({
+                    "encrypted_session": encrypted_session,
+                }))
+                .send()
+                .await
+                .map_err(|e| format!("Errore rinnovo token google tramite Worker: {e}"))?;
+
+            if !res.status().is_success() {
+                let text = res.text().await.unwrap_or_default();
+                return Err(format!("Rinnovo token google fallito: {text}"));
+            }
+
+            let parsed: WorkerTokenResponse = res.json().await.map_err(|e| e.to_string())?;
+            let next_refresh = parsed
+                .encrypted_session
+                .map(|s| format!("{WORKER_SESSION_PREFIX}{s}"))
+                .or(token.refresh_token);
+            let updated = StoredToken {
+                provider: provider.to_string(),
+                access_token: parsed.access_token.clone(),
+                refresh_token: next_refresh,
+                expires_at: Utc::now().timestamp() + parsed.expires_in.unwrap_or(3600) - 60,
+                user_email: token.user_email,
+                user_name: token.user_name,
+                user_avatar: token.user_avatar,
+            };
+            db.save_token(&updated)?;
+            return Ok(parsed.access_token);
+        }
+    }
+
     let (token_url, mut form) = match provider {
         "google" => {
             let mut f = vec![
-                ("client_id", cfg.google_client_id.trim().to_string()),
+                ("client_id", resolve_google_client_id(&cfg.google_client_id)),
                 ("refresh_token", refresh_token),
                 ("grant_type", "refresh_token".to_string()),
             ];

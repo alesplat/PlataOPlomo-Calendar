@@ -1,14 +1,15 @@
 {
   "name": "giorno",
   "private": true,
-  "version": "0.1.0",
+  "version": "1.1.0",
   "description": "Giorno - App desktop leggera per gestire la giornata lavorativa in stile Material 3 Expressive",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc -b && vite build",
     "preview": "vite preview",
-    "tauri": "tauri"
+    "tauri": "tauri",
+    "release:version": "node scripts/set-version.mjs"
   },
   "dependencies": {
     "@tauri-apps/api": "^2.2.0",

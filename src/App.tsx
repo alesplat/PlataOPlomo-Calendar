@@ -932,13 +932,13 @@ export const App: React.FC = () => {
 
   const reloadLocalData = useCallback(async () => {
     await backend.purgeExpiredTrash();
-    const [secList, noteList, cfg, authSt] = await Promise.all([
+    const [secList, noteList, cfg, authSt, ui] = await Promise.all([
       backend.listAllSections(),
       backend.listAllNotes(),
       backend.getOAuthConfig(),
       backend.getAuthStatus(),
+      backend.loadUiSettings(),
     ]);
-    const ui = backend.getUiSettings();
     setAllSections(secList);
     setAllNotes(sortNotesDeterministic(noteList));
     applyUiSettingsToState(ui);

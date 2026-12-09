@@ -87,10 +87,12 @@ impl Database {
         // Safe additive migrations for existing SQLite databases
         let _ = conn.execute("ALTER TABLE sections ADD COLUMN deleted INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE sections ADD COLUMN deleted_at TEXT", []);
+        let _ = conn.execute("ALTER TABLE sections ADD COLUMN environment_id TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN deleted_at TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sort_order INTEGER", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sync_group_id TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN environment_id TEXT", []);
 
         Ok(())
     }
@@ -107,8 +109,8 @@ impl Database {
         if exists == 0 {
             let epoch = "1970-01-01T00:00:00.000Z";
             conn.execute(
-                "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
-                 VALUES (?1, ?2, ?3, 1, 0, ?4, ?4, 0, NULL)",
+                "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at, environment_id)
+                 VALUES (?1, ?2, ?3, 1, 0, ?4, ?4, 0, NULL, NULL)",
                 params!["giornata", "Giornata", "slate", epoch],
             )
             .map_err(|e| e.to_string())?;
@@ -120,7 +122,7 @@ impl Database {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let mut stmt = conn
             .prepare(
-                "SELECT id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at
+                "SELECT id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at, environment_id
                  FROM sections ORDER BY is_default DESC, sort_order ASC, created_at ASC",
             )
             .map_err(|e| e.to_string())?;
@@ -136,6 +138,7 @@ impl Database {
                     updated_at: row.get(6)?,
                     deleted: row.get::<_, i64>(7).unwrap_or(0) != 0,
                     deleted_at: row.get(8).ok().flatten(),
+                    environment_id: row.get(9).ok().flatten(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -156,16 +159,22 @@ impl Database {
         } else {
             section.deleted_at.clone()
         };
+        let env_id = if is_pinned {
+            None
+        } else {
+            section.environment_id.clone()
+        };
         conn.execute(
-            "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)
+            "INSERT INTO sections (id, name, color, is_default, sort_order, created_at, updated_at, deleted, deleted_at, environment_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT(id) DO UPDATE SET
                name = excluded.name,
                color = excluded.color,
                sort_order = excluded.sort_order,
                updated_at = excluded.updated_at,
                deleted = excluded.deleted,
-               deleted_at = excluded.deleted_at",
+               deleted_at = excluded.deleted_at,
+               environment_id = excluded.environment_id",
             params![
                 section.id,
                 section.name,
@@ -175,7 +184,8 @@ impl Database {
                 section.created_at,
                 section.updated_at,
                 if deleted { 1 } else { 0 },
-                deleted_at
+                deleted_at,
+                env_id
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -183,6 +193,7 @@ impl Database {
             is_default: is_pinned,
             deleted,
             deleted_at,
+            environment_id: env_id,
             ..section.clone()
         })
     }
@@ -279,10 +290,10 @@ impl Database {
     pub fn list_notes(&self, include_deleted: bool) -> Result<Vec<Note>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let sql = if include_deleted {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id
              FROM notes ORDER BY created_at DESC, id ASC"
         } else {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id
              FROM notes WHERE deleted = 0 ORDER BY created_at DESC, id ASC"
         };
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -306,6 +317,7 @@ impl Database {
                     deleted: row.get::<_, i64>(10)? != 0,
                     deleted_at: row.get(11).ok().flatten(),
                     pinned: row.get::<_, Option<i64>>(12).ok().flatten().unwrap_or(0) != 0,
+                    environment_id: row.get(13).ok().flatten(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -324,8 +336,8 @@ impl Database {
             .as_ref()
             .and_then(|ev| serde_json::to_string(ev).ok());
         conn.execute(
-            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
+            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
              ON CONFLICT(id) DO UPDATE SET
                section_id = excluded.section_id,
                date_iso = excluded.date_iso,
@@ -337,7 +349,8 @@ impl Database {
                updated_at = excluded.updated_at,
                deleted = excluded.deleted,
                deleted_at = excluded.deleted_at,
-               pinned = excluded.pinned",
+               pinned = excluded.pinned,
+               environment_id = excluded.environment_id",
             params![
                 note.id,
                 note.section_id,
@@ -351,7 +364,8 @@ impl Database {
                 note.updated_at,
                 if note.deleted { 1 } else { 0 },
                 note.deleted_at,
-                if note.pinned { 1 } else { 0 }
+                if note.pinned { 1 } else { 0 },
+                note.environment_id
             ],
         )
         .map_err(|e| e.to_string())?;
@@ -501,6 +515,7 @@ impl Database {
             ("google_client_id", cfg.google_client_id.trim()),
             ("google_client_secret", cfg.google_client_secret.trim()),
             ("microsoft_client_id", cfg.microsoft_client_id.trim()),
+            ("oauth_worker_url", cfg.oauth_worker_url.trim()),
         ];
         for (k, v) in pairs {
             conn.execute(
@@ -528,6 +543,7 @@ impl Database {
                 "google_client_id" => cfg.google_client_id = v,
                 "google_client_secret" => cfg.google_client_secret = v,
                 "microsoft_client_id" => cfg.microsoft_client_id = v,
+                "oauth_worker_url" => cfg.oauth_worker_url = v,
                 _ => {}
             }
         }
@@ -761,6 +777,63 @@ impl Database {
             if local_ui.is_none() || r_updated >= l_updated {
                 let _ = self.save_ui_settings(r_ui);
             }
+        }
+
+        self.build_snapshot()
+    }
+
+    /// Replaces local SQLite contents with the authoritative remote Google Drive snapshot (force-pull).
+    pub fn replace_with_remote_snapshot(&self, remote: &SyncSnapshot) -> Result<SyncSnapshot, String> {
+        {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM notes", [])
+                .map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM sections", [])
+                .map_err(|e| e.to_string())?;
+            conn.execute("DELETE FROM purged_items", [])
+                .map_err(|e| e.to_string())?;
+
+            for sec_id in &remote.purged_section_ids {
+                if sec_id != "giornata" && !sec_id.is_empty() {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'section')",
+                        params![sec_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+            for note_id in &remote.purged_note_ids {
+                if !note_id.is_empty() {
+                    conn.execute(
+                        "INSERT OR IGNORE INTO purged_items (id, kind) VALUES (?1, 'note')",
+                        params![note_id],
+                    )
+                    .map_err(|e| e.to_string())?;
+                }
+            }
+        }
+
+        let purged_sec_set: HashSet<String> = remote.purged_section_ids.iter().cloned().collect();
+        let purged_note_set: HashSet<String> = remote.purged_note_ids.iter().cloned().collect();
+
+        for r_sec in &remote.sections {
+            if purged_sec_set.contains(&r_sec.id) && r_sec.id != "giornata" {
+                continue;
+            }
+            self.upsert_section(r_sec)?;
+        }
+
+        self.seed_default_section()?;
+
+        for r_note in &remote.notes {
+            if purged_note_set.contains(&r_note.id) || purged_sec_set.contains(&r_note.section_id) {
+                continue;
+            }
+            self.upsert_note(r_note)?;
+        }
+
+        if let Some(ref r_ui) = remote.ui_settings {
+            let _ = self.save_ui_settings(r_ui);
         }
 
         self.build_snapshot()

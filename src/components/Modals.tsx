@@ -37,6 +37,9 @@ import {
   Users,
   Pin,
   FileText,
+  Download,
+  ExternalLink,
+  Info,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -53,6 +56,15 @@ import {
   isCalendarEventEnabledInEnvironment,
   resolveCalendarBadge,
 } from '../utils/calendarBadge';
+import { backend, isTauriRuntime } from '../services/backend';
+import {
+  APP_ALL_RELEASES_URL,
+  APP_VERSION,
+  APP_VERSION_LABEL,
+  fetchLatestDesktopRelease,
+  getAppRuntimeChannel,
+  type DesktopReleaseInfo,
+} from '../version';
 import type {
   AuthStatus,
   CalendarEvent,
@@ -1887,6 +1899,54 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [oauthWorkerUrl, setOauthWorkerUrl] = useState(oauthConfig.oauthWorkerUrl || '');
   const [saved, setSaved] = useState(false);
 
+  const isDesktopApp = isTauriRuntime();
+  const runtimeChannel = useMemo(() => getAppRuntimeChannel(), []);
+  const [checkingUpdates, setCheckingUpdates] = useState(false);
+  const [latestRelease, setLatestRelease] = useState<DesktopReleaseInfo | null>(null);
+  const [updateError, setUpdateError] = useState<string | null>(null);
+
+  const checkDesktopUpdates = async () => {
+    if (!isDesktopApp) return;
+    setCheckingUpdates(true);
+    setUpdateError(null);
+    try {
+      const info = await fetchLatestDesktopRelease();
+      setLatestRelease(info);
+    } catch (err) {
+      setUpdateError(
+        err instanceof Error ? err.message : 'Impossibile controllare gli aggiornamenti.'
+      );
+    } finally {
+      setCheckingUpdates(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!isDesktopApp) return;
+    let cancelled = false;
+    setCheckingUpdates(true);
+    fetchLatestDesktopRelease()
+      .then((info) => {
+        if (!cancelled) {
+          setLatestRelease(info);
+          setUpdateError(null);
+        }
+      })
+      .catch((err) => {
+        if (!cancelled) {
+          setUpdateError(
+            err instanceof Error ? err.message : 'Impossibile controllare gli aggiornamenti.'
+          );
+        }
+      })
+      .finally(() => {
+        if (!cancelled) setCheckingUpdates(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isDesktopApp]);
+
   useEffect(() => {
     if (!openPrefMenu) return;
     const onOutside = (e: MouseEvent) => {
@@ -1935,11 +1995,19 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     <div className="modal-overlay" onClick={onClose}>
       <div className="modal-card" onClick={(e) => e.stopPropagation()} style={{ maxWidth: 580 }}>
         <div className="modal-header">
-          <h2 className="modal-title">
-            {activeTab === 'preferences'
-              ? 'Impostazioni'
-              : 'Account, Google Drive & Calendari OAuth'}
-          </h2>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+            <h2 className="modal-title">
+              {activeTab === 'preferences'
+                ? 'Impostazioni'
+                : 'Account, Google Drive & Calendari OAuth'}
+            </h2>
+            <span
+              className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
+              title={`Giorno ${APP_VERSION_LABEL} (${APP_VERSION}) · ${runtimeChannel}`}
+            >
+              {APP_VERSION_LABEL} · {runtimeChannel}
+            </span>
+          </div>
           <button type="button" className="icon-btn-sm" onClick={onClose}>
             <X size={16} />
           </button>
@@ -2434,6 +2502,126 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
             </div>
             </div>
 
+            {/* Version & Desktop Updates */}
+            <div className="settings-section-card">
+              <div className="settings-row">
+                <div className="settings-row-info">
+                  <div className="settings-row-title">
+                    <Info size={14} />
+                    Versione dell&apos;applicazione
+                  </div>
+                  <div className="settings-row-desc">
+                    Giorno <strong>{APP_VERSION_LABEL}</strong> ({APP_VERSION}) ·{' '}
+                    {runtimeChannel === 'Desktop'
+                      ? 'App Desktop Windows'
+                      : runtimeChannel === 'Dev'
+                        ? 'Web App (Anteprima Dev)'
+                        : 'Web App'}
+                  </div>
+                </div>
+                {isDesktopApp && (
+                  <button
+                    type="button"
+                    className="pill-btn tonal"
+                    onClick={checkDesktopUpdates}
+                    disabled={checkingUpdates}
+                  >
+                    <RefreshCw size={12} className={checkingUpdates ? 'spin' : ''} />
+                    {checkingUpdates ? 'Controllo...' : 'Controlla aggiornamenti'}
+                  </button>
+                )}
+              </div>
+
+              {isDesktopApp && (
+                <>
+                  {updateError && (
+                    <div className="error-banner" style={{ margin: 0, fontSize: 12 }}>
+                      {updateError}
+                    </div>
+                  )}
+
+                  {latestRelease && latestRelease.isNewer ? (
+                    <div className="settings-update-banner">
+                      <div style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--text-primary)' }}>
+                        Nuova versione disponibile: {latestRelease.versionLabel}
+                        {latestRelease.name && latestRelease.name !== latestRelease.tagName
+                          ? ` — ${latestRelease.name}`
+                          : ''}
+                      </div>
+                      <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                        Scarica l&apos;installer aggiornato e avvialo per aggiornare Giorno Desktop
+                        mantenendo tutte le note e impostazioni locali.
+                      </div>
+                      <div className="settings-update-actions">
+                        {latestRelease.exeInstallerUrl && (
+                          <button
+                            type="button"
+                            className="pill-btn primary"
+                            onClick={() => backend.openExternalUrl(latestRelease.exeInstallerUrl!)}
+                          >
+                            <Download size={13} />
+                            Scarica installer .exe
+                          </button>
+                        )}
+                        {latestRelease.msiInstallerUrl && (
+                          <button
+                            type="button"
+                            className="pill-btn tonal"
+                            onClick={() => backend.openExternalUrl(latestRelease.msiInstallerUrl!)}
+                          >
+                            <Download size={13} />
+                            Scarica installer .msi
+                          </button>
+                        )}
+                        {latestRelease.portableExeUrl && (
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            onClick={() => backend.openExternalUrl(latestRelease.portableExeUrl!)}
+                          >
+                            <Download size={13} />
+                            .exe portatile
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={() => backend.openExternalUrl(latestRelease.htmlUrl)}
+                        >
+                          <ExternalLink size={12} />
+                          Pagina Release
+                        </button>
+                      </div>
+                    </div>
+                  ) : latestRelease && !latestRelease.isNewer ? (
+                    <div className="settings-update-banner up-to-date">
+                      <div
+                        style={{
+                          display: 'flex',
+                          alignItems: 'center',
+                          justifyContent: 'space-between',
+                          gap: 10,
+                          flexWrap: 'wrap',
+                        }}
+                      >
+                        <span style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
+                          Stai usando l&apos;ultima versione disponibile ({latestRelease.versionLabel}).
+                        </span>
+                        <button
+                          type="button"
+                          className="pill-btn"
+                          onClick={() => backend.openExternalUrl(APP_ALL_RELEASES_URL)}
+                        >
+                          <ExternalLink size={12} />
+                          Tutte le release
+                        </button>
+                      </div>
+                    </div>
+                  ) : null}
+                </>
+              )}
+            </div>
+
             {hasNonDefaultPrefs && (
               <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
                 <button type="button" className="pill-btn" onClick={resetPreferences}>
@@ -2522,7 +2710,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </>
               )}
-              <span>Versione: <code>v6-cloud</code></span>
+              <span>
+                Versione: <code>{APP_VERSION_LABEL} ({runtimeChannel})</code>
+              </span>
             </div>
             {(onForcePushToDrive || onForcePullFromDrive) && (
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6 }}>
@@ -2721,7 +2911,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 <code>
                   {typeof window !== 'undefined' && !('__TAURI_INTERNALS__' in window)
                     ? `${window.location.origin}${window.location.pathname}`
-                    : 'http://127.0.0.1'}
+                    : 'http://127.0.0.1:14285/callback'}
                 </code>
               </span>
               <button type="button" className="pill-btn tonal" onClick={persistConfig} style={{ flexShrink: 0 }}>

@@ -14,6 +14,8 @@ pub struct Section {
     pub deleted: bool,
     #[serde(default)]
     pub deleted_at: Option<String>,
+    #[serde(default)]
+    pub environment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -31,6 +33,35 @@ pub struct CalendarEvent {
     pub attendees: Vec<String>,
     #[serde(default)]
     pub optional_attendees: Vec<String>,
+    #[serde(default)]
+    pub calendar_id: Option<String>,
+    #[serde(default)]
+    pub calendar_name: Option<String>,
+    #[serde(default)]
+    pub calendar_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GoogleCalendarInfo {
+    pub id: String,
+    pub summary: String,
+    #[serde(default)]
+    pub primary: bool,
+    #[serde(default)]
+    pub background_color: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SelectedGoogleCalendar {
+    pub id: String,
+    #[serde(default = "default_google_provider")]
+    pub provider: String,
+}
+
+fn default_google_provider() -> String {
+    "google".to_string()
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,6 +85,8 @@ pub struct Note {
     pub deleted: bool,
     #[serde(default)]
     pub deleted_at: Option<String>,
+    #[serde(default)]
+    pub environment_id: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
@@ -62,6 +95,8 @@ pub struct OAuthConfig {
     pub google_client_id: String,
     pub google_client_secret: String,
     pub microsoft_client_id: String,
+    #[serde(default)]
+    pub oauth_worker_url: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

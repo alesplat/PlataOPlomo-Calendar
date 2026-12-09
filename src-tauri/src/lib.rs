@@ -4,7 +4,10 @@ mod oauth;
 mod sync;
 
 use db::Database;
-use models::{AuthStatus, CalendarEvent, Note, OAuthConfig, Section, SyncResult};
+use models::{
+    AuthStatus, CalendarEvent, GoogleCalendarInfo, Note, OAuthConfig, Section,
+    SelectedGoogleCalendar, SyncResult,
+};
 use std::sync::Arc;
 use tauri::{Manager, State};
 
@@ -14,6 +17,11 @@ struct AppState {
 
 #[tauri::command]
 fn list_sections(state: State<'_, AppState>) -> Result<Vec<Section>, String> {
+    state.db.list_sections()
+}
+
+#[tauri::command]
+fn list_all_sections(state: State<'_, AppState>) -> Result<Vec<Section>, String> {
     state.db.list_sections()
 }
 
@@ -121,8 +129,26 @@ fn logout_provider(state: State<'_, AppState>, provider: String) -> Result<AuthS
 }
 
 #[tauri::command]
-async fn sync_google_drive(state: State<'_, AppState>) -> Result<SyncResult, String> {
-    sync::sync_with_google_drive(&state.db).await
+async fn check_remote_drive_modified_time(
+    state: State<'_, AppState>,
+) -> Result<Option<String>, String> {
+    sync::check_remote_drive_modified_time(&state.db).await
+}
+
+#[tauri::command]
+async fn sync_google_drive(
+    state: State<'_, AppState>,
+    mode: Option<String>,
+) -> Result<SyncResult, String> {
+    let m = mode.as_deref().unwrap_or("normal");
+    sync::sync_with_google_drive(&state.db, m).await
+}
+
+#[tauri::command]
+async fn list_google_calendars(
+    state: State<'_, AppState>,
+) -> Result<Vec<GoogleCalendarInfo>, String> {
+    sync::list_google_calendars(&state.db).await
 }
 
 #[tauri::command]
@@ -130,18 +156,33 @@ async fn fetch_calendar_events(
     state: State<'_, AppState>,
     start_iso: String,
     end_iso: String,
+    selected_google_calendars: Option<Vec<SelectedGoogleCalendar>>,
+    include_teams: Option<bool>,
 ) -> Result<Vec<CalendarEvent>, String> {
     let mut all_events = Vec::new();
-    let g_events = sync::fetch_google_calendar_events(&state.db, &start_iso, &end_iso).await?;
-    let m_events = sync::fetch_microsoft_teams_events(&state.db, &start_iso, &end_iso).await?;
+    let g_events =
+        sync::fetch_google_calendar_events(&state.db, &start_iso, &end_iso, selected_google_calendars)
+            .await?;
     all_events.extend(g_events);
-    all_events.extend(m_events);
+    if include_teams.unwrap_or(true) {
+        let m_events = sync::fetch_microsoft_teams_events(&state.db, &start_iso, &end_iso).await?;
+        all_events.extend(m_events);
+    }
     all_events.sort_by(|a, b| {
         a.date_iso
             .cmp(&b.date_iso)
             .then_with(|| a.start_time.cmp(&b.start_time))
     });
     Ok(all_events)
+}
+
+#[tauri::command]
+fn open_external_url(url: String) -> Result<(), String> {
+    let trimmed = url.trim();
+    if !(trimmed.starts_with("https://") || trimmed.starts_with("http://")) {
+        return Err("URL non valido.".to_string());
+    }
+    opener::open(trimmed).map_err(|e| format!("Impossibile aprire il link nel browser: {e}"))
 }
 
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
@@ -159,6 +200,7 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             list_sections,
+            list_all_sections,
             upsert_section,
             delete_section,
             restore_section,
@@ -179,8 +221,11 @@ pub fn run() {
             login_google,
             login_microsoft,
             logout_provider,
+            check_remote_drive_modified_time,
             sync_google_drive,
-            fetch_calendar_events
+            list_google_calendars,
+            fetch_calendar_events,
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("Errore durante l'avvio di Giorno");

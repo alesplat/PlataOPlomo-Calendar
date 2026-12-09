@@ -541,7 +541,21 @@ function markUiSettingsDirty(): void {
   persistDirtyStore();
 }
 
+let memUiHydrated = false;
+
+function hydrateUiSettingsMirrorIfNeeded(): void {
+  if (memUiHydrated || typeof window === 'undefined') return;
+  memUiHydrated = true;
+  try {
+    const rawUi = localStorage.getItem(LS_UI_SETTINGS);
+    memUiSettings = normalizeUiSettings(rawUi ? JSON.parse(rawUi) : null);
+  } catch {
+    memUiSettings = buildDefaultUiSettings();
+  }
+}
+
 function hydrateWebStoreIfNeeded(): void {
+  hydrateUiSettingsMirrorIfNeeded();
   if (memHydrated || typeof window === 'undefined' || isTauriRuntime()) return;
   memHydrated = true;
 
@@ -555,13 +569,6 @@ function hydrateWebStoreIfNeeded(): void {
   for (const r of Object.values(memDirty.purgedSections)) if (r > maxPersistedRev) maxPersistedRev = r;
   for (const r of Object.values(memDirty.purgedNotes)) if (r > maxPersistedRev) maxPersistedRev = r;
   localRevision = maxPersistedRev + 1;
-
-  try {
-    const rawUi = localStorage.getItem(LS_UI_SETTINGS);
-    memUiSettings = normalizeUiSettings(rawUi ? JSON.parse(rawUi) : null);
-  } catch {
-    memUiSettings = buildDefaultUiSettings();
-  }
 
   const storedSections = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
   const storedNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
@@ -675,6 +682,22 @@ export const backend = {
 
   getUiSettings(): UiSettings {
     hydrateWebStoreIfNeeded();
+    return normalizeUiSettings(memUiSettings);
+  },
+
+  async loadUiSettings(): Promise<UiSettings> {
+    hydrateWebStoreIfNeeded();
+    if (isTauriRuntime()) {
+      try {
+        const stored = await invoke<UiSettings | null>('get_ui_settings');
+        if (stored) {
+          memUiSettings = normalizeUiSettings(stored);
+          persistUiSettingsMirrors(memUiSettings);
+        }
+      } catch {
+        // fallback to localStorage mirror
+      }
+    }
     return normalizeUiSettings(memUiSettings);
   },
 
@@ -1269,7 +1292,16 @@ export const backend = {
   },
 
   async hasRemoteDriveChanged(): Promise<boolean> {
-    if (isTauriRuntime()) return false;
+    if (isTauriRuntime()) {
+      try {
+        const mod = await invoke<string | null>('check_remote_drive_modified_time');
+        if (!mod) return false;
+        if (!lastKnownDriveModifiedTime) return true;
+        return mod !== lastKnownDriveModifiedTime;
+      } catch {
+        return false;
+      }
+    }
     const cfg = await this.getOAuthConfig();
     const meta = await webCheckRemoteDriveModifiedTime(
       cfg.googleClientId,
@@ -1335,6 +1367,7 @@ export const backend = {
 
   async logoutProvider(provider: 'google' | 'microsoft'): Promise<AuthStatus> {
     if (isTauriRuntime()) {
+      lastKnownDriveModifiedTime = null;
       return invoke<AuthStatus>('logout_provider', { provider });
     }
     if (provider === 'google') {
@@ -1358,7 +1391,7 @@ export const backend = {
 
   async syncGoogleDrive(mode: DriveSyncMode = 'normal'): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
-      const res = await invoke<SyncResult>('sync_google_drive');
+      const res = await invoke<SyncResult>('sync_google_drive', { mode });
       try {
         const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
         if (remoteUi) {
@@ -1367,6 +1400,12 @@ export const backend = {
         }
       } catch {
         // ignore if older tauri binary
+      }
+      try {
+        const mod = await invoke<string | null>('check_remote_drive_modified_time');
+        if (mod) lastKnownDriveModifiedTime = mod;
+      } catch {
+        // ignore
       }
       return { ...res, uiSettings: memUiSettings };
     }
@@ -1447,7 +1486,7 @@ export const backend = {
 
   async listGoogleCalendars(): Promise<GoogleCalendarInfo[]> {
     if (isTauriRuntime()) {
-      return [];
+      return invoke<GoogleCalendarInfo[]>('list_google_calendars');
     }
     const cfg = await this.getOAuthConfig();
     return webListGoogleCalendars(cfg.googleClientId, cfg.oauthWorkerUrl || '');
@@ -1469,7 +1508,12 @@ export const backend = {
     const includeTeams = activeEnv ? activeEnv.includeTeams !== false : true;
 
     if (isTauriRuntime()) {
-      const list = await invoke<CalendarEvent[]>('fetch_calendar_events', { startIso, endIso });
+      const list = await invoke<CalendarEvent[]>('fetch_calendar_events', {
+        startIso,
+        endIso,
+        selectedGoogleCalendars: effectiveGoogleCals,
+        includeTeams,
+      });
       return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
     }
     const cfg = await this.getOAuthConfig();
@@ -1482,5 +1526,15 @@ export const backend = {
       effectiveGoogleCals
     );
     return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
+  },
+
+  async openExternalUrl(url: string): Promise<void> {
+    if (isTauriRuntime()) {
+      await invoke<void>('open_external_url', { url });
+      return;
+    }
+    if (typeof window !== 'undefined') {
+      window.open(url, '_blank', 'noopener,noreferrer');
+    }
   },
 };

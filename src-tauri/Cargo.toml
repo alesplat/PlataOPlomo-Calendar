@@ -1,6 +1,6 @@
 [package]
 name = "giorno"
-version = "0.1.0"
+version = "1.1.0"
 description = "Giorno — App desktop Windows per gestire la giornata lavorativa e gli appunti"
 authors = ["Giorno"]
 edition = "2021"
