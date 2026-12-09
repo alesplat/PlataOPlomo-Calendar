@@ -1,8 +1,9 @@
 import React, { useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
-import { ChevronDown, List, X } from 'lucide-react';
+import { Ban, ChevronDown, List } from 'lucide-react';
 import {
   BULLET_STYLE_OPTIONS,
+  getCurrentBulletStyle,
   type BulletStyleKey,
 } from '../extensions/BulletListStyle';
 import { ToolbarPopover } from './ToolbarPopover';
@@ -13,6 +14,71 @@ interface BulletListButtonProps {
   onApplied?: () => void;
 }
 
+const BulletStyleGlyph: React.FC<{ styleKey: BulletStyleKey }> = ({ styleKey }) => {
+  switch (styleKey) {
+    case 'disc':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" fill="currentColor" />
+        </svg>
+      );
+    case 'circle':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <circle cx="12" cy="12" r="5" fill="none" stroke="currentColor" strokeWidth="2.1" />
+        </svg>
+      );
+    case 'square':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <rect x="7.2" y="7.2" width="9.6" height="9.6" rx="1.2" fill="currentColor" />
+        </svg>
+      );
+    case 'dash':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <line
+            x1="5.5"
+            y1="12"
+            x2="18.5"
+            y2="12"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+          />
+        </svg>
+      );
+    case 'arrow':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <path d="M5.5 6.8L19 12L5.5 17.2L8.9 12L5.5 6.8Z" fill="currentColor" />
+        </svg>
+      );
+    case 'diamond':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <polygon points="12,4.5 14.9,7.4 12,10.3 9.1,7.4" fill="currentColor" />
+          <polygon points="16.6,9.1 19.5,12 16.6,14.9 13.7,12" fill="currentColor" />
+          <polygon points="12,13.7 14.9,16.6 12,19.5 9.1,16.6" fill="currentColor" />
+          <polygon points="7.4,9.1 10.3,12 7.4,14.9 4.5,12" fill="currentColor" />
+        </svg>
+      );
+    case 'check':
+      return (
+        <svg viewBox="0 0 24 24" className="bullet-tile-svg" aria-hidden="true">
+          <path
+            d="M5.5 12.6L9.8 16.9L18.6 7.5"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2.4"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+      );
+  }
+};
+
 export const BulletListButton: React.FC<BulletListButtonProps> = ({
   editor,
   iconSize = 14,
@@ -22,15 +88,13 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
   const [lastStyle, setLastStyle] = useState<BulletStyleKey>('disc');
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
-  const ready = Boolean(editor && !editor.isDestroyed);
-  const isBulletActive = ready && editor!.isActive('bulletList');
-  const activeStyle: BulletStyleKey = isBulletActive
-    ? ((editor!.getAttributes('bulletList')?.bulletStyle as BulletStyleKey) || 'disc')
-    : lastStyle;
+  const currentBulletStyle = getCurrentBulletStyle(editor);
+  const isBulletActive = currentBulletStyle !== null;
+  const activeStyle: BulletStyleKey = currentBulletStyle ?? lastStyle;
 
   const handleToggleDefault = () => {
     if (!editor || editor.isDestroyed) return;
-    if (editor.isActive('bulletList')) {
+    if (isBulletActive) {
       editor.chain().focus().toggleBulletList().run();
     } else {
       editor.chain().focus().setBulletListStyle(lastStyle).run();
@@ -48,7 +112,7 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
 
   const handleRemoveBullets = () => {
     if (!editor || editor.isDestroyed) return;
-    if (editor.isActive('bulletList')) {
+    if (isBulletActive) {
       editor.chain().focus().toggleBulletList().run();
     }
     setOpen(false);
@@ -63,10 +127,11 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
           className={`tb-btn tb-split-main ${isBulletActive ? 'active' : ''}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleToggleDefault}
-          title="Elenco puntato (clicca la freccia per scegliere lo stile)"
+          title="Elenco puntato"
         >
           <List size={iconSize} />
         </button>
+        <span className="tb-split-sep" aria-hidden="true" />
         <button
           type="button"
           className={`tb-btn tb-split-caret ${open ? 'active' : ''}`}
@@ -98,19 +163,10 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
                 role="menuitem"
                 className={`bullet-picker-tile ${selected ? 'active' : ''}`}
                 title={opt.label}
+                aria-label={opt.label}
                 onClick={() => handleSelectStyle(opt.key)}
               >
-                <span className="bullet-picker-preview" aria-hidden="true">
-                  <span className="bullet-preview-row">
-                    <span className="bullet-preview-sym">{opt.symbol}</span>
-                    <span className="bullet-preview-bar" />
-                  </span>
-                  <span className="bullet-preview-row">
-                    <span className="bullet-preview-sym">{opt.symbol}</span>
-                    <span className="bullet-preview-bar short" />
-                  </span>
-                </span>
-                <span className="bullet-picker-label">{opt.label}</span>
+                <BulletStyleGlyph styleKey={opt.key} />
               </button>
             );
           })}
@@ -119,12 +175,10 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
             role="menuitem"
             className={`bullet-picker-tile none-tile ${!isBulletActive ? 'muted' : ''}`}
             title="Nessun elenco puntato"
+            aria-label="Nessun elenco puntato"
             onClick={handleRemoveBullets}
           >
-            <span className="bullet-picker-preview none-preview" aria-hidden="true">
-              <X size={16} />
-            </span>
-            <span className="bullet-picker-label">Nessuno</span>
+            <Ban size={18} strokeWidth={2} />
           </button>
         </div>
       </ToolbarPopover>
