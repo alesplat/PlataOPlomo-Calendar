@@ -922,7 +922,17 @@ export async function webSyncGoogleDrive(
     );
   }
   if (!listRes.ok) {
-    throw new Error(`Errore Google Drive (${listRes.status}): ${await listRes.text()}`);
+    const errText = await listRes.text();
+    if (
+      listRes.status === 403 &&
+      (errText.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
+        errText.includes('insufficientPermissions'))
+    ) {
+      throw createAuthExpiredError(
+        'Permessi Google Drive mancanti: riconnetti Google e assicurati di spuntare tutte le caselle dei permessi (Google Drive e Google Calendar) nella schermata di consenso.'
+      );
+    }
+    throw new Error(`Errore Google Drive (${listRes.status}): ${errText}`);
   }
   const listData = (await listRes.json()) as { files?: { id: string; modifiedTime?: string }[] };
   const files = listData.files || [];

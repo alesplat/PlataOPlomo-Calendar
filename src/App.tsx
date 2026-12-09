@@ -2880,7 +2880,8 @@ export const App: React.FC = () => {
         scheduleDriveSync();
       };
 
-      if (note.linkedEvent) {
+      const isGiornataNote = note.sectionId === 'giornata';
+      if (note.linkedEvent && isGiornataNote) {
         const eventId = note.linkedEvent.id;
         const label = note.title.trim() || note.linkedEvent.title || 'Appuntamento';
         setConfirmDialog({
@@ -2901,7 +2902,7 @@ export const App: React.FC = () => {
 
       setConfirmDialog({
         title: 'Spostare la nota nel Cestino?',
-        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà spostata nel Cestino. Potrai recuperarla entro 30 giorni prima della cancellazione automatica.`,
+        message: `La nota «${note.title.trim() || 'Nota senza titolo'}» verrà spostata nel Cestino solo in questa sezione (eventuali copie sincronizzate altrove resteranno intatte). Potrai recuperarla entro 30 giorni.`,
         confirmLabel: 'Sposta nel Cestino',
         onConfirm: trashNoteOnly,
       });

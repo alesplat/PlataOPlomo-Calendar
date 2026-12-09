@@ -41,6 +41,8 @@ import {
   ChevronRight,
   MoreHorizontal,
   SlidersHorizontal,
+  Maximize2,
+  Minimize2,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
@@ -185,7 +187,19 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     return eachDayOfInterval({ start, end });
   }, [dateBlockMonthDate]);
   const [headerMenu, setHeaderMenu] = useState<'move' | 'copy' | 'export' | null>(null);
+  const [isFullscreen, setIsFullscreen] = useState(false);
   const [mobileHeaderActionsOpen, setMobileHeaderActionsOpen] = useState(false);
+
+  useEffect(() => {
+    if (!isFullscreen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsFullscreen(false);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [isFullscreen]);
   const [mobileToolsExpanded, setMobileToolsExpanded] = useState(false);
   const [isMobileViewport, setIsMobileViewport] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.matchMedia('(max-width: 768px)').matches : false
@@ -467,7 +481,15 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const copyTargetSections = [...otherSections, section];
 
   return (
-    <main className="editor-sheet">
+    <>
+      {isFullscreen && (
+        <div
+          className="editor-fullscreen-backdrop"
+          onClick={() => setIsFullscreen(false)}
+          aria-hidden="true"
+        />
+      )}
+      <main className={`editor-sheet ${isFullscreen ? 'editor-sheet-fullscreen' : ''}`}>
       <div className="editor-header">
         <div className="editor-breadcrumb-row">
           <div className="editor-breadcrumb">
@@ -754,9 +776,32 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             />
             <button
               type="button"
+              className={isFullscreen ? 'pill-btn tonal' : 'icon-btn-sm'}
+              style={isFullscreen ? { height: 26, fontSize: 11.5, padding: '0 10px' } : undefined}
+              title={isFullscreen ? 'Esci da tutto schermo (Esc)' : 'Apri nota a tutto schermo'}
+              aria-label={isFullscreen ? 'Esci da tutto schermo' : 'Apri nota a tutto schermo'}
+              onClick={() => {
+                setHeaderMenu(null);
+                setMobileHeaderActionsOpen(false);
+                setIsFullscreen((v) => !v);
+              }}
+            >
+              {isFullscreen ? (
+                <>
+                  <Minimize2 size={12} /> Chiudi tutto schermo
+                </>
+              ) : (
+                <Maximize2 size={13} />
+              )}
+            </button>
+            <button
+              type="button"
               className="icon-btn-sm"
               title="Sposta nota nel Cestino"
-              onClick={() => onRequestDeleteNote(note)}
+              onClick={() => {
+                setIsFullscreen(false);
+                onRequestDeleteNote(note);
+              }}
             >
               <Trash2 size={14} />
             </button>
@@ -798,14 +843,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                       <Video size={11} />
                     )}
                     {badge.label} · {note.linkedEvent.title}
-                    <button
-                      type="button"
-                      title="Scollega appuntamento"
-                      onClick={() => onPatchNote(lockedNoteId, { linkedEvent: null })}
-                      style={{ display: 'inline-flex', marginLeft: 3 }}
-                    >
-                      <X size={11} />
-                    </button>
                   </span>
                 );
               })()}
@@ -1350,7 +1387,8 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
       <div className="editor-body-scroll" ref={bodyScrollRef}>
         <EditorContent editor={editor} />
       </div>
-    </main>
+      </main>
+    </>
   );
 };
 
