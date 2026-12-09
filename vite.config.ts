@@ -6,7 +6,7 @@ export default defineConfig({
   base: './',
   plugins: [react()],
   define: {
-    __APP_VERSION__: JSON.stringify(pkg.version || '1.1.0'),
+    __APP_VERSION__: JSON.stringify(pkg.version || '1.2.0'),
   },
   clearScreen: false,
   server: {

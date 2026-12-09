@@ -73,7 +73,14 @@ pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncRes
         .map_err(|e| format!("Errore connessione Google Drive: {e}"))?;
 
     if !list_res.status().is_success() {
+        let status = list_res.status();
         let err = list_res.text().await.unwrap_or_default();
+        if status.as_u16() == 403
+            && (err.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT")
+                || err.contains("insufficientPermissions"))
+        {
+            return Err("GIORNO_AUTH_EXPIRED: Permessi Google Drive mancanti: riconnetti Google e assicurati di spuntare tutte le caselle dei permessi (Google Drive e Google Calendar) nella schermata di consenso.".to_string());
+        }
         return Err(format!("Errore ricerca file su Google Drive: {err}"));
     }
 
