@@ -7,6 +7,7 @@ import {
   DEFAULT_ENVIRONMENTS,
   isAuthExpiredError,
   isMobileViewport,
+  LS_OFFLINE_OK,
   nextUpdatedAt,
   onExternalStorageChange,
   preloadGoogleIdentityServices,
@@ -123,7 +124,7 @@ export const App: React.FC = () => {
   const [cloudBootError, setCloudBootError] = useState<string | null>(null);
   const [googleSessionExpired, setGoogleSessionExpired] = useState<boolean>(false);
   const [offlineBypass, setOfflineBypass] = useState<boolean>(
-    () => localStorage.getItem('giorno_offline_ok') === '1'
+    () => localStorage.getItem(LS_OFFLINE_OK) === '1'
   );
 
   // Store ALL sections and notes (including trashed ones so Cestino stays in sync)
@@ -967,7 +968,7 @@ export const App: React.FC = () => {
         setAuth(authSt);
 
         if (authSt.google.connected) {
-          localStorage.removeItem('giorno_offline_ok');
+          localStorage.removeItem(LS_OFFLINE_OK);
           setOfflineBypass(false);
           setCloudBootStage('syncing');
           try {
@@ -1011,7 +1012,7 @@ export const App: React.FC = () => {
             }
           }
         } else {
-          if (localStorage.getItem('giorno_offline_ok') === '1') {
+          if (localStorage.getItem(LS_OFFLINE_OK) === '1') {
             await reloadLocalData();
           }
           if (!cancelled) setCloudBootStage('ready');
@@ -3239,7 +3240,7 @@ export const App: React.FC = () => {
     try {
       const st = await backend.loginGoogle();
       setAuth(st);
-      localStorage.removeItem('giorno_offline_ok');
+      localStorage.removeItem(LS_OFFLINE_OK);
       setOfflineBypass(false);
       setCloudBootStage('syncing');
       await runGoogleDriveSync({ force: true });
@@ -3470,7 +3471,7 @@ export const App: React.FC = () => {
           onGoogleLogin={handleLoginGoogle}
           onContinueOffline={async () => {
             backend.seedOfflineDemoIfEmpty();
-            localStorage.setItem('giorno_offline_ok', '1');
+            localStorage.setItem(LS_OFFLINE_OK, '1');
             setOfflineBypass(true);
             await reloadLocalData();
           }}

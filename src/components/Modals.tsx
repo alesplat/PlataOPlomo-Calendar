@@ -56,7 +56,7 @@ import {
   isCalendarEventEnabledInEnvironment,
   resolveCalendarBadge,
 } from '../utils/calendarBadge';
-import { backend, isTauriRuntime } from '../services/backend';
+import { DRIVE_SYNC_FILENAME, backend, isTauriRuntime } from '../services/backend';
 import {
   APP_ALL_RELEASES_URL,
   APP_VERSION,
@@ -2710,6 +2710,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   )}
                 </>
               )}
+              <span>
+                File Drive: <code>{DRIVE_SYNC_FILENAME}</code>
+              </span>
               <span>
                 Versione: <code>{APP_VERSION_LABEL} ({runtimeChannel})</code>
               </span>

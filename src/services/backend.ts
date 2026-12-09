@@ -17,10 +17,12 @@ import type {
   WorkspaceEnvironment,
 } from '../types';
 import {
+  DRIVE_SYNC_FILENAME,
   clearStoredWebToken,
   ensureFreshGoogleToken,
   getStoredWebSession,
   isAuthExpiredError,
+  isDevWebChannel,
   isGoogleTokenNearExpiry,
   preloadGoogleIdentityServices,
   webCheckRemoteDriveModifiedTime,
@@ -33,19 +35,35 @@ import {
   type DriveSyncMode,
 } from './webOAuth';
 
-export { isAuthExpiredError, preloadGoogleIdentityServices, type DriveSyncMode };
+export {
+  DRIVE_SYNC_FILENAME,
+  isAuthExpiredError,
+  isDevWebChannel,
+  preloadGoogleIdentityServices,
+  type DriveSyncMode,
+};
 
 export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
-const LS_SECTIONS = 'giorno_sections_v1';
-const LS_NOTES = 'giorno_notes_v1';
+const STORAGE_PREFIX = isDevWebChannel() ? 'giorno_dev_' : 'giorno_';
+
+const LS_SECTIONS = `${STORAGE_PREFIX}sections_v1`;
+const LS_NOTES = `${STORAGE_PREFIX}notes_v1`;
 const LS_OAUTH_CFG = 'giorno_oauth_cfg_v1';
-const LS_PURGED = 'giorno_purged_ids_v1';
-const LS_UI_SETTINGS = 'giorno_ui_settings_v1';
-const LS_DIRTY_SYNC = 'giorno_dirty_sync_v1';
-const LS_LAST_SYNCED_AT = 'giorno_last_synced_at_v1';
+const LS_PURGED = `${STORAGE_PREFIX}purged_ids_v1`;
+const LS_UI_SETTINGS = `${STORAGE_PREFIX}ui_settings_v1`;
+const LS_DIRTY_SYNC = `${STORAGE_PREFIX}dirty_sync_v1`;
+const LS_LAST_SYNCED_AT = `${STORAGE_PREFIX}last_synced_at_v1`;
+const LS_THEME = `${STORAGE_PREFIX}theme`;
+const LS_SECTION_SORT = `${STORAGE_PREFIX}section_sort_mode`;
+const LS_NOTE_SORT_MODES = `${STORAGE_PREFIX}note_sort_modes_v1`;
+const LS_SIDEBAR_WIDTH = `${STORAGE_PREFIX}sidebar_width`;
+const LS_NOTES_COL_WIDTH = `${STORAGE_PREFIX}notes_col_width`;
+const LS_EVENT_TITLE_OVERRIDES = `${STORAGE_PREFIX}event_title_overrides`;
+const LS_EVENT_TIME_OVERRIDES = `${STORAGE_PREFIX}event_time_overrides`;
+export const LS_OFFLINE_OK = `${STORAGE_PREFIX}offline_ok`;
 
 let lastIssuedTimestampMs = 0;
 
@@ -155,8 +173,8 @@ function buildDefaultUiSettings(): UiSettings {
   let eventTimeOverrides: Record<string, EventTimeOverride> = {};
 
   if (typeof window !== 'undefined') {
-    if (localStorage.getItem('giorno_theme') === 'dark') theme = 'dark';
-    const savedSecSort = localStorage.getItem('giorno_section_sort_mode');
+    if (localStorage.getItem(LS_THEME) === 'dark') theme = 'dark';
+    const savedSecSort = localStorage.getItem(LS_SECTION_SORT);
     if (
       savedSecSort === 'name-asc' ||
       savedSecSort === 'name-desc' ||
@@ -166,23 +184,23 @@ function buildDefaultUiSettings(): UiSettings {
       sectionSortMode = savedSecSort;
     }
     try {
-      const rawNoteSorts = localStorage.getItem('giorno_note_sort_modes_v1');
+      const rawNoteSorts = localStorage.getItem(LS_NOTE_SORT_MODES);
       if (rawNoteSorts) noteSortModesBySection = JSON.parse(rawNoteSorts);
     } catch {
       // ignore
     }
-    const sw = Number(localStorage.getItem('giorno_sidebar_width'));
+    const sw = Number(localStorage.getItem(LS_SIDEBAR_WIDTH));
     if (Number.isFinite(sw) && sw >= 150 && sw <= 360) sidebarWidth = sw;
-    const nw = Number(localStorage.getItem('giorno_notes_col_width'));
+    const nw = Number(localStorage.getItem(LS_NOTES_COL_WIDTH));
     if (Number.isFinite(nw) && nw >= 200 && nw <= 480) notesColWidth = nw;
     try {
-      const rawTitles = localStorage.getItem('giorno_event_title_overrides');
+      const rawTitles = localStorage.getItem(LS_EVENT_TITLE_OVERRIDES);
       if (rawTitles) eventTitleOverrides = JSON.parse(rawTitles);
     } catch {
       // ignore
     }
     try {
-      const rawTimes = localStorage.getItem('giorno_event_time_overrides');
+      const rawTimes = localStorage.getItem(LS_EVENT_TIME_OVERRIDES);
       if (rawTimes) eventTimeOverrides = JSON.parse(rawTimes);
     } catch {
       // ignore
@@ -485,20 +503,20 @@ function persistUiSettingsMirrors(settings: UiSettings): void {
   if (typeof window === 'undefined') return;
   try {
     localStorage.setItem(LS_UI_SETTINGS, JSON.stringify(settings));
-    localStorage.setItem('giorno_theme', settings.theme);
-    localStorage.setItem('giorno_section_sort_mode', settings.sectionSortMode);
+    localStorage.setItem(LS_THEME, settings.theme);
+    localStorage.setItem(LS_SECTION_SORT, settings.sectionSortMode);
     localStorage.setItem(
-      'giorno_note_sort_modes_v1',
+      LS_NOTE_SORT_MODES,
       JSON.stringify(settings.noteSortModesBySection)
     );
-    localStorage.setItem('giorno_sidebar_width', String(settings.sidebarWidth));
-    localStorage.setItem('giorno_notes_col_width', String(settings.notesColWidth));
+    localStorage.setItem(LS_SIDEBAR_WIDTH, String(settings.sidebarWidth));
+    localStorage.setItem(LS_NOTES_COL_WIDTH, String(settings.notesColWidth));
     localStorage.setItem(
-      'giorno_event_title_overrides',
+      LS_EVENT_TITLE_OVERRIDES,
       JSON.stringify(settings.eventTitleOverrides)
     );
     localStorage.setItem(
-      'giorno_event_time_overrides',
+      LS_EVENT_TIME_OVERRIDES,
       JSON.stringify(settings.eventTimeOverrides)
     );
   } catch {
@@ -1327,9 +1345,9 @@ export const backend = {
       localStorage.removeItem(LS_DIRTY_SYNC);
       localStorage.removeItem(LS_LAST_SYNCED_AT);
       localStorage.removeItem(LS_UI_SETTINGS);
-      localStorage.removeItem('giorno_event_title_overrides');
-      localStorage.removeItem('giorno_event_time_overrides');
-      localStorage.removeItem('giorno_offline_ok');
+      localStorage.removeItem(LS_EVENT_TITLE_OVERRIDES);
+      localStorage.removeItem(LS_EVENT_TIME_OVERRIDES);
+      localStorage.removeItem(LS_OFFLINE_OK);
     } catch {
       // ignore storage errors
     }

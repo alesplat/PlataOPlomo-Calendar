@@ -10,7 +10,16 @@ import type {
 
 const LS_GOOGLE_TOKEN = 'giorno_web_google_token_v1';
 const LS_MS_TOKEN = 'giorno_web_ms_token_v1';
-const DRIVE_SYNC_FILENAME = 'giorno-sync.json';
+
+export function isDevWebChannel(): boolean {
+  if (typeof window === 'undefined') return false;
+  if ('__TAURI_INTERNALS__' in window) return false;
+  return /\/dev(\/|$)/i.test(window.location.pathname);
+}
+
+export const DRIVE_SYNC_FILENAME = isDevWebChannel()
+  ? 'giorno-sync-dev.json'
+  : 'giorno-sync.json';
 const DEMO_SEED_IDS = new Set(['progetto-alpha', 'clienti', 'note-welcome-teams']);
 
 export const AUTH_EXPIRED_PREFIX = 'GIORNO_AUTH_EXPIRED:';
