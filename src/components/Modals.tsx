@@ -63,6 +63,8 @@ import { DRIVE_SYNC_FILENAME, backend, isTauriRuntime } from '../services/backen
 import {
   GEMINI_MODELS,
   GROQ_MODELS,
+  listGeminiModels,
+  listGroqModels,
   listOllamaModels,
   loadAiConfig,
   saveAiConfig,
@@ -1921,6 +1923,64 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
   const [ollamaModels, setOllamaModels] = useState<string[]>([]);
   const [loadingOllamaModels, setLoadingOllamaModels] = useState(false);
+  const [geminiModels, setGeminiModels] = useState<Array<{ value: string; label: string }>>([]);
+  const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
+  const [groqModels, setGroqModels] = useState<Array<{ value: string; label: string }>>([]);
+  const [loadingGroqModels, setLoadingGroqModels] = useState(false);
+
+  const handleLoadGeminiModels = async () => {
+    setLoadingGeminiModels(true);
+    setAiTestMsg(null);
+    try {
+      const list = await listGeminiModels(aiConfig.geminiApiKey);
+      setGeminiModels(list);
+      if (list.length > 0 && !list.some((m) => m.value === aiConfig.geminiModel)) {
+        const preferred =
+          list.find((m) => /flash-lite/i.test(m.value)) ||
+          list.find((m) => /flash/i.test(m.value)) ||
+          list[0];
+        setAiConfig((prev) => ({ ...prev, geminiModel: preferred.value }));
+      }
+      setAiTestMsg({
+        ok: true,
+        text: `Caricati ${list.length} modelli Gemini disponibili per la tua chiave.`,
+      });
+    } catch (err) {
+      setAiTestMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setLoadingGeminiModels(false);
+    }
+  };
+
+  const handleLoadGroqModels = async () => {
+    setLoadingGroqModels(true);
+    setAiTestMsg(null);
+    try {
+      const list = await listGroqModels(aiConfig.groqApiKey);
+      setGroqModels(list);
+      if (list.length > 0 && !list.some((m) => m.value === aiConfig.groqModel)) {
+        const preferred =
+          list.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
+          list.find((m) => /llama/i.test(m.value)) ||
+          list[0];
+        setAiConfig((prev) => ({ ...prev, groqModel: preferred.value }));
+      }
+      setAiTestMsg({
+        ok: true,
+        text: `Caricati ${list.length} modelli Groq disponibili per la tua chiave.`,
+      });
+    } catch (err) {
+      setAiTestMsg({
+        ok: false,
+        text: err instanceof Error ? err.message : String(err),
+      });
+    } finally {
+      setLoadingGroqModels(false);
+    }
+  };
 
   const persistAiConfig = () => {
     const clean = saveAiConfig(aiConfig);
@@ -3088,7 +3148,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Modello Groq</label>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Modello Groq
+                    </label>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                      disabled={loadingGroqModels || !aiConfig.groqApiKey.trim()}
+                      onClick={handleLoadGroqModels}
+                    >
+                      <RefreshCw size={11} className={loadingGroqModels ? 'spin' : ''} />
+                      {loadingGroqModels ? 'Caricamento...' : 'Carica modelli disponibili'}
+                    </button>
+                  </div>
                   <select
                     className="settings-select"
                     value={aiConfig.groqModel}
@@ -3096,11 +3177,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       setAiConfig((prev) => ({ ...prev, groqModel: e.target.value }))
                     }
                   >
-                    {GROQ_MODELS.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
+                    {(() => {
+                      const base = groqModels.length > 0 ? groqModels : GROQ_MODELS;
+                      const list = base.some((m) => m.value === aiConfig.groqModel)
+                        ? base
+                        : [{ value: aiConfig.groqModel, label: aiConfig.groqModel }, ...base];
+                      return list.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ));
+                    })()}
                   </select>
                 </div>
               </div>
@@ -3145,7 +3232,28 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </div>
                 </div>
                 <div className="field-group">
-                  <label className="field-label">Modello Gemini</label>
+                  <div
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 8,
+                    }}
+                  >
+                    <label className="field-label" style={{ margin: 0 }}>
+                      Modello Gemini
+                    </label>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                      disabled={loadingGeminiModels || !aiConfig.geminiApiKey.trim()}
+                      onClick={handleLoadGeminiModels}
+                    >
+                      <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
+                      {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
+                    </button>
+                  </div>
                   <select
                     className="settings-select"
                     value={aiConfig.geminiModel}
@@ -3153,11 +3261,17 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       setAiConfig((prev) => ({ ...prev, geminiModel: e.target.value }))
                     }
                   >
-                    {GEMINI_MODELS.map((m) => (
-                      <option key={m.value} value={m.value}>
-                        {m.label}
-                      </option>
-                    ))}
+                    {(() => {
+                      const base = geminiModels.length > 0 ? geminiModels : GEMINI_MODELS;
+                      const list = base.some((m) => m.value === aiConfig.geminiModel)
+                        ? base
+                        : [{ value: aiConfig.geminiModel, label: aiConfig.geminiModel }, ...base];
+                      return list.map((m) => (
+                        <option key={m.value} value={m.value}>
+                          {m.label}
+                        </option>
+                      ));
+                    })()}
                   </select>
                 </div>
               </div>

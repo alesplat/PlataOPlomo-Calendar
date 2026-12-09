@@ -62,11 +62,101 @@ export const GROQ_MODELS: Array<{ value: string; label: string }> = [
 ];
 
 export const GEMINI_MODELS: Array<{ value: string; label: string }> = [
-  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash (Consigliato)' },
-  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite (Veloce)' },
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro (Avanzato)' },
-  { value: 'gemini-2.0-flash', label: 'Gemini 2.0 Flash' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Consigliato)' },
+  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
+  { value: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro (Avanzato)' },
+  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
 ];
+
+export async function listGeminiModels(
+  apiKey: string
+): Promise<Array<{ value: string; label: string }>> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('Inserisci prima la tua Gemini API Key.');
+  const res = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?pageSize=100&key=${encodeURIComponent(key)}`
+  );
+  if (!res.ok) {
+    const errJson = (await res.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(errJson?.error?.message || `Errore caricamento modelli Gemini (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as {
+    models?: Array<{
+      name?: string;
+      displayName?: string;
+      supportedGenerationMethods?: string[];
+    }>;
+  };
+  const out: Array<{ value: string; label: string }> = [];
+  const seen = new Set<string>();
+  for (const m of data.models || []) {
+    const methods = m.supportedGenerationMethods || [];
+    if (!methods.includes('generateContent')) continue;
+    const rawName = (m.name || '').replace(/^models\//, '').trim();
+    if (!rawName || seen.has(rawName)) continue;
+    const lower = rawName.toLowerCase();
+    if (!lower.includes('gemini')) continue;
+    if (
+      lower.includes('embedding') ||
+      lower.includes('tts') ||
+      lower.includes('image') ||
+      lower.includes('audio') ||
+      lower.includes('robotics') ||
+      lower.includes('computer-use')
+    ) {
+      continue;
+    }
+    seen.add(rawName);
+    const label = m.displayName ? `${m.displayName} (${rawName})` : rawName;
+    out.push({ value: rawName, label });
+  }
+  out.sort((a, b) => b.value.localeCompare(a.value));
+  return out;
+}
+
+export async function listGroqModels(
+  apiKey: string
+): Promise<Array<{ value: string; label: string }>> {
+  const key = apiKey.trim();
+  if (!key) throw new Error('Inserisci prima la tua Groq API Key.');
+  const res = await fetch('https://api.groq.com/openai/v1/models', {
+    headers: { Authorization: `Bearer ${key}` },
+  });
+  if (!res.ok) {
+    const errJson = (await res.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(errJson?.error?.message || `Errore caricamento modelli Groq (HTTP ${res.status})`);
+  }
+  const data = (await res.json()) as {
+    data?: Array<{ id?: string; active?: boolean }>;
+  };
+  const out: Array<{ value: string; label: string }> = [];
+  const seen = new Set<string>();
+  for (const m of data.data || []) {
+    if (m.active === false) continue;
+    const id = (m.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    const lower = id.toLowerCase();
+    if (
+      lower.includes('whisper') ||
+      lower.includes('tts') ||
+      lower.includes('guard') ||
+      lower.includes('safeguard') ||
+      lower.includes('orpheus')
+    ) {
+      continue;
+    }
+    seen.add(id);
+    out.push({ value: id, label: id });
+  }
+  out.sort((a, b) => a.value.localeCompare(b.value));
+  return out;
+}
 
 const LS_AI_CONFIG = 'giorno_ai_config_v1';
 
@@ -76,7 +166,7 @@ export function getDefaultAiConfig(): AiConfig {
     groqApiKey: '',
     groqModel: 'llama-3.3-70b-versatile',
     geminiApiKey: '',
-    geminiModel: 'gemini-2.5-flash',
+    geminiModel: 'gemini-3.5-flash-lite',
     ollamaUrl: 'http://localhost:11434',
     ollamaModel: 'llama3.2',
   };
@@ -126,7 +216,7 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
     geminiApiKey: cfg.geminiApiKey.trim(),
-    geminiModel: cfg.geminiModel.trim() || 'gemini-2.5-flash',
+    geminiModel: cfg.geminiModel.trim() || 'gemini-3.5-flash-lite',
     ollamaUrl: (cfg.ollamaUrl.trim() || 'http://localhost:11434').replace(/\/+$/, ''),
     ollamaModel: cfg.ollamaModel.trim() || 'llama3.2',
   };
@@ -409,7 +499,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     if (!apiKey) {
       throw new Error('Inserisci la tua Gemini API Key nelle Impostazioni → AI.');
     }
-    const targetModel = encodeURIComponent(model || 'gemini-2.5-flash');
+    const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
     const res = await fetch(url, {
       method: 'POST',
