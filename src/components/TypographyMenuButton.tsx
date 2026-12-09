@@ -1,5 +1,5 @@
 import React, { useRef, useState } from 'react';
-import { Check, ChevronDown, Minus, Plus } from 'lucide-react';
+import { ArrowUpDown, Check, ChevronDown, Minus, Plus } from 'lucide-react';
 import {
   FONT_FAMILY_OPTIONS,
   FONT_SIZES,
@@ -30,136 +30,63 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
   onChangeFontSize,
   onChangeLineHeight,
 }) => {
-  const [open, setOpen] = useState(false);
-  const anchorRef = useRef<HTMLDivElement | null>(null);
+  const [openMenu, setOpenMenu] = useState<'fontFamily' | 'fontSize' | 'lineHeight' | null>(null);
+  const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
+  const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
+  const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const activeFontOpt =
     FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) || FONT_FAMILY_OPTIONS[0];
   const activeLhOpt =
     LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
 
-  const isCustomized =
-    selectionFontFamily !== baseFontFamily ||
-    selectionFontSize !== baseFontSize ||
-    selectionLineHeight !== baseLineHeight;
-
   return (
-    <div ref={anchorRef} className="m3-dropdown-anchor">
-      <button
-        type="button"
-        className={`m3-dropdown-trigger tb-typo-trigger ${open ? 'open' : ''} ${
-          isCustomized ? 'tonal' : ''
-        }`}
-        aria-label="Tipografia testo (carattere, dimensione, interlinea)"
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        title={`Tipografia: ${activeFontOpt.label} · ${selectionFontSize} px · ${activeLhOpt.label}`}
-        onMouseDown={(e) => e.preventDefault()}
-        onClick={() => setOpen((v) => !v)}
-      >
-        <span className="tb-typo-glyph" style={{ fontFamily: activeFontOpt.cssFamily }}>
-          Aa
-        </span>
-        <span className="tb-typo-size">{selectionFontSize}</span>
-        <ChevronDown size={11} className={`m3-dropdown-chevron ${open ? 'open' : ''}`} />
-      </button>
+    <>
+      {/* Carattere (Font Family) */}
+      <div ref={fontFamilyAnchorRef} className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
+            selectionFontFamily !== baseFontFamily ? 'tonal' : ''
+          }`}
+          aria-label="Carattere testo selezionato"
+          aria-haspopup="listbox"
+          aria-expanded={openMenu === 'fontFamily'}
+          title={`Carattere: ${activeFontOpt.label}`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
+        >
+          <span className="tb-font-label">{activeFontOpt.label}</span>
+          <ChevronDown
+            size={12}
+            className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
+          />
+        </button>
 
-      <ToolbarPopover
-        open={open}
-        anchorRef={anchorRef}
-        onClose={() => setOpen(false)}
-        className="m3-dropdown-menu tb-typo-popover"
-        role="dialog"
-        ariaLabel="Tipografia testo"
-      >
-        {/* Dimensione testo */}
-        <div className="tb-typo-section">
-          <div className="tb-typo-section-head">
-            <span className="m3-dropdown-header" style={{ padding: 0 }}>
-              Dimensione
-            </span>
-            <div className="tb-typo-stepper">
-              <button
-                type="button"
-                className="tb-btn tb-typo-step-btn"
-                title="Riduci dimensione"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onChangeFontSize(selectionFontSize - 2)}
-              >
-                <Minus size={12} />
-              </button>
-              <span className="tb-typo-step-val">{selectionFontSize} px</span>
-              <button
-                type="button"
-                className="tb-btn tb-typo-step-btn"
-                title="Aumenta dimensione"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => onChangeFontSize(selectionFontSize + 2)}
-              >
-                <Plus size={12} />
-              </button>
-            </div>
-          </div>
-          <div className="tb-typo-size-pills">
-            {FONT_SIZES.map((sz) => {
-              const isSelected = selectionFontSize === sz;
-              return (
-                <button
-                  key={sz}
-                  type="button"
-                  className={`tb-typo-pill ${isSelected ? 'active' : ''}`}
-                  title={sz === baseFontSize ? `${sz} px (Default nota)` : `${sz} px`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onChangeFontSize(sz)}
-                >
-                  {sz}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Interlinea */}
-        <div className="tb-typo-section">
-          <div className="m3-dropdown-header" style={{ padding: '0 0 6px' }}>
-            Interlinea
-          </div>
-          <div className="tb-typo-lh-grid">
-            {LINE_HEIGHT_OPTIONS.map((opt) => {
-              const isSelected = selectionLineHeight === opt.value;
-              return (
-                <button
-                  key={opt.value}
-                  type="button"
-                  className={`tb-typo-lh-btn ${isSelected ? 'active' : ''}`}
-                  title={`${opt.label} (${opt.value})`}
-                  onMouseDown={(e) => e.preventDefault()}
-                  onClick={() => onChangeLineHeight(opt.value)}
-                >
-                  {opt.label}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-
-        {/* Carattere */}
-        <div className="tb-typo-section">
-          <div className="m3-dropdown-header" style={{ padding: '0 0 4px' }}>
-            Carattere
-          </div>
-          <div className="m3-dropdown-scroll tb-typo-font-list">
+        <ToolbarPopover
+          open={openMenu === 'fontFamily'}
+          anchorRef={fontFamilyAnchorRef}
+          onClose={() => setOpenMenu((m) => (m === 'fontFamily' ? null : m))}
+          className="m3-dropdown-menu"
+          style={{ minWidth: 180 }}
+          role="listbox"
+          ariaLabel="Carattere"
+        >
+          <div className="m3-dropdown-header">Carattere</div>
+          <div className="m3-dropdown-scroll">
             {FONT_FAMILY_OPTIONS.map((opt) => {
               const isSelected = selectionFontFamily === opt.value;
               return (
                 <button
                   key={opt.value}
                   type="button"
+                  role="option"
+                  aria-selected={isSelected}
                   className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => {
                     onChangeFontFamily(opt.value);
-                    setOpen(false);
+                    setOpenMenu(null);
                   }}
                 >
                   <span className="m3-dropdown-item-main">
@@ -173,8 +100,145 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
               );
             })}
           </div>
-        </div>
-      </ToolbarPopover>
-    </div>
+        </ToolbarPopover>
+      </div>
+
+      <span className="tb-divider" />
+
+      {/* Dimensione carattere (− / valore / +) */}
+      <button
+        type="button"
+        className="tb-btn"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onChangeFontSize(selectionFontSize - 2)}
+        title="Riduci dimensione testo selezionato"
+      >
+        <Minus size={12} />
+      </button>
+
+      <div ref={fontSizeAnchorRef} className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
+          aria-label="Dimensione testo selezionato"
+          aria-haspopup="listbox"
+          aria-expanded={openMenu === 'fontSize'}
+          title="Dimensione testo selezionato"
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
+        >
+          <span>{selectionFontSize}</span>
+          <ChevronDown
+            size={12}
+            className={`m3-dropdown-chevron ${openMenu === 'fontSize' ? 'open' : ''}`}
+          />
+        </button>
+
+        <ToolbarPopover
+          open={openMenu === 'fontSize'}
+          anchorRef={fontSizeAnchorRef}
+          onClose={() => setOpenMenu((m) => (m === 'fontSize' ? null : m))}
+          className="m3-dropdown-menu font-size-menu"
+          role="listbox"
+          ariaLabel="Dimensione testo"
+        >
+          <div className="m3-dropdown-header">Dimensione testo</div>
+          <div className="m3-dropdown-scroll">
+            {FONT_SIZES.map((sz) => {
+              const isSelected = selectionFontSize === sz;
+              return (
+                <button
+                  key={sz}
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                  onMouseDown={(e) => e.preventDefault()}
+                  onClick={() => {
+                    onChangeFontSize(sz);
+                    setOpenMenu(null);
+                  }}
+                >
+                  <span className="m3-dropdown-item-main">
+                    <span style={{ fontWeight: 700 }}>{sz}</span>
+                    {sz === baseFontSize && <span className="m3-dropdown-badge">Default</span>}
+                  </span>
+                  {isSelected && <Check size={12} />}
+                </button>
+              );
+            })}
+          </div>
+        </ToolbarPopover>
+      </div>
+
+      <button
+        type="button"
+        className="tb-btn"
+        onMouseDown={(e) => e.preventDefault()}
+        onClick={() => onChangeFontSize(selectionFontSize + 2)}
+        title="Aumenta dimensione testo selezionato"
+      >
+        <Plus size={12} />
+      </button>
+
+      <span className="tb-divider" />
+
+      {/* Interlinea */}
+      <div ref={lineHeightAnchorRef} className="m3-dropdown-anchor">
+        <button
+          type="button"
+          className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
+            selectionLineHeight !== baseLineHeight ? 'tonal' : ''
+          }`}
+          aria-label="Interlinea righe selezionate"
+          aria-haspopup="listbox"
+          aria-expanded={openMenu === 'lineHeight'}
+          title={`Interlinea: ${activeLhOpt.label} (${activeLhOpt.value})`}
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
+        >
+          <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
+          <span>{activeLhOpt.label}</span>
+          <ChevronDown
+            size={12}
+            className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}
+          />
+        </button>
+
+        <ToolbarPopover
+          open={openMenu === 'lineHeight'}
+          anchorRef={lineHeightAnchorRef}
+          onClose={() => setOpenMenu((m) => (m === 'lineHeight' ? null : m))}
+          className="m3-dropdown-menu line-height-menu"
+          role="listbox"
+          ariaLabel="Interlinea selezione"
+        >
+          <div className="m3-dropdown-header">Interlinea selezione</div>
+          {LINE_HEIGHT_OPTIONS.map((opt) => {
+            const isSelected = selectionLineHeight === opt.value;
+            return (
+              <button
+                key={opt.value}
+                type="button"
+                role="option"
+                aria-selected={isSelected}
+                className={`m3-dropdown-item ${isSelected ? 'active' : ''}`}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  onChangeLineHeight(opt.value);
+                  setOpenMenu(null);
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <span>{opt.label}</span>
+                  <span className="m3-dropdown-badge">{opt.value}</span>
+                </span>
+                {isSelected && <Check size={12} />}
+              </button>
+            );
+          })}
+        </ToolbarPopover>
+      </div>
+    </>
   );
 };
