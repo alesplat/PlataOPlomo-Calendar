@@ -1,8 +1,7 @@
-import React, { useEffect, useMemo, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
   Sparkles,
-  X,
   Settings,
   RefreshCw,
   Check,
@@ -11,6 +10,7 @@ import {
   Wand2,
   Send,
   AlertCircle,
+  ArrowLeft,
 } from 'lucide-react';
 import {
   AI_ACTIONS,
@@ -41,11 +41,14 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   onApplyHtml,
   onBeforeOpen,
 }) => {
+  const triggerRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+
   const [open, setOpen] = useState(false);
   const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
   const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
   const [sourceText, setSourceText] = useState('');
-  const [selectedAction, setSelectedAction] = useState<AiActionId>('rewrite');
+  const [selectedAction, setSelectedAction] = useState<AiActionId | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -53,26 +56,116 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
 
+  const [coords, setCoords] = useState<{
+    top: number;
+    left: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({ top: 0, left: 8, maxHeight: 460, ready: false });
+
   const resultHtml = useMemo(
     () => (resultMarkdown ? markdownToNoteHtml(resultMarkdown) : ''),
     [resultMarkdown]
   );
 
-  const handleOpen = (e: React.MouseEvent) => {
+  const handleToggle = (e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
+    if (open) {
+      setOpen(false);
+      return;
+    }
     onBeforeOpen?.();
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
     setProvider(freshCfg.provider);
     setSourceText(getSourceText());
+    setSelectedAction(null);
+    setCustomPrompt('');
     setError(null);
     setResultMarkdown(null);
     setOpen(true);
   };
 
+  useLayoutEffect(() => {
+    if (!open) {
+      setCoords((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+
+    const updatePosition = () => {
+      const anchor = triggerRef.current;
+      const menu = popoverRef.current;
+      if (!anchor) return;
+
+      const rect = anchor.getBoundingClientRect();
+      const vv = window.visualViewport;
+      const vpWidth = vv ? vv.width : window.innerWidth;
+      const vpHeight = vv ? vv.height : window.innerHeight;
+      const vpOffsetTop = vv ? vv.offsetTop : 0;
+      const vpOffsetLeft = vv ? vv.offsetLeft : 0;
+
+      const margin = 10;
+      const menuRect = menu ? menu.getBoundingClientRect() : null;
+      const menuWidth =
+        menuRect && menuRect.width > 0 ? menuRect.width : Math.min(340, vpWidth - margin * 2);
+      const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 320;
+
+      // Right-align below the trigger button (matches other M3 header dropdowns)
+      const desiredLeft = rect.right - menuWidth;
+      const minLeft = vpOffsetLeft + margin;
+      const maxLeft = Math.max(minLeft, vpOffsetLeft + vpWidth - menuWidth - margin);
+      const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
+
+      const spaceBelow = vpOffsetTop + vpHeight - rect.bottom - margin - 6;
+      const spaceAbove = rect.top - vpOffsetTop - margin - 6;
+
+      let top = rect.bottom + 6;
+      let maxHeight = Math.max(180, Math.floor(spaceBelow));
+
+      if (spaceBelow < Math.min(menuHeight, 260) && spaceAbove > spaceBelow) {
+        maxHeight = Math.max(180, Math.floor(spaceAbove));
+        top = Math.max(vpOffsetTop + margin, rect.top - Math.min(menuHeight, maxHeight) - 6);
+      }
+
+      setCoords({
+        top: Math.round(top),
+        left: Math.round(left),
+        maxHeight,
+        ready: true,
+      });
+    };
+
+    updatePosition();
+    const raf = window.requestAnimationFrame(updatePosition);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && popoverRef.current) {
+      ro = new ResizeObserver(updatePosition);
+      ro.observe(popoverRef.current);
+    }
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('scroll', updatePosition);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('scroll', updatePosition);
+    };
+  }, [open, loading, resultMarkdown, error]);
+
   useEffect(() => {
     if (!open) return;
+    const onOutside = (ev: MouseEvent | TouchEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) return;
+      if (triggerRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      setOpen(false);
+    };
     const onKey = (ev: KeyboardEvent) => {
       if (ev.key === 'Escape') {
         ev.stopPropagation();
@@ -83,9 +176,13 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
       const freshCfg = loadAiConfig();
       setConfig(freshCfg);
     };
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
     document.addEventListener('keydown', onKey);
     window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
     return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
       document.removeEventListener('keydown', onKey);
       window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
     };
@@ -152,24 +249,30 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     <>
       {variant === 'pill' ? (
         <button
+          ref={triggerRef}
           type="button"
-          className="pill-btn ai-trigger-pill"
+          className={`pill-btn ai-trigger-pill ${open ? 'tonal' : ''}`}
           style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
-          title="Assistente AI (Groq, Gemini, Ollama) — Riscrivi, riassumi o estrai attività"
+          title="Assistente AI (Groq / Gemini)"
+          aria-haspopup="menu"
+          aria-expanded={open}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={handleOpen}
+          onClick={handleToggle}
         >
           <Sparkles size={12} />
           AI
         </button>
       ) : (
         <button
+          ref={triggerRef}
           type="button"
-          className="icon-btn-sm ai-trigger-icon"
-          title="Assistente AI (Groq, Gemini, Ollama)"
+          className={`icon-btn-sm ai-trigger-icon ${open ? 'active-tonal' : ''}`}
+          title="Assistente AI (Groq / Gemini)"
           aria-label="Assistente AI"
+          aria-haspopup="menu"
+          aria-expanded={open}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={handleOpen}
+          onClick={handleToggle}
         >
           <Sparkles size={12} />
         </button>
@@ -179,51 +282,33 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
         typeof document !== 'undefined' &&
         createPortal(
           <div
-            className="modal-overlay ai-modal-overlay"
+            ref={popoverRef}
+            data-toolbar-popover="true"
+            className="m3-dropdown-menu ai-popover-menu"
+            role="dialog"
+            aria-label="Menu Assistente AI"
             onMouseDown={(e) => e.stopPropagation()}
-            onClick={() => setOpen(false)}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: coords.top,
+              left: coords.left,
+              right: 'auto',
+              bottom: 'auto',
+              maxHeight: coords.maxHeight,
+              zIndex: 4200,
+              visibility: coords.ready ? 'visible' : 'hidden',
+            }}
           >
-            <div
-              className="modal-card ai-assist-modal"
-              onClick={(e) => e.stopPropagation()}
-            >
-              <div className="modal-header">
-                <div style={{ display: 'flex', alignItems: 'center', gap: 8, minWidth: 0 }}>
-                  <span className="ai-header-icon">
-                    <Sparkles size={15} />
-                  </span>
-                  <div style={{ minWidth: 0 }}>
-                    <h2 className="modal-title" style={{ margin: 0 }}>
-                      Assistente AI
-                    </h2>
-                    <div className="ai-context-subtitle" title={contextLabel}>
-                      {contextLabel}
-                    </div>
-                  </div>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                  <button
-                    type="button"
-                    className="icon-btn-sm"
-                    title="Configura Groq, Gemini o Ollama"
-                    onClick={openAiSettings}
-                  >
-                    <Settings size={15} />
-                  </button>
-                  <button
-                    type="button"
-                    className="icon-btn-sm"
-                    onClick={() => setOpen(false)}
-                  >
-                    <X size={16} />
-                  </button>
-                </div>
+            {/* Compact M3 Popover Header */}
+            <div className="ai-popover-head">
+              <div className="ai-popover-head-left">
+                <Sparkles size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                <span className="ai-popover-title">Assistente AI</span>
               </div>
-
-              {/* Provider switcher */}
-              <div className="ai-provider-bar">
-                <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
-                  {(['groq', 'gemini', 'ollama'] as AiProvider[]).map((p) => {
+              <div className="ai-popover-head-right">
+                <div className="ai-mini-segmented" role="radiogroup" aria-label="Provider AI">
+                  {(['groq', 'gemini'] as AiProvider[]).map((p) => {
                     const ready = isAiProviderReady(config, p);
                     return (
                       <button
@@ -231,103 +316,56 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                         type="button"
                         role="radio"
                         aria-checked={provider === p}
-                        className={`settings-seg-btn ${provider === p ? 'active' : ''}`}
+                        className={`ai-mini-seg-btn ${provider === p ? 'active' : ''}`}
+                        title={`${getProviderDisplayName(p)} · ${getActiveModelName(config, p)}`}
                         onClick={() => {
                           setProvider(p);
                           setError(null);
                         }}
                       >
-                        <span
-                          className={`ai-status-dot ${ready ? 'ready' : ''}`}
-                          title={ready ? 'Configurato' : 'Da configurare'}
-                        />
+                        <span className={`ai-status-dot ${ready ? 'ready' : ''}`} />
                         {getProviderDisplayName(p)}
                       </button>
                     );
                   })}
                 </div>
-                <span className="ai-model-chip" title={`Modello attivo: ${activeModel}`}>
-                  {activeModel}
-                </span>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  style={{ width: 24, height: 24 }}
+                  title="Impostazioni AI (Groq / Gemini)"
+                  onClick={openAiSettings}
+                >
+                  <Settings size={13} />
+                </button>
               </div>
+            </div>
 
+            <div className="ai-popover-body">
               {!providerReady && (
                 <div className="ai-setup-callout">
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 8 }}>
-                    <AlertCircle size={15} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <div style={{ fontSize: 12, lineHeight: 1.45 }}>
-                      <strong>{getProviderDisplayName(provider)}</strong> non è ancora configurato.
-                      {provider === 'ollama'
-                        ? ' Imposta indirizzo e modello locale di Ollama nelle Impostazioni.'
-                        : ' Inserisci la tua API Key gratuita nelle Impostazioni AI.'}
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
+                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                      Inserisci la tua API Key gratuita per{' '}
+                      <strong>{getProviderDisplayName(provider)}</strong> nelle Impostazioni.
                     </div>
                   </div>
                   <button
                     type="button"
                     className="pill-btn primary"
-                    style={{ alignSelf: 'flex-start' }}
+                    style={{ height: 26, fontSize: 11.5, alignSelf: 'flex-start' }}
                     onClick={openAiSettings}
                   >
-                    <Settings size={12} />
+                    <Settings size={11} />
                     Configura {getProviderDisplayName(provider)}
                   </button>
                 </div>
               )}
 
-              {/* Quick actions */}
-              <div className="ai-actions-grid">
-                {AI_ACTIONS.map((act) => (
-                  <button
-                    key={act.id}
-                    type="button"
-                    className={`ai-action-card ${selectedAction === act.id ? 'active' : ''}`}
-                    disabled={loading || !providerReady}
-                    onClick={() => executeAi(act.id)}
-                  >
-                    <span className="ai-action-title">
-                      <Wand2 size={12} />
-                      {act.label}
-                    </span>
-                    <span className="ai-action-desc">{act.shortDesc}</span>
-                  </button>
-                ))}
-              </div>
-
-              {/* Custom prompt */}
-              <form
-                className="ai-custom-prompt-row"
-                onSubmit={(e) => {
-                  e.preventDefault();
-                  if (!customPrompt.trim() || loading || !providerReady) return;
-                  executeAi('custom', customPrompt);
-                }}
-              >
-                <input
-                  type="text"
-                  className="text-input"
-                  placeholder="Oppure scrivi una richiesta libera (es. trasforma in email, traduci in inglese)..."
-                  value={customPrompt}
-                  onChange={(e) => {
-                    setCustomPrompt(e.target.value);
-                    if (e.target.value.trim()) setSelectedAction('custom');
-                  }}
-                />
-                <button
-                  type="submit"
-                  className="pill-btn primary"
-                  disabled={loading || !providerReady || !customPrompt.trim()}
-                >
-                  <Send size={12} />
-                  Invia
-                </button>
-              </form>
-
-              {error && <div className="error-banner" style={{ margin: 0 }}>{error}</div>}
-
-              {/* Loading or Result preview */}
               {loading ? (
                 <div className="ai-loading-box">
-                  <RefreshCw size={15} className="spin" />
+                  <RefreshCw size={14} className="spin" />
                   <span>
                     Elaborazione con {getProviderDisplayName(provider)} ({activeModel})...
                   </span>
@@ -335,24 +373,35 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
               ) : resultMarkdown ? (
                 <div className="ai-result-card">
                   <div className="ai-result-header">
-                    <span>Anteprima risultato</span>
-                    <div style={{ display: 'flex', gap: 6 }}>
+                    <button
+                      type="button"
+                      className="ai-back-btn"
+                      onClick={() => {
+                        setResultMarkdown(null);
+                        setSelectedAction(null);
+                        setError(null);
+                      }}
+                    >
+                      <ArrowLeft size={12} />
+                      Azioni
+                    </button>
+                    <div style={{ display: 'flex', gap: 4 }}>
                       <button
                         type="button"
                         className="pill-btn"
-                        style={{ height: 26, fontSize: 11.5 }}
+                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
                         onClick={handleCopyResult}
                       >
-                        {copiedResult ? <Check size={12} /> : <Copy size={12} />}
+                        {copiedResult ? <Check size={11} /> : <Copy size={11} />}
                         {copiedResult ? 'Copiato' : 'Copia'}
                       </button>
                       <button
                         type="button"
                         className="pill-btn"
-                        style={{ height: 26, fontSize: 11.5 }}
-                        onClick={() => executeAi(selectedAction)}
+                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                        onClick={() => executeAi(selectedAction || 'rewrite')}
                       >
-                        <RefreshCw size={12} />
+                        <RefreshCw size={11} />
                         Rigenera
                       </button>
                     </div>
@@ -365,39 +414,96 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                     <button
                       type="button"
                       className="pill-btn tonal"
+                      style={{ height: 28, fontSize: 11.5 }}
                       onClick={() => handleApply('append')}
                     >
-                      <CornerDownRight size={13} />
+                      <CornerDownRight size={12} />
                       Inserisci sotto
                     </button>
                     <button
                       type="button"
                       className="pill-btn primary"
+                      style={{ height: 28, fontSize: 11.5 }}
                       onClick={() => handleApply('replace')}
                     >
-                      <Check size={13} />
-                      Sostituisci contenuto
+                      <Check size={12} />
+                      Sostituisci
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="ai-footer-hint">
-                  <span>
-                    {sourceText.trim()
-                      ? `Testo rilevato: ${sourceText.trim().length} caratteri.`
-                      : 'Nessun testo presente: puoi comunque usare una richiesta libera per generare contenuto.'}
-                  </span>
-                  <button
-                    type="button"
-                    className="pill-btn"
-                    style={{ height: 26, fontSize: 11.5 }}
-                    disabled={!sourceText.trim()}
-                    onClick={handleCopyForCopilot}
-                    title="Copia prompt + testo negli appunti per incollarlo su Copilot aziendale o altra AI"
+                <>
+                  {/* Uniform M3 action list — NO option pre-selected */}
+                  <div className="ai-popover-actions" role="menu">
+                    {AI_ACTIONS.map((act) => (
+                      <button
+                        key={act.id}
+                        type="button"
+                        role="menuitem"
+                        className={`m3-dropdown-item ai-popover-action-item ${
+                          selectedAction === act.id ? 'active' : ''
+                        }`}
+                        disabled={!providerReady}
+                        onClick={() => executeAi(act.id)}
+                      >
+                        <span className="ai-popover-action-icon">
+                          <Wand2 size={13} />
+                        </span>
+                        <span className="ai-popover-action-text">
+                          <span className="ai-popover-action-label">{act.label}</span>
+                          <span className="ai-popover-action-desc">{act.shortDesc}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  {/* Custom prompt inline */}
+                  <form
+                    className="ai-custom-prompt-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!customPrompt.trim() || !providerReady) return;
+                      executeAi('custom', customPrompt);
+                    }}
                   >
-                    {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
-                    {copiedPrompt ? 'Prompt copiato!' : 'Copia prompt (Copilot)'}
-                  </button>
+                    <input
+                      type="text"
+                      className="text-input ai-popover-input"
+                      placeholder="Richiesta libera (es. trasforma in email)..."
+                      value={customPrompt}
+                      onChange={(e) => setCustomPrompt(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="icon-btn-sm ai-send-btn"
+                      title="Invia richiesta personalizzata"
+                      disabled={!providerReady || !customPrompt.trim()}
+                    >
+                      <Send size={13} />
+                    </button>
+                  </form>
+
+                  <div className="ai-popover-foot">
+                    <span className="ai-model-inline" title={`Modello attivo: ${activeModel}`}>
+                      {activeModel}
+                    </span>
+                    <button
+                      type="button"
+                      className="ai-copilot-copy-btn"
+                      disabled={!sourceText.trim()}
+                      onClick={handleCopyForCopilot}
+                      title="Copia prompt + testo per incollarlo su Copilot aziendale"
+                    >
+                      {copiedPrompt ? <Check size={11} /> : <Copy size={11} />}
+                      {copiedPrompt ? 'Copiato!' : 'Copia per Copilot'}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {error && (
+                <div className="error-banner" style={{ margin: 0, fontSize: 11.5, padding: '8px 10px' }}>
+                  {error}
                 </div>
               )}
             </div>

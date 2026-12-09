@@ -1,7 +1,4 @@
-import { invoke } from '@tauri-apps/api/core';
-import { isTauriRuntime } from './backend';
-
-export type AiProvider = 'groq' | 'gemini' | 'ollama';
+export type AiProvider = 'groq' | 'gemini';
 
 export interface AiConfig {
   provider: AiProvider;
@@ -9,8 +6,6 @@ export interface AiConfig {
   groqModel: string;
   geminiApiKey: string;
   geminiModel: string;
-  ollamaUrl: string;
-  ollamaModel: string;
 }
 
 export type AiActionId = 'rewrite' | 'grammar' | 'summarize' | 'todos' | 'custom';
@@ -32,21 +27,21 @@ export const AI_ACTIONS: AiActionPreset[] = [
   },
   {
     id: 'grammar',
-    label: 'Correggi forma e grammatica',
-    shortDesc: 'Corregge refusi senza stravolgere',
+    label: 'Correggi grammatica',
+    shortDesc: 'Sistema refusi senza stravolgere',
     instruction:
       'Correggi esclusivamente ortografia, grammatica, punteggiatura e fluidità delle frasi, mantenendo invariati tono, struttura e contenuti.',
   },
   {
     id: 'summarize',
     label: 'Riassumi in punti',
-    shortDesc: 'Sintesi chiara con elenco puntato',
+    shortDesc: 'Sintesi chiara ad elenco puntato',
     instruction:
       'Riassumi il testo in modo sintetico e chiaro utilizzando un elenco puntato (- ) con i concetti chiave e le decisioni emerse.',
   },
   {
     id: 'todos',
-    label: 'Estrai attività / TODO',
+    label: 'Estrai TODO',
     shortDesc: 'Crea una checklist operativa',
     instruction:
       'Estrai tutte le azioni, attività da fare, scadenze e follow-up dal testo sotto forma di checklist Markdown usando esattamente "- [ ] " all\'inizio di ogni riga.',
@@ -82,7 +77,9 @@ export async function listGeminiModels(
     const errJson = (await res.json().catch(() => null)) as {
       error?: { message?: string };
     } | null;
-    throw new Error(errJson?.error?.message || `Errore caricamento modelli Gemini (HTTP ${res.status})`);
+    throw new Error(
+      errJson?.error?.message || `Errore caricamento modelli Gemini (HTTP ${res.status})`
+    );
   }
   const data = (await res.json()) as {
     models?: Array<{
@@ -130,7 +127,9 @@ export async function listGroqModels(
     const errJson = (await res.json().catch(() => null)) as {
       error?: { message?: string };
     } | null;
-    throw new Error(errJson?.error?.message || `Errore caricamento modelli Groq (HTTP ${res.status})`);
+    throw new Error(
+      errJson?.error?.message || `Errore caricamento modelli Groq (HTTP ${res.status})`
+    );
   }
   const data = (await res.json()) as {
     data?: Array<{ id?: string; active?: boolean }>;
@@ -167,8 +166,6 @@ export function getDefaultAiConfig(): AiConfig {
     groqModel: 'llama-3.3-70b-versatile',
     geminiApiKey: '',
     geminiModel: 'gemini-3.5-flash-lite',
-    ollamaUrl: 'http://localhost:11434',
-    ollamaModel: 'llama3.2',
   };
 }
 
@@ -180,7 +177,7 @@ export function loadAiConfig(): AiConfig {
     if (!raw) return defaults;
     const parsed = JSON.parse(raw) as Partial<AiConfig>;
     const provider: AiProvider =
-      parsed.provider === 'gemini' || parsed.provider === 'ollama' || parsed.provider === 'groq'
+      parsed.provider === 'gemini' || parsed.provider === 'groq'
         ? parsed.provider
         : defaults.provider;
     return {
@@ -196,14 +193,6 @@ export function loadAiConfig(): AiConfig {
         typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
           ? parsed.geminiModel.trim()
           : defaults.geminiModel,
-      ollamaUrl:
-        typeof parsed.ollamaUrl === 'string' && parsed.ollamaUrl.trim()
-          ? parsed.ollamaUrl.trim().replace(/\/+$/, '')
-          : defaults.ollamaUrl,
-      ollamaModel:
-        typeof parsed.ollamaModel === 'string' && parsed.ollamaModel.trim()
-          ? parsed.ollamaModel.trim()
-          : defaults.ollamaModel,
     };
   } catch {
     return defaults;
@@ -212,13 +201,11 @@ export function loadAiConfig(): AiConfig {
 
 export function saveAiConfig(cfg: AiConfig): AiConfig {
   const clean: AiConfig = {
-    provider: cfg.provider,
+    provider: cfg.provider === 'gemini' ? 'gemini' : 'groq',
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
     geminiApiKey: cfg.geminiApiKey.trim(),
     geminiModel: cfg.geminiModel.trim() || 'gemini-3.5-flash-lite',
-    ollamaUrl: (cfg.ollamaUrl.trim() || 'http://localhost:11434').replace(/\/+$/, ''),
-    ollamaModel: cfg.ollamaModel.trim() || 'llama3.2',
   };
   if (typeof window !== 'undefined') {
     try {
@@ -232,21 +219,15 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
 
 export function isAiProviderReady(cfg: AiConfig, provider: AiProvider = cfg.provider): boolean {
   if (provider === 'groq') return Boolean(cfg.groqApiKey.trim());
-  if (provider === 'gemini') return Boolean(cfg.geminiApiKey.trim());
-  if (provider === 'ollama') return Boolean(cfg.ollamaUrl.trim() && cfg.ollamaModel.trim());
-  return false;
+  return Boolean(cfg.geminiApiKey.trim());
 }
 
 export function getProviderDisplayName(provider: AiProvider): string {
-  if (provider === 'groq') return 'Groq';
-  if (provider === 'gemini') return 'Gemini';
-  return 'Ollama';
+  return provider === 'groq' ? 'Groq' : 'Gemini';
 }
 
 export function getActiveModelName(cfg: AiConfig, provider: AiProvider = cfg.provider): string {
-  if (provider === 'groq') return cfg.groqModel;
-  if (provider === 'gemini') return cfg.geminiModel;
-  return cfg.ollamaModel;
+  return provider === 'groq' ? cfg.groqModel : cfg.geminiModel;
 }
 
 export function htmlToPlainText(html: string): string {
@@ -256,7 +237,6 @@ export function htmlToPlainText(html: string): string {
   }
   const container = document.createElement('div');
   container.innerHTML = html;
-  // Convert task items & list items into readable lines
   container.querySelectorAll('li[data-type="taskItem"]').forEach((li) => {
     const checked = li.getAttribute('data-checked') === 'true';
     const prefix = checked ? '[x] ' : '[ ] ';
@@ -311,7 +291,6 @@ export function markdownToNoteHtml(markdown: string): string {
       continue;
     }
 
-    // Task list item: - [ ] or - [x] or * [ ]
     const taskMatch = line.match(/^[-*]\s+\[([ xX])\]\s+(.+)$/);
     if (taskMatch) {
       if (listMode !== 'task') {
@@ -326,7 +305,6 @@ export function markdownToNoteHtml(markdown: string): string {
       continue;
     }
 
-    // Bullet list item
     const ulMatch = line.match(/^[-*•]\s+(.+)$/);
     if (ulMatch) {
       if (listMode !== 'ul') {
@@ -338,7 +316,6 @@ export function markdownToNoteHtml(markdown: string): string {
       continue;
     }
 
-    // Ordered list item
     const olMatch = line.match(/^\d+[.)]\s+(.+)$/);
     if (olMatch) {
       if (listMode !== 'ol') {
@@ -352,7 +329,6 @@ export function markdownToNoteHtml(markdown: string): string {
 
     closeList();
 
-    // Headings
     const hMatch = line.match(/^(#{1,3})\s+(.+)$/);
     if (hMatch) {
       const level = Math.min(3, hMatch[1].length);
@@ -378,49 +354,12 @@ export function buildInstructionForAction(action: AiActionId, customPrompt?: str
 }
 
 export function buildCopilotPrompt(
-  action: AiActionId,
+  action: AiActionId | null,
   sourceText: string,
   customPrompt?: string
 ): string {
-  const instr = buildInstructionForAction(action, customPrompt);
+  const instr = buildInstructionForAction(action || 'rewrite', customPrompt);
   return `${instr}\n\n---\n${sourceText.trim()}`;
-}
-
-async function ollamaFetchJson(
-  url: string,
-  method: 'GET' | 'POST',
-  bodyObj?: unknown
-): Promise<unknown> {
-  const bodyStr = bodyObj !== undefined ? JSON.stringify(bodyObj) : undefined;
-  if (isTauriRuntime()) {
-    const raw = await invoke<string>('ollama_request', {
-      url,
-      method,
-      body: bodyStr ?? null,
-    });
-    return JSON.parse(raw);
-  }
-  const res = await fetch(url, {
-    method,
-    headers: bodyStr ? { 'Content-Type': 'application/json' } : undefined,
-    body: bodyStr,
-  });
-  if (!res.ok) {
-    const errText = await res.text().catch(() => '');
-    throw new Error(`Ollama HTTP ${res.status}: ${errText || res.statusText}`);
-  }
-  return res.json();
-}
-
-export async function listOllamaModels(ollamaUrl: string): Promise<string[]> {
-  const base = (ollamaUrl || 'http://localhost:11434').trim().replace(/\/+$/, '');
-  const data = (await ollamaFetchJson(`${base}/api/tags`, 'GET')) as {
-    models?: Array<{ name?: string }>;
-  };
-  const names = (data.models || [])
-    .map((m) => (m.name || '').trim())
-    .filter(Boolean);
-  return Array.from(new Set(names));
 }
 
 export interface RunAiTransformParams {
@@ -445,7 +384,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
 
   const instruction = buildInstructionForAction(action, customPrompt);
   const systemPrompt =
-    'Sei un assistente integrato nell\'app di appunti Giorno. ' +
+    "Sei un assistente integrato nell'app di appunti Giorno. " +
     'Rispondi nella stessa lingua del testo (di default italiano). ' +
     'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
     'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';
@@ -494,79 +433,50 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     return text;
   }
 
-  if (provider === 'gemini') {
-    const apiKey = config.geminiApiKey.trim();
-    if (!apiKey) {
-      throw new Error('Inserisci la tua Gemini API Key nelle Impostazioni → AI.');
-    }
-    const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
-    const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const res = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        systemInstruction: {
-          parts: [{ text: systemPrompt }],
-        },
-        contents: [
-          {
-            role: 'user',
-            parts: [{ text: userMessage }],
-          },
-        ],
-        generationConfig: {
-          temperature: 0.35,
-        },
-      }),
-    });
-    if (!res.ok) {
-      const errJson = (await res.json().catch(() => null)) as {
-        error?: { message?: string };
-      } | null;
-      throw new Error(
-        errJson?.error?.message ||
-          `Errore Gemini API (HTTP ${res.status}). Verifica API Key e modello.`
-      );
-    }
-    const data = (await res.json()) as {
-      candidates?: Array<{
-        content?: { parts?: Array<{ text?: string }> };
-      }>;
-    };
-    const text = (data.candidates?.[0]?.content?.parts || [])
-      .map((p) => p.text || '')
-      .join('')
-      .trim();
-    if (!text) throw new Error('Gemini ha restituito una risposta vuota.');
-    return text;
+  const apiKey = config.geminiApiKey.trim();
+  if (!apiKey) {
+    throw new Error('Inserisci la tua Gemini API Key nelle Impostazioni → AI.');
   }
-
-  // Ollama (local)
-  const base = (config.ollamaUrl || 'http://localhost:11434').trim().replace(/\/+$/, '');
-  const targetModel = model || 'llama3.2';
-  try {
-    const data = (await ollamaFetchJson(`${base}/api/chat`, 'POST', {
-      model: targetModel,
-      stream: false,
-      messages: [
-        { role: 'system', content: systemPrompt },
-        { role: 'user', content: userMessage },
+  const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
+  const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const res = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: {
+        parts: [{ text: systemPrompt }],
+      },
+      contents: [
+        {
+          role: 'user',
+          parts: [{ text: userMessage }],
+        },
       ],
-    })) as { message?: { content?: string }; response?: string };
-    const text = (data.message?.content || data.response || '').trim();
-    if (!text) throw new Error('Ollama ha restituito una risposta vuota.');
-    return text;
-  } catch (err) {
-    const msg = err instanceof Error ? err.message : String(err);
-    if (msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
-      throw new Error(
-        isTauriRuntime()
-          ? `Impossibile raggiungere Ollama su ${base}. Verifica che Ollama sia avviato.`
-          : `Impossibile raggiungere Ollama su ${base} dal browser (assicurati che Ollama sia avviato con OLLAMA_ORIGINS=* oppure usa l'app Desktop).`
-      );
-    }
-    throw new Error(msg);
+      generationConfig: {
+        temperature: 0.35,
+      },
+    }),
+  });
+  if (!res.ok) {
+    const errJson = (await res.json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    throw new Error(
+      errJson?.error?.message ||
+        `Errore Gemini API (HTTP ${res.status}). Verifica API Key e modello.`
+    );
   }
+  const data = (await res.json()) as {
+    candidates?: Array<{
+      content?: { parts?: Array<{ text?: string }> };
+    }>;
+  };
+  const text = (data.candidates?.[0]?.content?.parts || [])
+    .map((p) => p.text || '')
+    .join('')
+    .trim();
+  if (!text) throw new Error('Gemini ha restituito una risposta vuota.');
+  return text;
 }
 
 export async function testAiConnection(config: AiConfig): Promise<string> {

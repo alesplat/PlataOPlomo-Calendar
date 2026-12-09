@@ -65,7 +65,6 @@ import {
   GROQ_MODELS,
   listGeminiModels,
   listGroqModels,
-  listOllamaModels,
   loadAiConfig,
   saveAiConfig,
   testAiConnection,
@@ -1914,15 +1913,13 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [oauthWorkerUrl, setOauthWorkerUrl] = useState(oauthConfig.oauthWorkerUrl || '');
   const [saved, setSaved] = useState(false);
 
-  // AI settings state (Groq, Gemini, Ollama)
+  // AI settings state (Groq & Gemini)
   const [aiConfig, setAiConfig] = useState<AiConfig>(() => loadAiConfig());
   const [showGroqKey, setShowGroqKey] = useState(false);
   const [showGeminiKey, setShowGeminiKey] = useState(false);
   const [aiSaved, setAiSaved] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [ollamaModels, setOllamaModels] = useState<string[]>([]);
-  const [loadingOllamaModels, setLoadingOllamaModels] = useState(false);
   const [geminiModels, setGeminiModels] = useState<Array<{ value: string; label: string }>>([]);
   const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
   const [groqModels, setGroqModels] = useState<Array<{ value: string; label: string }>>([]);
@@ -2005,31 +2002,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
       });
     } finally {
       setAiTesting(false);
-    }
-  };
-
-  const handleLoadOllamaModels = async () => {
-    setLoadingOllamaModels(true);
-    setAiTestMsg(null);
-    try {
-      const list = await listOllamaModels(aiConfig.ollamaUrl);
-      setOllamaModels(list);
-      if (list.length > 0 && !list.includes(aiConfig.ollamaModel)) {
-        setAiConfig((prev) => ({ ...prev, ollamaModel: list[0] }));
-      }
-      if (list.length === 0) {
-        setAiTestMsg({
-          ok: false,
-          text: 'Nessun modello trovato su Ollama. Scaricane uno con "ollama pull llama3.2".',
-        });
-      }
-    } catch (err) {
-      setAiTestMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setLoadingOllamaModels(false);
     }
   };
 
@@ -2135,7 +2107,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 ? 'Impostazioni'
                 : activeTab === 'account'
                   ? 'Account, Google Drive & Calendari OAuth'
-                  : 'Assistente AI (Groq, Gemini, Ollama)'}
+                  : 'Assistente AI (Groq & Gemini)'}
             </h2>
             <span
               className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
@@ -3088,7 +3060,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     [
                       { id: 'groq', label: 'Groq' },
                       { id: 'gemini', label: 'Gemini' },
-                      { id: 'ollama', label: 'Ollama' },
                     ] as Array<{ id: AiProvider; label: string }>
                   ).map((p) => (
                     <button
@@ -3273,77 +3244,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       ));
                     })()}
                   </select>
-                </div>
-              </div>
-            )}
-
-            {aiConfig.provider === 'ollama' && (
-              <div className="settings-section-card">
-                <div className="settings-row-info">
-                  <div className="settings-row-title">Ollama (AI 100% locale e gratuita)</div>
-                  <div className="settings-row-desc">
-                    Nessun dato lascia il tuo PC. Funziona subito sull&apos;app Desktop Windows; dal
-                    browser richiede Ollama avviato con <code>OLLAMA_ORIGINS=*</code>.
-                  </div>
-                </div>
-                <div className="field-group">
-                  <label className="field-label">Indirizzo Ollama locale</label>
-                  <input
-                    className="text-input"
-                    placeholder="http://localhost:11434"
-                    value={aiConfig.ollamaUrl}
-                    onChange={(e) =>
-                      setAiConfig((prev) => ({ ...prev, ollamaUrl: e.target.value }))
-                    }
-                  />
-                </div>
-                <div className="field-group">
-                  <div
-                    style={{
-                      display: 'flex',
-                      alignItems: 'center',
-                      justifyContent: 'space-between',
-                      gap: 8,
-                    }}
-                  >
-                    <label className="field-label" style={{ margin: 0 }}>
-                      Modello Ollama
-                    </label>
-                    <button
-                      type="button"
-                      className="pill-btn"
-                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
-                      disabled={loadingOllamaModels}
-                      onClick={handleLoadOllamaModels}
-                    >
-                      <RefreshCw size={11} className={loadingOllamaModels ? 'spin' : ''} />
-                      {loadingOllamaModels ? 'Caricamento...' : 'Carica modelli installati'}
-                    </button>
-                  </div>
-                  {ollamaModels.length > 0 ? (
-                    <select
-                      className="settings-select"
-                      value={aiConfig.ollamaModel}
-                      onChange={(e) =>
-                        setAiConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))
-                      }
-                    >
-                      {ollamaModels.map((m) => (
-                        <option key={m} value={m}>
-                          {m}
-                        </option>
-                      ))}
-                    </select>
-                  ) : (
-                    <input
-                      className="text-input"
-                      placeholder="es. llama3.2, gemma3, qwen2.5, mistral..."
-                      value={aiConfig.ollamaModel}
-                      onChange={(e) =>
-                        setAiConfig((prev) => ({ ...prev, ollamaModel: e.target.value }))
-                      }
-                    />
-                  )}
                 </div>
               </div>
             )}

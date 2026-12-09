@@ -185,42 +185,6 @@ fn open_external_url(url: String) -> Result<(), String> {
     opener::open(trimmed).map_err(|e| format!("Impossibile aprire il link nel browser: {e}"))
 }
 
-#[tauri::command]
-async fn ollama_request(
-    url: String,
-    method: String,
-    body: Option<String>,
-) -> Result<String, String> {
-    let trimmed = url.trim();
-    let is_local = trimmed.starts_with("http://localhost:")
-        || trimmed.starts_with("http://127.0.0.1:")
-        || trimmed.starts_with("http://localhost/")
-        || trimmed.starts_with("http://127.0.0.1/");
-    if !is_local {
-        return Err("Ollama locale supporta solo indirizzi http://localhost o http://127.0.0.1.".to_string());
-    }
-    let client = reqwest::Client::new();
-    let req = if method.eq_ignore_ascii_case("POST") {
-        let mut r = client.post(trimmed).header("Content-Type", "application/json");
-        if let Some(b) = body {
-            r = r.body(b);
-        }
-        r
-    } else {
-        client.get(trimmed)
-    };
-    let res = req
-        .send()
-        .await
-        .map_err(|e| format!("Impossibile connettersi a Ollama locale ({trimmed}): {e}"))?;
-    let status = res.status();
-    let text = res.text().await.unwrap_or_default();
-    if !status.is_success() {
-        return Err(format!("Ollama HTTP {}: {}", status.as_u16(), text));
-    }
-    Ok(text)
-}
-
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     tauri::Builder::default()
@@ -261,8 +225,7 @@ pub fn run() {
             sync_google_drive,
             list_google_calendars,
             fetch_calendar_events,
-            open_external_url,
-            ollama_request
+            open_external_url
         ])
         .run(tauri::generate_context!())
         .expect("Errore durante l'avvio di Giorno");
