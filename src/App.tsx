@@ -45,7 +45,6 @@ import {
   SettingsModal,
   type SettingsModalTab,
 } from './components/Modals';
-import { resolveFontFamilyCss } from './extensions/editorExtensions';
 import {
   eventIdBelongsToCalendar,
   isCalendarEventEnabledInEnvironment,
@@ -745,7 +744,8 @@ export const App: React.FC = () => {
     document.documentElement.setAttribute('data-theme', theme);
   }, [theme]);
 
-  // Apply UI font scale & default note typography CSS variables
+  // Apply UI font scale on root (per-note typography is applied individually per note so
+  // changing default font/size/line-height in Settings never alters already existing notes)
   useEffect(() => {
     const root = document.documentElement;
     if (uiFontScale === 'default') {
@@ -753,20 +753,7 @@ export const App: React.FC = () => {
     } else {
       root.setAttribute('data-ui-scale', uiFontScale);
     }
-    const gapByLh: Record<string, string> = {
-      '1.2': '4px',
-      '1.5': '8px',
-      '1.85': '12px',
-      '2.15': '16px',
-    };
-    root.style.setProperty('--note-default-font-size', `${defaultNoteFontSize}px`);
-    root.style.setProperty(
-      '--note-default-font-family',
-      resolveFontFamilyCss(defaultNoteFontFamily)
-    );
-    root.style.setProperty('--note-default-line-height', defaultNoteLineHeight);
-    root.style.setProperty('--note-default-p-gap', gapByLh[defaultNoteLineHeight] || '4px');
-  }, [uiFontScale, defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight]);
+  }, [uiFontScale]);
 
   // Preload Google Identity Services script eagerly so user-gesture token renewal is synchronous
   useEffect(() => {
@@ -875,31 +862,75 @@ export const App: React.FC = () => {
     [scheduleDriveSync]
   );
 
+  const freezeLegacyTypographyInState = useCallback(
+    (defaults: {
+      defaultFontSize?: number;
+      defaultFontFamily?: string;
+      defaultLineHeight?: string;
+    }) => {
+      let anyChanged = false;
+      const nextNotes = allNotesRef.current.map((n) => {
+        let changed = false;
+        const copy: Note = { ...n };
+        if (defaults.defaultFontSize !== undefined && copy.defaultFontSize == null) {
+          copy.defaultFontSize = defaults.defaultFontSize;
+          changed = true;
+        }
+        if (defaults.defaultFontFamily !== undefined && copy.defaultFontFamily == null) {
+          copy.defaultFontFamily = defaults.defaultFontFamily;
+          changed = true;
+        }
+        if (defaults.defaultLineHeight !== undefined && copy.defaultLineHeight == null) {
+          copy.defaultLineHeight = defaults.defaultLineHeight;
+          changed = true;
+        }
+        if (changed) {
+          anyChanged = true;
+          copy.updatedAt = nextUpdatedAt(copy.updatedAt);
+          return copy;
+        }
+        return n;
+      });
+      if (anyChanged) {
+        allNotesRef.current = nextNotes;
+        setAllNotes(nextNotes);
+      }
+      void backend.freezeLegacyNotesTypography(defaults);
+    },
+    []
+  );
+
   const handleChangeDefaultNoteFontSize = useCallback(
     (nextSize: number) => {
+      if (nextSize === defaultNoteFontSize) return;
+      freezeLegacyTypographyInState({ defaultFontSize: defaultNoteFontSize });
       setDefaultNoteFontSize(nextSize);
       backend.patchUiSettings({ defaultNoteFontSize: nextSize });
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [defaultNoteFontSize, freezeLegacyTypographyInState, scheduleDriveSync]
   );
 
   const handleChangeDefaultNoteFontFamily = useCallback(
     (nextFamily: string) => {
+      if (nextFamily === defaultNoteFontFamily) return;
+      freezeLegacyTypographyInState({ defaultFontFamily: defaultNoteFontFamily });
       setDefaultNoteFontFamily(nextFamily);
       backend.patchUiSettings({ defaultNoteFontFamily: nextFamily });
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [defaultNoteFontFamily, freezeLegacyTypographyInState, scheduleDriveSync]
   );
 
   const handleChangeDefaultNoteLineHeight = useCallback(
     (nextLineHeight: string) => {
+      if (nextLineHeight === defaultNoteLineHeight) return;
+      freezeLegacyTypographyInState({ defaultLineHeight: defaultNoteLineHeight });
       setDefaultNoteLineHeight(nextLineHeight);
       backend.patchUiSettings({ defaultNoteLineHeight: nextLineHeight });
       scheduleDriveSync();
     },
-    [scheduleDriveSync]
+    [defaultNoteLineHeight, freezeLegacyTypographyInState, scheduleDriveSync]
   );
 
   const startPaneResize = useCallback(
@@ -1654,6 +1685,9 @@ export const App: React.FC = () => {
         contentHtml: '',
         linkedEvent: linkedEvent || null,
         sortOrder: isPinnedSection(activeSection) ? undefined : minOrder - 1,
+        defaultFontSize: defaultNoteFontSize,
+        defaultFontFamily: defaultNoteFontFamily,
+        defaultLineHeight: defaultNoteLineHeight,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -1669,7 +1703,15 @@ export const App: React.FC = () => {
       await backend.upsertNote(newNote);
       scheduleDriveSync();
     },
-    [activeSection, activeEnvironment.id, selectedDateIso, scheduleDriveSync]
+    [
+      activeSection,
+      activeEnvironment.id,
+      selectedDateIso,
+      defaultNoteFontSize,
+      defaultNoteFontFamily,
+      defaultNoteLineHeight,
+      scheduleDriveSync,
+    ]
   );
 
   const handleSortNotes = useCallback(
@@ -1930,6 +1972,9 @@ export const App: React.FC = () => {
         contentHtml,
         linkedEvent: null,
         syncGroupId: null,
+        defaultFontSize: sourceNote.defaultFontSize ?? defaultNoteFontSize,
+        defaultFontFamily: sourceNote.defaultFontFamily ?? defaultNoteFontFamily,
+        defaultLineHeight: sourceNote.defaultLineHeight ?? defaultNoteLineHeight,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -1952,7 +1997,13 @@ export const App: React.FC = () => {
       showToast(`Nuova nota creata in «${targetSec.name}» con il box data spostato`);
       scheduleDriveSync();
     },
-    [scheduleDriveSync, showToast]
+    [
+      defaultNoteFontSize,
+      defaultNoteFontFamily,
+      defaultNoteLineHeight,
+      scheduleDriveSync,
+      showToast,
+    ]
   );
 
   // Copy/Duplicate Note as a live-synced copy (editing any copy keeps all copies aligned)
@@ -1976,6 +2027,9 @@ export const App: React.FC = () => {
         contentHtml: sourceNote.contentHtml,
         linkedEvent: sourceNote.linkedEvent ? { ...sourceNote.linkedEvent } : null,
         syncGroupId: groupId,
+        defaultFontSize: sourceNote.defaultFontSize ?? defaultNoteFontSize,
+        defaultFontFamily: sourceNote.defaultFontFamily ?? defaultNoteFontFamily,
+        defaultLineHeight: sourceNote.defaultLineHeight ?? defaultNoteLineHeight,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -2012,7 +2066,13 @@ export const App: React.FC = () => {
       await backend.upsertNote(copiedNote);
       scheduleDriveSync();
     },
-    [scheduleDriveSync, showToast]
+    [
+      defaultNoteFontSize,
+      defaultNoteFontFamily,
+      defaultNoteLineHeight,
+      scheduleDriveSync,
+      showToast,
+    ]
   );
 
   // Copy a Giornata note into an existing note inside a custom section as a live-synced DateSectionBlock
@@ -2102,6 +2162,9 @@ export const App: React.FC = () => {
         contentHtml,
         linkedEvent: null,
         syncGroupId: null,
+        defaultFontSize: defaultNoteFontSize,
+        defaultFontFamily: defaultNoteFontFamily,
+        defaultLineHeight: defaultNoteLineHeight,
         createdAt: now,
         updatedAt: now,
         deleted: false,
@@ -2134,7 +2197,13 @@ export const App: React.FC = () => {
       showToast(`Nuova nota creata in «${targetSec.name}» con box data sincronizzato`);
       scheduleDriveSync();
     },
-    [scheduleDriveSync, showToast]
+    [
+      defaultNoteFontSize,
+      defaultNoteFontFamily,
+      defaultNoteLineHeight,
+      scheduleDriveSync,
+      showToast,
+    ]
   );
 
   const openLinkSyncForNote = useCallback((note: Note) => {
@@ -2517,6 +2586,9 @@ export const App: React.FC = () => {
           contentHtml,
           linkedEvent: null,
           syncGroupId: null,
+          defaultFontSize: defaultNoteFontSize,
+          defaultFontFamily: defaultNoteFontFamily,
+          defaultLineHeight: defaultNoteLineHeight,
           createdAt: now,
           updatedAt: now,
           deleted: false,
@@ -2555,6 +2627,9 @@ export const App: React.FC = () => {
           contentHtml: detail.contentHtml || '',
           linkedEvent: resolveBlockLinkedEvent(detail),
           syncGroupId: groupId,
+          defaultFontSize: defaultNoteFontSize,
+          defaultFontFamily: defaultNoteFontFamily,
+          defaultLineHeight: defaultNoteLineHeight,
           createdAt: now,
           updatedAt: now,
           deleted: false,
@@ -2634,6 +2709,9 @@ export const App: React.FC = () => {
           contentHtml,
           linkedEvent: null,
           syncGroupId: null,
+          defaultFontSize: defaultNoteFontSize,
+          defaultFontFamily: defaultNoteFontFamily,
+          defaultLineHeight: defaultNoteLineHeight,
           createdAt: now,
           updatedAt: now,
           deleted: false,
@@ -2720,7 +2798,16 @@ export const App: React.FC = () => {
       window.removeEventListener('giorno:jump-sync-note', onJumpSyncNote);
       window.removeEventListener('giorno:date-block-unlinked', onDateBlockUnlinked);
     };
-  }, [activeSection.id, resolvedActiveNoteId, handleJumpToNote, scheduleDriveSync, showToast]);
+  }, [
+    activeSection.id,
+    resolvedActiveNoteId,
+    defaultNoteFontSize,
+    defaultNoteFontFamily,
+    defaultNoteLineHeight,
+    handleJumpToNote,
+    scheduleDriveSync,
+    showToast,
+  ]);
 
   // Move Note to Trash (with confirmation; for calendar-imported notes ask whether to clear content only or remove the whole calendar block)
   const handleRequestDeleteNote = useCallback(

@@ -1043,6 +1043,72 @@ export const backend = {
     return primaryNote;
   },
 
+  /**
+   * Freezes the previous global typography default onto any existing notes that do not
+   * yet store their own per-note base typography, so changing default font/size/line-height
+   * in Settings only affects newly created notes from this point forward.
+   */
+  async freezeLegacyNotesTypography(defaults: {
+    defaultFontSize?: number;
+    defaultFontFamily?: string;
+    defaultLineHeight?: string;
+  }): Promise<void> {
+    if (isTauriRuntime()) {
+      return enqueueTauriWrite(async () => {
+        const all = await this.listAllNotes();
+        for (const n of all) {
+          let changed = false;
+          const next: Note = { ...n };
+          if (defaults.defaultFontSize !== undefined && next.defaultFontSize == null) {
+            next.defaultFontSize = defaults.defaultFontSize;
+            changed = true;
+          }
+          if (defaults.defaultFontFamily !== undefined && next.defaultFontFamily == null) {
+            next.defaultFontFamily = defaults.defaultFontFamily;
+            changed = true;
+          }
+          if (defaults.defaultLineHeight !== undefined && next.defaultLineHeight == null) {
+            next.defaultLineHeight = defaults.defaultLineHeight;
+            changed = true;
+          }
+          if (changed) {
+            next.updatedAt = nextUpdatedAt(next.updatedAt);
+            await invoke<Note>('upsert_note', { note: next });
+          }
+        }
+      });
+    }
+
+    hydrateWebStoreIfNeeded();
+    const touchedIds: string[] = [];
+    memNotes = memNotes.map((n) => {
+      let changed = false;
+      const next: Note = { ...n };
+      if (defaults.defaultFontSize !== undefined && next.defaultFontSize == null) {
+        next.defaultFontSize = defaults.defaultFontSize;
+        changed = true;
+      }
+      if (defaults.defaultFontFamily !== undefined && next.defaultFontFamily == null) {
+        next.defaultFontFamily = defaults.defaultFontFamily;
+        changed = true;
+      }
+      if (defaults.defaultLineHeight !== undefined && next.defaultLineHeight == null) {
+        next.defaultLineHeight = defaults.defaultLineHeight;
+        changed = true;
+      }
+      if (changed) {
+        next.updatedAt = nextUpdatedAt(next.updatedAt);
+        touchedIds.push(next.id);
+        return next;
+      }
+      return n;
+    });
+    if (touchedIds.length > 0) {
+      markNotesDirty(touchedIds);
+      flushNotesToStorage();
+    }
+  },
+
   async saveNotesOrder(orderedNotes: Note[]): Promise<void> {
     if (isTauriRuntime()) {
       await Promise.all(orderedNotes.map((note) => invoke<Note>('upsert_note', { note })));

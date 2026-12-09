@@ -2465,7 +2465,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <div className="settings-row-title">Carattere (font) predefinito</div>
                       <div className="settings-row-desc">
-                        Stile del carattere applicato di default a tutte le note
+                        Stile del carattere applicato di default alle nuove note
                       </div>
                     </div>
                   </div>
@@ -2550,7 +2550,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <div className="settings-row-title">Dimensione font delle note</div>
                       <div className="settings-row-desc">
-                        Dimensione base applicata al testo di tutte le note
+                        Dimensione base applicata al testo delle nuove note
                       </div>
                     </div>
                   </div>
@@ -2620,7 +2620,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <div className="settings-row-title">Interlinea predefinita delle note</div>
                       <div className="settings-row-desc">
-                        Spaziatura tra righe e paragrafi di tutte le note
+                        Spaziatura tra righe e paragrafi per le nuove note
                       </div>
                     </div>
                   </div>

@@ -96,6 +96,26 @@ export const LINE_HEIGHT_OPTIONS: LineHeightOption[] = [
   { value: '2.15', label: 'Doppia' },
 ];
 
+export const PARAGRAPH_GAP_BY_LINE_HEIGHT: Record<string, string> = {
+  '1.2': '4px',
+  '1.5': '8px',
+  '1.85': '12px',
+  '2.15': '16px',
+};
+
+export function buildNoteTypographyVars(
+  fontSize: number,
+  fontFamily: string,
+  lineHeight: string
+): Record<string, string> {
+  return {
+    '--note-default-font-size': `${fontSize}px`,
+    '--note-default-font-family': resolveFontFamilyCss(fontFamily),
+    '--note-default-line-height': lineHeight,
+    '--note-default-p-gap': PARAGRAPH_GAP_BY_LINE_HEIGHT[lineHeight] || '4px',
+  };
+}
+
 const SmartTaskItem = TaskItem.extend({
   addKeyboardShortcuts() {
     return {

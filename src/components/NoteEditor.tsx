@@ -53,6 +53,7 @@ import {
   FONT_SIZES,
   INCONSOLATA_FONT_FAMILY,
   LINE_HEIGHT_OPTIONS,
+  buildNoteTypographyVars,
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
   insertCodeBoxIntoEditor,
@@ -152,9 +153,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   sections,
   allNotes,
   availableGoogleCalendars = [],
-  defaultNoteFontSize,
-  defaultNoteFontFamily,
-  defaultNoteLineHeight,
+  defaultNoteFontSize: globalDefaultFontSize,
+  defaultNoteFontFamily: globalDefaultFontFamily,
+  defaultNoteLineHeight: globalDefaultLineHeight,
   autoFocusTitle = false,
   onConsumeFocusTitle,
   searchJumpTarget = null,
@@ -168,6 +169,11 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   onOpenLinkSync,
   onRequestDeleteNote,
 }) => {
+  // Per-note base typography so changing global defaults in Settings never alters existing notes
+  const defaultNoteFontSize = note.defaultFontSize ?? globalDefaultFontSize;
+  const defaultNoteFontFamily = note.defaultFontFamily ?? globalDefaultFontFamily;
+  const defaultNoteLineHeight = note.defaultLineHeight ?? globalDefaultLineHeight;
+
   // Locked note ID for the entire lifecycle of this keyed instance
   const lockedNoteId = note.id;
   const initialContentRef = useRef<string>(note.contentHtml || '');
@@ -455,15 +461,16 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const applySelectionFontFamily = (nextFamily: string) => {
     setSelectionFontFamily(nextFamily);
     if (!editor) return;
-    const isDefault = nextFamily === defaultNoteFontFamily || nextFamily === DEFAULT_FONT_FAMILY;
+    const isDefault = nextFamily === defaultNoteFontFamily;
+    const resolvedVal = nextFamily === DEFAULT_FONT_FAMILY ? 'var(--font-sans)' : nextFamily;
     if (hasMultiSelection(editor)) {
-      setFontFamilyAcrossSelections(editor, isDefault ? null : nextFamily);
+      setFontFamilyAcrossSelections(editor, isDefault ? null : resolvedVal);
       return;
     }
     if (isDefault) {
       editor.chain().focus().unsetFontFamily().run();
     } else {
-      editor.chain().focus().setFontFamily(nextFamily).run();
+      editor.chain().focus().setFontFamily(resolvedVal).run();
     }
   };
 
@@ -1390,8 +1397,18 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         </div>
       </div>
 
-      {/* Rich Text Body — inherits user-configured default font-size & line-height */}
-      <div className="editor-body-scroll" ref={bodyScrollRef}>
+      {/* Rich Text Body — uses this note's own base font, size & line-height */}
+      <div
+        className="editor-body-scroll"
+        ref={bodyScrollRef}
+        style={
+          buildNoteTypographyVars(
+            defaultNoteFontSize,
+            defaultNoteFontFamily,
+            defaultNoteLineHeight
+          ) as React.CSSProperties
+        }
+      >
         <EditorContent editor={editor} />
       </div>
       </main>

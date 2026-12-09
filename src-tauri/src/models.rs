@@ -87,6 +87,12 @@ pub struct Note {
     pub deleted_at: Option<String>,
     #[serde(default)]
     pub environment_id: Option<String>,
+    #[serde(default)]
+    pub default_font_size: Option<i64>,
+    #[serde(default)]
+    pub default_font_family: Option<String>,
+    #[serde(default)]
+    pub default_line_height: Option<String>,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]

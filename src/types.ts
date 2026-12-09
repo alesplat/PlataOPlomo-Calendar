@@ -63,6 +63,10 @@ export interface Note {
   syncGroupId?: string | null;
   /** Pinned at the top of custom sections (ignored in Giornata) */
   pinned?: boolean;
+  /** Per-note base typography captured at creation (prevents Settings changes from retroactively altering existing notes) */
+  defaultFontSize?: number | null;
+  defaultFontFamily?: string | null;
+  defaultLineHeight?: string | null;
   createdAt: string;
   updatedAt: string;
   deleted?: boolean;

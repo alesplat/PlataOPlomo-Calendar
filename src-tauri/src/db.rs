@@ -93,6 +93,9 @@ impl Database {
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN sync_group_id TEXT", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN pinned INTEGER NOT NULL DEFAULT 0", []);
         let _ = conn.execute("ALTER TABLE notes ADD COLUMN environment_id TEXT", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN default_font_size INTEGER", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN default_font_family TEXT", []);
+        let _ = conn.execute("ALTER TABLE notes ADD COLUMN default_line_height TEXT", []);
 
         Ok(())
     }
@@ -290,10 +293,10 @@ impl Database {
     pub fn list_notes(&self, include_deleted: bool) -> Result<Vec<Note>, String> {
         let conn = self.conn.lock().map_err(|e| e.to_string())?;
         let sql = if include_deleted {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id, default_font_size, default_font_family, default_line_height
              FROM notes ORDER BY created_at DESC, id ASC"
         } else {
-            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id
+            "SELECT id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id, default_font_size, default_font_family, default_line_height
              FROM notes WHERE deleted = 0 ORDER BY created_at DESC, id ASC"
         };
         let mut stmt = conn.prepare(sql).map_err(|e| e.to_string())?;
@@ -318,6 +321,9 @@ impl Database {
                     deleted_at: row.get(11).ok().flatten(),
                     pinned: row.get::<_, Option<i64>>(12).ok().flatten().unwrap_or(0) != 0,
                     environment_id: row.get(13).ok().flatten(),
+                    default_font_size: row.get(14).ok().flatten(),
+                    default_font_family: row.get(15).ok().flatten(),
+                    default_line_height: row.get(16).ok().flatten(),
                 })
             })
             .map_err(|e| e.to_string())?;
@@ -336,8 +342,8 @@ impl Database {
             .as_ref()
             .and_then(|ev| serde_json::to_string(ev).ok());
         conn.execute(
-            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+            "INSERT INTO notes (id, section_id, date_iso, title, content_html, linked_event_json, sort_order, sync_group_id, created_at, updated_at, deleted, deleted_at, pinned, environment_id, default_font_size, default_font_family, default_line_height)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)
              ON CONFLICT(id) DO UPDATE SET
                section_id = excluded.section_id,
                date_iso = excluded.date_iso,
@@ -350,7 +356,10 @@ impl Database {
                deleted = excluded.deleted,
                deleted_at = excluded.deleted_at,
                pinned = excluded.pinned,
-               environment_id = excluded.environment_id",
+               environment_id = excluded.environment_id,
+               default_font_size = excluded.default_font_size,
+               default_font_family = excluded.default_font_family,
+               default_line_height = excluded.default_line_height",
             params![
                 note.id,
                 note.section_id,
@@ -365,7 +374,10 @@ impl Database {
                 if note.deleted { 1 } else { 0 },
                 note.deleted_at,
                 if note.pinned { 1 } else { 0 },
-                note.environment_id
+                note.environment_id,
+                note.default_font_size,
+                note.default_font_family,
+                note.default_line_height
             ],
         )
         .map_err(|e| e.to_string())?;

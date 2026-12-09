@@ -55,6 +55,7 @@ import {
   FONT_SIZES,
   INCONSOLATA_FONT_FAMILY,
   LINE_HEIGHT_OPTIONS,
+  buildNoteTypographyVars,
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
   insertCodeBoxIntoEditor,
@@ -114,6 +115,9 @@ function timeSortKey(raw: string | undefined | null): number {
 
 interface FeedNoteBodyProps {
   note: Note;
+  defaultNoteFontSize: number;
+  defaultNoteFontFamily: string;
+  defaultNoteLineHeight: string;
   autoFocus?: boolean;
   searchHighlightQuery?: string;
   searchHighlightToken?: number;
@@ -125,6 +129,9 @@ interface FeedNoteBodyProps {
 
 const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   note,
+  defaultNoteFontSize,
+  defaultNoteFontFamily,
+  defaultNoteLineHeight,
   autoFocus = false,
   searchHighlightQuery = '',
   searchHighlightToken = 0,
@@ -136,6 +143,22 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   const lockedNoteId = note.id;
   const noteRef = useRef<Note>(note);
   noteRef.current = note;
+  const noteTypographyVars = useMemo(
+    () =>
+      buildNoteTypographyVars(
+        note.defaultFontSize ?? defaultNoteFontSize,
+        note.defaultFontFamily ?? defaultNoteFontFamily,
+        note.defaultLineHeight ?? defaultNoteLineHeight
+      ) as React.CSSProperties,
+    [
+      note.defaultFontSize,
+      note.defaultFontFamily,
+      note.defaultLineHeight,
+      defaultNoteFontSize,
+      defaultNoteFontFamily,
+      defaultNoteLineHeight,
+    ]
+  );
   const initialContentRef = useRef<string>(note.contentHtml || '');
   const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
   const lastIncomingHtmlRef = useRef<string>(note.contentHtml || '');
@@ -222,7 +245,7 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   }, [editor, searchHighlightQuery, searchHighlightToken]);
 
   return (
-    <div className="giornata-note-body">
+    <div className="giornata-note-body" style={noteTypographyVars}>
       <EditorContent editor={editor} />
     </div>
   );
@@ -1355,11 +1378,31 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setShowCalendarPopover(true);
   }, []);
 
+  const activeBaseTypography = useMemo(() => {
+    const targetId = fullscreenNoteId || focusedNoteId;
+    const target = targetId ? notesInSection.find((n) => n.id === targetId) : null;
+    return {
+      fontSize: target?.defaultFontSize ?? defaultNoteFontSize,
+      fontFamily: target?.defaultFontFamily ?? defaultNoteFontFamily,
+      lineHeight: target?.defaultLineHeight ?? defaultNoteLineHeight,
+    };
+  }, [
+    fullscreenNoteId,
+    focusedNoteId,
+    notesInSection,
+    defaultNoteFontSize,
+    defaultNoteFontFamily,
+    defaultNoteLineHeight,
+  ]);
+  const activeBaseFontSize = activeBaseTypography.fontSize;
+  const activeBaseFontFamily = activeBaseTypography.fontFamily;
+  const activeBaseLineHeight = activeBaseTypography.lineHeight;
+
   const syncSelectionState = useCallback(
     (ed: Editor) => {
       const attrs = ed.getAttributes('fontSize');
-      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : defaultNoteFontSize;
-      setSelectionFontSize(Number.isNaN(parsed) ? defaultNoteFontSize : parsed);
+      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : activeBaseFontSize;
+      setSelectionFontSize(Number.isNaN(parsed) ? activeBaseFontSize : parsed);
 
       const ffAttrs = ed.getAttributes('fontFamily');
       if (ffAttrs?.family) {
@@ -1367,38 +1410,38 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       } else if (ed.isActive('resizableTextBox', { isCode: true })) {
         setSelectionFontFamily(INCONSOLATA_FONT_FAMILY);
       } else {
-        setSelectionFontFamily(defaultNoteFontFamily);
+        setSelectionFontFamily(activeBaseFontFamily);
       }
 
       const pAttrs = ed.getAttributes('paragraph');
       setSelectionLineHeight(
-        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : defaultNoteLineHeight
+        pAttrs?.lineHeight ? String(pAttrs.lineHeight) : activeBaseLineHeight
       );
       setToolbarTick((t) => t + 1);
     },
-    [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight]
+    [activeBaseFontSize, activeBaseFontFamily, activeBaseLineHeight]
   );
 
   useEffect(() => {
     if (!activeEditor || activeEditor.isDestroyed) {
-      setSelectionFontSize(defaultNoteFontSize);
-      setSelectionFontFamily(defaultNoteFontFamily);
-      setSelectionLineHeight(defaultNoteLineHeight);
+      setSelectionFontSize(activeBaseFontSize);
+      setSelectionFontFamily(activeBaseFontFamily);
+      setSelectionLineHeight(activeBaseLineHeight);
       return;
     }
     const attrs = activeEditor.getAttributes('fontSize');
-    if (!attrs?.size) setSelectionFontSize(defaultNoteFontSize);
+    if (!attrs?.size) setSelectionFontSize(activeBaseFontSize);
     const ffAttrs = activeEditor.getAttributes('fontFamily');
     if (!ffAttrs?.family) {
       setSelectionFontFamily(
         activeEditor.isActive('resizableTextBox', { isCode: true })
           ? INCONSOLATA_FONT_FAMILY
-          : defaultNoteFontFamily
+          : activeBaseFontFamily
       );
     }
     const pAttrs = activeEditor.getAttributes('paragraph');
-    if (!pAttrs?.lineHeight) setSelectionLineHeight(defaultNoteLineHeight);
-  }, [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight, activeEditor]);
+    if (!pAttrs?.lineHeight) setSelectionLineHeight(activeBaseLineHeight);
+  }, [activeBaseFontSize, activeBaseFontFamily, activeBaseLineHeight, activeEditor]);
 
   const handleEditorFocus = useCallback(
     (ed: Editor, note: Note) => {
@@ -1434,16 +1477,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const applySelectionFontFamily = (nextFamily: string) => {
     setSelectionFontFamily(nextFamily);
     if (!activeEditor || activeEditor.isDestroyed) return;
-    const isDefault = nextFamily === defaultNoteFontFamily || nextFamily === DEFAULT_FONT_FAMILY;
+    const isDefault = nextFamily === activeBaseFontFamily;
+    const resolvedVal = nextFamily === DEFAULT_FONT_FAMILY ? 'var(--font-sans)' : nextFamily;
     if (hasMultiSelection(activeEditor)) {
-      setFontFamilyAcrossSelections(activeEditor, isDefault ? null : nextFamily);
+      setFontFamilyAcrossSelections(activeEditor, isDefault ? null : resolvedVal);
       setToolbarTick((t) => t + 1);
       return;
     }
     if (isDefault) {
       activeEditor.chain().focus().unsetFontFamily().run();
     } else {
-      activeEditor.chain().focus().setFontFamily(nextFamily).run();
+      activeEditor.chain().focus().setFontFamily(resolvedVal).run();
     }
     setToolbarTick((t) => t + 1);
   };
@@ -1455,12 +1499,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (hasMultiSelection(activeEditor)) {
       setFontSizeAcrossSelections(
         activeEditor,
-        clamped === defaultNoteFontSize ? null : `${clamped}px`
+        clamped === activeBaseFontSize ? null : `${clamped}px`
       );
       setToolbarTick((t) => t + 1);
       return;
     }
-    if (clamped === defaultNoteFontSize) {
+    if (clamped === activeBaseFontSize) {
       activeEditor.chain().focus().unsetFontSize().run();
     } else {
       activeEditor.chain().focus().setFontSize(`${clamped}px`).run();
@@ -1474,12 +1518,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     if (hasMultiSelection(activeEditor)) {
       setLineHeightAcrossSelections(
         activeEditor,
-        nextLh === defaultNoteLineHeight ? null : nextLh
+        nextLh === activeBaseLineHeight ? null : nextLh
       );
       setToolbarTick((t) => t + 1);
       return;
     }
-    if (nextLh === defaultNoteLineHeight) {
+    if (nextLh === activeBaseLineHeight) {
       activeEditor.chain().focus().unsetLineHeight().run();
     } else {
       activeEditor.chain().focus().setLineHeight(nextLh).run();
@@ -2352,6 +2396,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             <FeedNoteBody
                               key={linkedNote.id}
                               note={linkedNote}
+                              defaultNoteFontSize={defaultNoteFontSize}
+                              defaultNoteFontFamily={defaultNoteFontFamily}
+                              defaultNoteLineHeight={defaultNoteLineHeight}
                               autoFocus={autoFocusNoteId === linkedNote.id}
                               searchHighlightQuery={
                                 searchJumpTarget?.noteId === linkedNote.id
@@ -2526,6 +2573,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           <FeedNoteBody
                             key={note.id}
                             note={note}
+                            defaultNoteFontSize={defaultNoteFontSize}
+                            defaultNoteFontFamily={defaultNoteFontFamily}
+                            defaultNoteLineHeight={defaultNoteLineHeight}
                             searchHighlightQuery={
                               searchJumpTarget?.noteId === note.id ? searchJumpTarget.query : ''
                             }
@@ -3043,6 +3093,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <FeedNoteBody
                   key={`fs_${fsNote.id}`}
                   note={fsNote}
+                  defaultNoteFontSize={defaultNoteFontSize}
+                  defaultNoteFontFamily={defaultNoteFontFamily}
+                  defaultNoteLineHeight={defaultNoteLineHeight}
                   autoFocus
                   onPatchNote={onPatchNote}
                   onEditorFocus={handleEditorFocus}
