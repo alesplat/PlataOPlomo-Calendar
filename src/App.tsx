@@ -1351,11 +1351,21 @@ export const App: React.FC = () => {
   useEffect(() => {
     if (cloudBootStage !== 'ready' || !auth.google.connected) return;
 
+    let lastCalendarRefreshMs = Date.now();
+    const refreshCalendarIfStale = (minIntervalMs = 10000) => {
+      const now = Date.now();
+      if (now - lastCalendarRefreshMs >= minIntervalMs) {
+        lastCalendarRefreshMs = now;
+        setCalendarRefreshTick((t) => t + 1);
+      }
+    };
+
     const syncImmediatelyOnReturn = () => {
       if (document.visibilityState === 'visible') {
         if (Date.now() - lastSyncCompletedMsRef.current >= 1500) {
           runGoogleDriveSync().catch(() => {});
         }
+        refreshCalendarIfStale(10000);
       }
     };
 
@@ -1393,6 +1403,7 @@ export const App: React.FC = () => {
 
     const onOnline = () => {
       runGoogleDriveSync().catch(() => {});
+      lastCalendarRefreshMs = Date.now();
       setCalendarRefreshTick((t) => t + 1);
     };
 
@@ -1424,6 +1435,12 @@ export const App: React.FC = () => {
         });
     }, 15000);
 
+    // Periodic calendar refresh every 5 minutes while app stays open in foreground
+    const calendarPollInterval = window.setInterval(() => {
+      if (document.visibilityState !== 'visible' || googleSessionExpired) return;
+      refreshCalendarIfStale(4 * 60 * 1000);
+    }, 5 * 60 * 1000);
+
     // Background token renewal every 25 minutes
     const tokenInterval = window.setInterval(() => {
       backend.refreshGoogleSessionIfNeeded().catch(() => {});
@@ -1441,6 +1458,7 @@ export const App: React.FC = () => {
 
     return () => {
       window.clearInterval(pollInterval);
+      window.clearInterval(calendarPollInterval);
       window.clearInterval(tokenInterval);
       window.removeEventListener('focus', syncImmediatelyOnReturn);
       window.removeEventListener('pageshow', syncImmediatelyOnReturn);
@@ -3483,6 +3501,7 @@ export const App: React.FC = () => {
           if (!ok) {
             await handleReconnectGoogle();
           } else {
+            setCalendarRefreshTick((t) => t + 1);
             await runGoogleDriveSync().catch(() => {});
           }
         }}
@@ -3807,6 +3826,7 @@ export const App: React.FC = () => {
             if (googleSessionExpired) {
               await handleReconnectGoogle();
             } else {
+              setCalendarRefreshTick((t) => t + 1);
               await runGoogleDriveSync().catch(() => {});
             }
           }}

@@ -923,10 +923,18 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const handleEventTimeChange = useCallback(
     (ev: CalendarEvent, nextStart: string, nextEnd: string, linkedNote?: Note) => {
-      onUpdateEventTimeOverrides({
-        ...eventTimeOverrides,
-        [ev.id]: { startTime: nextStart, endTime: nextEnd },
-      });
+      if (nextStart === ev.startTime && nextEnd === ev.endTime) {
+        if (ev.id in eventTimeOverrides) {
+          const next = { ...eventTimeOverrides };
+          delete next[ev.id];
+          onUpdateEventTimeOverrides(next);
+        }
+      } else {
+        onUpdateEventTimeOverrides({
+          ...eventTimeOverrides,
+          [ev.id]: { startTime: nextStart, endTime: nextEnd },
+        });
+      }
       if (linkedNote) {
         const baseEvent = linkedNote.linkedEvent || ev;
         onPatchNote(linkedNote.id, {
@@ -1991,20 +1999,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               }
             }
 
-            // Sort appointments by effective start time (respecting user-modified overrides)
+            // Sort appointments by effective start time (explicit override -> live calendar time -> note fallback)
             const dayEvents = [...rawDayEvents].sort((a, b) => {
               const noteA = eventNoteMap.get(a.id);
               const noteB = eventNoteMap.get(b.id);
               const startA =
-                eventTimeOverrides[a.id]?.startTime || noteA?.linkedEvent?.startTime || a.startTime;
+                eventTimeOverrides[a.id]?.startTime || a.startTime || noteA?.linkedEvent?.startTime;
               const startB =
-                eventTimeOverrides[b.id]?.startTime || noteB?.linkedEvent?.startTime || b.startTime;
+                eventTimeOverrides[b.id]?.startTime || b.startTime || noteB?.linkedEvent?.startTime;
               const diffStart = timeSortKey(startA) - timeSortKey(startB);
               if (diffStart !== 0) return diffStart;
               const endA =
-                eventTimeOverrides[a.id]?.endTime ?? noteA?.linkedEvent?.endTime ?? a.endTime;
+                eventTimeOverrides[a.id]?.endTime ?? a.endTime ?? noteA?.linkedEvent?.endTime;
               const endB =
-                eventTimeOverrides[b.id]?.endTime ?? noteB?.linkedEvent?.endTime ?? b.endTime;
+                eventTimeOverrides[b.id]?.endTime ?? b.endTime ?? noteB?.linkedEvent?.endTime;
               const diffEnd = timeSortKey(endA) - timeSortKey(endB);
               if (diffEnd !== 0) return diffEnd;
               return a.id.localeCompare(b.id);
@@ -2092,16 +2100,17 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       const displayEventTitle =
                         ev.id in eventTitleOverrides
                           ? eventTitleOverrides[ev.id]
-                          : linkedNote?.title?.trim()
-                            ? linkedNote.title
-                            : ev.title;
+                          : ev.title || linkedNote?.title?.trim() || '';
                       const timeOverride = eventTimeOverrides[ev.id];
                       const effectiveStart =
-                        timeOverride?.startTime || linkedNote?.linkedEvent?.startTime || ev.startTime;
+                        timeOverride?.startTime ||
+                        ev.startTime ||
+                        linkedNote?.linkedEvent?.startTime ||
+                        '';
                       const effectiveEnd =
                         timeOverride !== undefined
                           ? timeOverride.endTime
-                          : (linkedNote?.linkedEvent?.endTime ?? ev.endTime);
+                          : (ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '');
                       return (
                         <div
                           key={ev.id}
@@ -2491,17 +2500,20 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         const fsEventTitle = fsNote.linkedEvent
           ? fsNote.linkedEvent.id in eventTitleOverrides
             ? eventTitleOverrides[fsNote.linkedEvent.id]
-            : fsNote.title.trim() || fsNote.linkedEvent.title
+            : originalFsEvent?.title || fsNote.title.trim() || fsNote.linkedEvent.title
           : '';
         const fsTimeOverride = fsNote.linkedEvent
           ? eventTimeOverrides[fsNote.linkedEvent.id]
           : undefined;
         const fsStartTime =
-          fsTimeOverride?.startTime || fsNote.linkedEvent?.startTime || '';
+          fsTimeOverride?.startTime ||
+          originalFsEvent?.startTime ||
+          fsNote.linkedEvent?.startTime ||
+          '';
         const fsEndTime =
           fsTimeOverride !== undefined
             ? fsTimeOverride.endTime
-            : (fsNote.linkedEvent?.endTime ?? '');
+            : (originalFsEvent?.endTime ?? fsNote.linkedEvent?.endTime ?? '');
         return (
           <div
             className="giornata-fullscreen-overlay"
