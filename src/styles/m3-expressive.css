@@ -4815,6 +4815,23 @@ body.is-resizing-pane * {
   color: var(--text-primary);
 }
 
+.ai-popover-section-label {
+  font-size: 0.67rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--text-muted);
+  padding: 2px 6px 0;
+}
+
+.ai-popover-media-section {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-top: 8px;
+  border-top: 1px solid var(--outline-subtle);
+}
+
 .ai-custom-prompt-row {
   display: flex;
   gap: 6px;

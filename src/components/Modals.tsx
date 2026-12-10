@@ -37,6 +37,7 @@ import {
   Users,
   Pin,
   FileText,
+  FileAudio,
   Download,
   ExternalLink,
   Info,
@@ -3218,7 +3219,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
         ) : (
           <>
             <div className="settings-group">
-              <div className="settings-group-label">Motore AI attivo</div>
+              <div className="settings-group-label">AI per Testi</div>
               <div className="settings-section-card">
                 <div className="settings-row">
                   <div className="settings-row-lead">
@@ -3226,9 +3227,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <Sparkles size={15} />
                     </span>
                     <div className="settings-row-info">
-                      <div className="settings-row-title">Provider AI predefinito</div>
+                      <div className="settings-row-title">Motore predefinito per testi</div>
                       <div className="settings-row-desc">
-                        Scegli quale servizio usare dal pulsante ✨ AI nelle note e nei box data
+                        Usato dal pulsante ✨ AI e sulla selezione testo per riscrivere, riassumere
+                        o estrarre TODO
                       </div>
                     </div>
                   </div>
@@ -3717,6 +3719,189 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             )}
+
+            <div className="settings-group">
+              <div className="settings-group-label">AI per Audio &amp; Video</div>
+              <div className="settings-section-card padded" style={{ gap: 12 }}>
+                <div className="settings-row" style={{ padding: 0 }}>
+                  <div className="settings-row-lead">
+                    <span className="settings-row-icon">
+                      <FileAudio size={15} />
+                    </span>
+                    <div className="settings-row-info">
+                      <div className="settings-row-title">Motore predefinito per Audio &amp; Video</div>
+                      <div className="settings-row-desc">
+                        Usato di default per trascrivere o riassumere video, file audio e
+                        registrazioni vocali (indipendente dal motore per i testi)
+                      </div>
+                    </div>
+                  </div>
+                  <div
+                    className="settings-segmented"
+                    role="radiogroup"
+                    aria-label="Provider AI per Audio e Video"
+                  >
+                    {(
+                      [
+                        {
+                          id: 'groq',
+                          label: 'Groq · Whisper',
+                          ready: isAiProviderReady(aiConfig, 'groq', workerAiStatus),
+                        },
+                        {
+                          id: 'gemini',
+                          label: 'Gemini · Audio',
+                          ready: isAiProviderReady(aiConfig, 'gemini', workerAiStatus),
+                        },
+                      ] as Array<{ id: AiProvider; label: string; ready: boolean }>
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={aiConfig.audioProvider === p.id}
+                        className={`settings-seg-btn ${
+                          aiConfig.audioProvider === p.id ? 'active' : ''
+                        }`}
+                        onClick={() => {
+                          setAiConfig((prev) => ({ ...prev, audioProvider: p.id }));
+                          setAiTestMsg(null);
+                        }}
+                      >
+                        <span className={`ai-status-dot ${p.ready ? 'ready' : ''}`} />
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+
+                <div
+                  style={{
+                    fontSize: 12,
+                    color: 'var(--text-secondary)',
+                    background: 'var(--surface-container-low)',
+                    border: '1px solid var(--outline-subtle)',
+                    borderRadius: 12,
+                    padding: '9px 11px',
+                    lineHeight: 1.45,
+                  }}
+                >
+                  {aiConfig.audioProvider === 'groq' ? (
+                    <>
+                      Modello trascrizione: <code>whisper-large-v3-turbo</code> (ultra-veloce su
+                      video e registrazioni lunghe).
+                    </>
+                  ) : (
+                    <>
+                      Modello audio attivo: <code>{aiConfig.geminiModel}</code> (trascrizione e
+                      riassunto nativi con Gemini).
+                    </>
+                  )}
+                  {aiConfig.audioProvider === aiConfig.provider && (
+                    <span style={{ display: 'block', marginTop: 4, color: 'var(--text-muted)' }}>
+                      Usa la chiave API configurata nella sezione «AI per Testi» qui sopra.
+                    </span>
+                  )}
+                </div>
+
+                {/* Show contextual API key input when Audio/Video uses a DIFFERENT provider than Text */}
+                {aiConfig.audioProvider !== aiConfig.provider &&
+                  aiConfig.audioProvider === 'groq' && (
+                    <>
+                      {workerAiStatus.groq && !aiConfig.groqApiKey.trim() && (
+                        <div className="ai-shared-banner">
+                          <span
+                            className="ai-status-dot ready"
+                            style={{ marginTop: 4, flexShrink: 0 }}
+                          />
+                          <span>
+                            <strong>Groq condiviso attivo tramite Cloudflare Worker</strong> — puoi
+                            trascrivere subito senza inserire una chiave, oppure inserire una tua
+                            Groq API Key personale qui sotto.
+                          </span>
+                        </div>
+                      )}
+                      <div className="field-group">
+                        <label className="field-label">
+                          Groq API Key{' '}
+                          {workerAiStatus.groq ? '(opzionale — sovrascrive quella condivisa)' : ''}
+                        </label>
+                        <div className="ai-secret-row">
+                          <input
+                            type={showGroqKey ? 'text' : 'password'}
+                            className="text-input"
+                            placeholder={
+                              workerAiStatus.groq ? 'Opzionale (usa chiave condivisa)' : 'gsk_...'
+                            }
+                            value={aiConfig.groqApiKey}
+                            onChange={(e) =>
+                              setAiConfig((prev) => ({ ...prev, groqApiKey: e.target.value }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="icon-btn-sm"
+                            title={showGroqKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                            onClick={() => setShowGroqKey((v) => !v)}
+                          >
+                            {showGroqKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+
+                {aiConfig.audioProvider !== aiConfig.provider &&
+                  aiConfig.audioProvider === 'gemini' && (
+                    <>
+                      {workerAiStatus.gemini && !aiConfig.geminiApiKey.trim() && (
+                        <div className="ai-shared-banner">
+                          <span
+                            className="ai-status-dot ready"
+                            style={{ marginTop: 4, flexShrink: 0 }}
+                          />
+                          <span>
+                            <strong>Gemini condiviso attivo tramite Cloudflare Worker</strong> —
+                            puoi trascrivere subito senza inserire una chiave, oppure inserire una
+                            tua Gemini API Key personale qui sotto.
+                          </span>
+                        </div>
+                      )}
+                      <div className="field-group">
+                        <label className="field-label">
+                          Gemini API Key{' '}
+                          {workerAiStatus.gemini
+                            ? '(opzionale — sovrascrive quella condivisa)'
+                            : ''}
+                        </label>
+                        <div className="ai-secret-row">
+                          <input
+                            type={showGeminiKey ? 'text' : 'password'}
+                            className="text-input"
+                            placeholder={
+                              workerAiStatus.gemini
+                                ? 'Opzionale (usa chiave condivisa)'
+                                : 'AIza...'
+                            }
+                            value={aiConfig.geminiApiKey}
+                            onChange={(e) =>
+                              setAiConfig((prev) => ({ ...prev, geminiApiKey: e.target.value }))
+                            }
+                          />
+                          <button
+                            type="button"
+                            className="icon-btn-sm"
+                            title={showGeminiKey ? 'Nascondi chiave' : 'Mostra chiave'}
+                            onClick={() => setShowGeminiKey((v) => !v)}
+                          >
+                            {showGeminiKey ? <EyeOff size={14} /> : <Eye size={14} />}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
+              </div>
+            </div>
 
             {aiTestMsg && (
               <div

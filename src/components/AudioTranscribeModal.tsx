@@ -37,7 +37,8 @@ import { formatDurationSeconds, formatFileSize } from '../utils/audioExtractor';
 
 export interface AudioTranscribeModalProps {
   open: boolean;
-  editor: Editor | null;
+  editor?: Editor | null;
+  onApplyHtml?: (html: string, mode: 'replace' | 'append') => void;
   onClose: () => void;
   onInserted?: () => void;
 }
@@ -61,7 +62,8 @@ function pickSupportedRecorderMime(): string {
 
 export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   open,
-  editor,
+  editor = null,
+  onApplyHtml,
   onClose,
   onInserted,
 }) => {
@@ -76,7 +78,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
-  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
+  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().audioProvider);
 
   const [inputTab, setInputTab] = useState<'file' | 'mic'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -153,23 +155,21 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
 
+    const pickDefaultAudioProvider = (status: WorkerAiStatus): AiProvider => {
+      const preferred = freshCfg.audioProvider;
+      const alt: AiProvider = preferred === 'groq' ? 'gemini' : 'groq';
+      if (isAiProviderReady(freshCfg, preferred, status)) return preferred;
+      if (isAiProviderReady(freshCfg, alt, status)) return alt;
+      return preferred;
+    };
+
     const cached = getCachedWorkerAiStatus();
     setWorkerAiStatus(cached);
-    if (isAiProviderReady(freshCfg, 'groq', cached)) {
-      setProvider('groq');
-    } else if (isAiProviderReady(freshCfg, 'gemini', cached)) {
-      setProvider('gemini');
-    } else {
-      setProvider(freshCfg.provider);
-    }
+    setProvider(pickDefaultAudioProvider(cached));
 
     void fetchWorkerAiStatus().then((status) => {
       setWorkerAiStatus(status);
-      if (isAiProviderReady(freshCfg, 'groq', status)) {
-        setProvider('groq');
-      } else if (isAiProviderReady(freshCfg, 'gemini', status)) {
-        setProvider('gemini');
-      }
+      setProvider(pickDefaultAudioProvider(status));
     });
 
     const onConfigUpdated = () => setConfig(loadAiConfig());
@@ -347,9 +347,15 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     abortRef.current?.abort();
   };
 
+  const canInsert = Boolean((editor && !editor.isDestroyed) || onApplyHtml);
+
   const handleInsertIntoNote = () => {
-    if (!editor || editor.isDestroyed || !resultHtml) return;
-    editor.chain().focus().insertContent(resultHtml).run();
+    if (!resultHtml || !canInsert) return;
+    if (editor && !editor.isDestroyed) {
+      editor.chain().focus().insertContent(resultHtml).run();
+    } else if (onApplyHtml) {
+      onApplyHtml(resultHtml, 'append');
+    }
     onInserted?.();
     onClose();
   };
@@ -556,7 +562,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                 <button
                   type="button"
                   className="pill-btn primary"
-                  disabled={!editor || editor.isDestroyed}
+                  disabled={!canInsert}
                   onClick={handleInsertIntoNote}
                 >
                   <Check size={13} />

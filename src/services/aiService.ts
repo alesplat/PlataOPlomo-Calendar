@@ -9,6 +9,7 @@ export interface AiModelOption {
 
 export interface AiConfig {
   provider: AiProvider;
+  audioProvider: AiProvider;
   groqApiKey: string;
   groqModel: string;
   groqThinkingLevel: GeminiThinkingLevel;
@@ -355,6 +356,7 @@ function normalizeThinkingLevel(raw: unknown): GeminiThinkingLevel {
 export function getDefaultAiConfig(): AiConfig {
   return {
     provider: 'gemini',
+    audioProvider: 'groq',
     groqApiKey: '',
     groqModel: 'llama-3.3-70b-versatile',
     groqThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
@@ -375,8 +377,13 @@ export function loadAiConfig(): AiConfig {
       parsed.provider === 'gemini' || parsed.provider === 'groq'
         ? parsed.provider
         : defaults.provider;
+    const audioProvider: AiProvider =
+      parsed.audioProvider === 'gemini' || parsed.audioProvider === 'groq'
+        ? parsed.audioProvider
+        : defaults.audioProvider;
     return {
       provider,
+      audioProvider,
       groqApiKey: typeof parsed.groqApiKey === 'string' ? parsed.groqApiKey : defaults.groqApiKey,
       groqModel:
         typeof parsed.groqModel === 'string' && parsed.groqModel.trim()
@@ -399,6 +406,7 @@ export function loadAiConfig(): AiConfig {
 export function saveAiConfig(cfg: AiConfig): AiConfig {
   const clean: AiConfig = {
     provider: cfg.provider === 'gemini' ? 'gemini' : 'groq',
+    audioProvider: cfg.audioProvider === 'gemini' ? 'gemini' : 'groq',
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
     groqThinkingLevel: normalizeThinkingLevel(cfg.groqThinkingLevel),

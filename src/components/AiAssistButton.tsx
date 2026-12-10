@@ -14,7 +14,9 @@ import {
   Send,
   AlertCircle,
   ArrowLeft,
+  FileAudio,
 } from 'lucide-react';
+import { AudioTranscribeModal } from './AudioTranscribeModal';
 import {
   AI_ACTIONS,
   buildCopilotPrompt,
@@ -53,6 +55,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   const popoverRef = useRef<HTMLDivElement | null>(null);
 
   const [open, setOpen] = useState(false);
+  const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
   const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
@@ -480,6 +483,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                 </div>
               ) : (
                 <>
+                  <div className="ai-popover-section-label">Testo</div>
                   {/* Uniform M3 action list — NO option pre-selected */}
                   <div className="ai-popover-actions" role="menu">
                     {AI_ACTIONS.map((act) => {
@@ -540,6 +544,30 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                     </button>
                   </form>
 
+                  {/* Video / Audio section */}
+                  <div className="ai-popover-media-section">
+                    <div className="ai-popover-section-label">Video / Audio</div>
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="ai-popover-action-item"
+                      onClick={() => {
+                        setOpen(false);
+                        setTranscribeOpen(true);
+                      }}
+                    >
+                      <span className="ai-popover-action-icon">
+                        <FileAudio size={14} />
+                      </span>
+                      <span className="ai-popover-action-text">
+                        <span className="ai-popover-action-label">Aggiungi video/audio</span>
+                        <span className="ai-popover-action-desc">
+                          Trascrivi o riassumi un file o il microfono
+                        </span>
+                      </span>
+                    </button>
+                  </div>
+
                   <div className="ai-popover-foot">
                     {(() => {
                       const hasThinking = doesModelSupportThinking(provider, activeModel);
@@ -584,6 +612,12 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
           </div>,
           document.body
         )}
+
+      <AudioTranscribeModal
+        open={transcribeOpen}
+        onApplyHtml={onApplyHtml}
+        onClose={() => setTranscribeOpen(false)}
+      />
     </>
   );
 };
