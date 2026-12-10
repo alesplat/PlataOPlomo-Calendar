@@ -1,10 +1,17 @@
 export type AiProvider = 'groq' | 'gemini';
 export type GeminiThinkingLevel = 'low' | 'medium' | 'high' | 'auto';
 
+export interface AiModelOption {
+  value: string;
+  label: string;
+  supportsThinking?: boolean;
+}
+
 export interface AiConfig {
   provider: AiProvider;
   groqApiKey: string;
   groqModel: string;
+  groqThinkingLevel: GeminiThinkingLevel;
   geminiApiKey: string;
   geminiModel: string;
   geminiThinkingLevel: GeminiThinkingLevel;
@@ -28,11 +35,57 @@ export function getGeminiThinkingLabel(level: GeminiThinkingLevel): string {
   return GEMINI_THINKING_LEVELS.find((l) => l.value === level)?.label || 'Basso';
 }
 
+export function inferModelSupportsThinking(provider: AiProvider, model: string): boolean {
+  const lower = (model || '').trim().toLowerCase();
+  if (!lower) return false;
+  if (provider === 'gemini') {
+    if (
+      lower.includes('tts') ||
+      lower.includes('transcribe') ||
+      lower.includes('embedding') ||
+      lower.includes('audio') ||
+      lower.includes('gemma')
+    ) {
+      return false;
+    }
+    if (lower.includes('thinking')) return true;
+    if (/gemini-2\.5/.test(lower) && !lower.includes('image')) return true;
+    if (/gemini-[3-9]/.test(lower)) return true;
+    if (
+      lower === 'gemini-flash-latest' ||
+      lower === 'gemini-flash-lite-latest' ||
+      lower === 'gemini-pro-latest'
+    ) {
+      return true;
+    }
+    return false;
+  }
+  return (
+    lower.includes('qwen3') ||
+    lower.includes('deepseek-r1') ||
+    lower.includes('gpt-oss') ||
+    lower.includes('reasoning') ||
+    lower.includes('thinking')
+  );
+}
+
+export function doesModelSupportThinking(
+  provider: AiProvider,
+  model: string,
+  knownModels?: AiModelOption[]
+): boolean {
+  const matched = knownModels?.find((m) => m.value === model);
+  if (matched && typeof matched.supportsThinking === 'boolean') {
+    return matched.supportsThinking;
+  }
+  return inferModelSupportsThinking(provider, model);
+}
+
 export function buildGeminiThinkingConfig(
   model: string,
   level: GeminiThinkingLevel
 ): Record<string, unknown> | undefined {
-  if (level === 'auto') return undefined;
+  if (level === 'auto' || !inferModelSupportsThinking('gemini', model)) return undefined;
   const lower = model.toLowerCase();
   if (lower.includes('gemini-2.5')) {
     const budget = level === 'low' ? 1024 : level === 'medium' ? 8192 : 24576;
@@ -106,23 +159,23 @@ export const WORD_AI_ACTIONS: AiActionPreset[] = [
   },
 ];
 
-export const GROQ_MODELS: Array<{ value: string; label: string }> = [
-  { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Consigliato)' },
-  { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (Ultra veloce)' },
-  { value: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout 17B' },
-  { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B' },
-  { value: 'gemma2-9b-it', label: 'Gemma 2 9B' },
+export const GROQ_MODELS: AiModelOption[] = [
+  { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Consigliato)', supportsThinking: false },
+  { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (Ultra veloce)', supportsThinking: false },
+  { value: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout 17B', supportsThinking: false },
+  { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B (Ragionamento)', supportsThinking: true },
+  { value: 'gemma2-9b-it', label: 'Gemma 2 9B', supportsThinking: false },
 ];
 
-export const GEMINI_MODELS: Array<{ value: string; label: string }> = [
-  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Consigliato)' },
-  { value: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
-  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
-  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
-  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
-  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
-  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
-  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
+export const GEMINI_MODELS: AiModelOption[] = [
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Consigliato)', supportsThinking: true },
+  { value: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', supportsThinking: true },
+  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', supportsThinking: true },
+  { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', supportsThinking: true },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite', supportsThinking: true },
+  { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash', supportsThinking: true },
+  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite', supportsThinking: true },
+  { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro', supportsThinking: true },
 ];
 
 export const DEFAULT_AI_WORKER_URL = 'https://giorno-oauth-worker.alesplat98.workers.dev';
@@ -188,9 +241,7 @@ export async function fetchWorkerAiStatus(forceRefresh = false): Promise<WorkerA
   }
 }
 
-export async function listGeminiModels(
-  apiKey: string
-): Promise<Array<{ value: string; label: string }>> {
+export async function listGeminiModels(apiKey: string): Promise<AiModelOption[]> {
   const key = apiKey.trim();
   const res = key
     ? await fetch(
@@ -210,10 +261,11 @@ export async function listGeminiModels(
     models?: Array<{
       name?: string;
       displayName?: string;
+      thinking?: boolean | null;
       supportedGenerationMethods?: string[];
     }>;
   };
-  const out: Array<{ value: string; label: string }> = [];
+  const out: AiModelOption[] = [];
   const seen = new Set<string>();
   for (const m of data.models || []) {
     const methods = m.supportedGenerationMethods || [];
@@ -225,6 +277,7 @@ export async function listGeminiModels(
     if (
       lower.includes('embedding') ||
       lower.includes('tts') ||
+      lower.includes('transcribe') ||
       lower.includes('image') ||
       lower.includes('audio') ||
       lower.includes('robotics') ||
@@ -234,15 +287,17 @@ export async function listGeminiModels(
     }
     seen.add(rawName);
     const label = m.displayName ? `${m.displayName} (${rawName})` : rawName;
-    out.push({ value: rawName, label });
+    const supportsThinking =
+      typeof m.thinking === 'boolean'
+        ? m.thinking
+        : inferModelSupportsThinking('gemini', rawName);
+    out.push({ value: rawName, label, supportsThinking });
   }
   out.sort((a, b) => b.value.localeCompare(a.value));
   return out;
 }
 
-export async function listGroqModels(
-  apiKey: string
-): Promise<Array<{ value: string; label: string }>> {
+export async function listGroqModels(apiKey: string): Promise<AiModelOption[]> {
   const key = apiKey.trim();
   const res = key
     ? await fetch('https://api.groq.com/openai/v1/models', {
@@ -261,7 +316,7 @@ export async function listGroqModels(
   const data = (await res.json()) as {
     data?: Array<{ id?: string; active?: boolean }>;
   };
-  const out: Array<{ value: string; label: string }> = [];
+  const out: AiModelOption[] = [];
   const seen = new Set<string>();
   for (const m of data.data || []) {
     if (m.active === false) continue;
@@ -278,7 +333,11 @@ export async function listGroqModels(
       continue;
     }
     seen.add(id);
-    out.push({ value: id, label: id });
+    out.push({
+      value: id,
+      label: id,
+      supportsThinking: inferModelSupportsThinking('groq', id),
+    });
   }
   out.sort((a, b) => a.value.localeCompare(b.value));
   return out;
@@ -298,6 +357,7 @@ export function getDefaultAiConfig(): AiConfig {
     provider: 'gemini',
     groqApiKey: '',
     groqModel: 'llama-3.3-70b-versatile',
+    groqThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
     geminiApiKey: '',
     geminiModel: DEFAULT_GEMINI_MODEL,
     geminiThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
@@ -322,6 +382,7 @@ export function loadAiConfig(): AiConfig {
         typeof parsed.groqModel === 'string' && parsed.groqModel.trim()
           ? parsed.groqModel.trim()
           : defaults.groqModel,
+      groqThinkingLevel: normalizeThinkingLevel(parsed.groqThinkingLevel),
       geminiApiKey:
         typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : defaults.geminiApiKey,
       geminiModel:
@@ -340,6 +401,7 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
     provider: cfg.provider === 'gemini' ? 'gemini' : 'groq',
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
+    groqThinkingLevel: normalizeThinkingLevel(cfg.groqThinkingLevel),
     geminiApiKey: cfg.geminiApiKey.trim(),
     geminiModel: cfg.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
     geminiThinkingLevel: normalizeThinkingLevel(cfg.geminiThinkingLevel),
@@ -575,7 +637,14 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
 
   const personalKey =
     provider === 'groq' ? config.groqApiKey.trim() : config.geminiApiKey.trim();
-  const thinkingLevel = normalizeThinkingLevel(config.geminiThinkingLevel);
+  const resolvedModel =
+    model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : DEFAULT_GEMINI_MODEL);
+  const supportsThinking = inferModelSupportsThinking(provider, resolvedModel);
+  const thinkingLevel = supportsThinking
+    ? normalizeThinkingLevel(
+        provider === 'groq' ? config.groqThinkingLevel : config.geminiThinkingLevel
+      )
+    : 'auto';
 
   // Fallback to shared Cloudflare Worker proxy when no personal API key is configured
   if (!personalKey) {
@@ -585,9 +654,8 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
         provider,
-        model:
-          model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : DEFAULT_GEMINI_MODEL),
-        thinkingLevel: provider === 'gemini' ? thinkingLevel : undefined,
+        model: resolvedModel,
+        thinkingLevel: supportsThinking ? thinkingLevel : 'auto',
         systemPrompt,
         userMessage,
       }),
@@ -610,21 +678,35 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   }
 
   if (provider === 'groq') {
-    const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${personalKey}`,
-      },
-      body: JSON.stringify({
-        model: model || 'llama-3.3-70b-versatile',
-        temperature: 0.35,
-        messages: [
-          { role: 'system', content: systemPrompt },
-          { role: 'user', content: userMessage },
-        ],
-      }),
-    });
+    const groqEffort =
+      supportsThinking && thinkingLevel !== 'auto' ? thinkingLevel : undefined;
+    const sendGroq = (withEffort: boolean) =>
+      fetch('https://api.groq.com/openai/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${personalKey}`,
+        },
+        body: JSON.stringify({
+          model: resolvedModel,
+          temperature: 0.35,
+          ...(withEffort && groqEffort ? { reasoning_effort: groqEffort } : {}),
+          messages: [
+            { role: 'system', content: systemPrompt },
+            { role: 'user', content: userMessage },
+          ],
+        }),
+      });
+
+    let res = await sendGroq(true);
+    if (res.status === 400 && groqEffort) {
+      const probeErr = (await res.clone().json().catch(() => null)) as {
+        error?: { message?: string };
+      } | null;
+      if (/reasoning/i.test(probeErr?.error?.message || '')) {
+        res = await sendGroq(false);
+      }
+    }
     if (!res.ok) {
       const errJson = (await res.json().catch(() => null)) as {
         error?: { message?: string };
@@ -636,12 +718,14 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     const data = (await res.json()) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
-    const text = (data.choices?.[0]?.message?.content || '').trim();
+    const text = (data.choices?.[0]?.message?.content || '')
+      .replace(/<think>[\s\S]*?<\/think>/gi, '')
+      .trim();
     if (!text) throw new Error('Groq ha restituito una risposta vuota.');
     return text;
   }
 
-  const targetModelRaw = model || DEFAULT_GEMINI_MODEL;
+  const targetModelRaw = resolvedModel;
   const targetModel = encodeURIComponent(targetModelRaw);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(personalKey)}`;
   const thinkingConfig = buildGeminiThinkingConfig(targetModelRaw, thinkingLevel);

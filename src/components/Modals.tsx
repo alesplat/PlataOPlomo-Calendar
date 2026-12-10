@@ -64,6 +64,7 @@ import {
   GEMINI_MODELS,
   GEMINI_THINKING_LEVELS,
   GROQ_MODELS,
+  doesModelSupportThinking,
   fetchWorkerAiStatus,
   getCachedWorkerAiStatus,
   isAiProviderReady,
@@ -73,6 +74,7 @@ import {
   saveAiConfig,
   testAiConnection,
   type AiConfig,
+  type AiModelOption,
   type AiProvider,
   type WorkerAiStatus,
 } from '../services/aiService';
@@ -1932,9 +1934,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [aiSaved, setAiSaved] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [geminiModels, setGeminiModels] = useState<Array<{ value: string; label: string }>>([]);
+  const [geminiModels, setGeminiModels] = useState<AiModelOption[]>([]);
   const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
-  const [groqModels, setGroqModels] = useState<Array<{ value: string; label: string }>>([]);
+  const [groqModels, setGroqModels] = useState<AiModelOption[]>([]);
   const [loadingGroqModels, setLoadingGroqModels] = useState(false);
 
   useEffect(() => {
@@ -3314,6 +3316,78 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       );
                     })()}
                   </div>
+                  {(() => {
+                    const groqSupportsThinking = doesModelSupportThinking(
+                      'groq',
+                      aiConfig.groqModel,
+                      groqModels.length > 0 ? groqModels : GROQ_MODELS
+                    );
+                    const activeLvl =
+                      GEMINI_THINKING_LEVELS.find(
+                        (l) => l.value === aiConfig.groqThinkingLevel
+                      ) || GEMINI_THINKING_LEVELS[0];
+                    return (
+                      <div
+                        className={`field-group ${!groqSupportsThinking ? 'ai-thinking-disabled' : ''}`}
+                        aria-disabled={!groqSupportsThinking}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
+                        >
+                          <label className="field-label" style={{ margin: 0 }}>
+                            Livello di ragionamento
+                          </label>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {groqSupportsThinking
+                              ? activeLvl.desc
+                              : 'Non supportato da questo modello'}
+                          </span>
+                        </div>
+                        <div
+                          className="settings-segmented"
+                          role="radiogroup"
+                          aria-label="Livello di ragionamento Groq"
+                        >
+                          {GEMINI_THINKING_LEVELS.map((lvl) => (
+                            <button
+                              key={lvl.value}
+                              type="button"
+                              role="radio"
+                              disabled={!groqSupportsThinking}
+                              aria-checked={
+                                groqSupportsThinking && aiConfig.groqThinkingLevel === lvl.value
+                              }
+                              className={`settings-seg-btn ${
+                                groqSupportsThinking && aiConfig.groqThinkingLevel === lvl.value
+                                  ? 'active'
+                                  : ''
+                              }`}
+                              title={
+                                groqSupportsThinking
+                                  ? lvl.desc
+                                  : 'Non supportato dal modello selezionato'
+                              }
+                              onClick={() => {
+                                if (!groqSupportsThinking) return;
+                                setAiConfig((prev) => ({
+                                  ...prev,
+                                  groqThinkingLevel: lvl.value,
+                                }));
+                              }}
+                            >
+                              {lvl.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}
@@ -3467,53 +3541,80 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       );
                     })()}
                   </div>
-                  <div className="field-group">
-                    <div
-                      style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        gap: 8,
-                        flexWrap: 'wrap',
-                      }}
-                    >
-                      <label className="field-label" style={{ margin: 0 }}>
-                        Livello di ragionamento
-                      </label>
-                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
-                        {
-                          (
-                            GEMINI_THINKING_LEVELS.find(
-                              (l) => l.value === aiConfig.geminiThinkingLevel
-                            ) || GEMINI_THINKING_LEVELS[0]
-                          ).desc
-                        }
-                      </span>
-                    </div>
-                    <div
-                      className="settings-segmented"
-                      role="radiogroup"
-                      aria-label="Livello di ragionamento Gemini"
-                    >
-                      {GEMINI_THINKING_LEVELS.map((lvl) => (
-                        <button
-                          key={lvl.value}
-                          type="button"
-                          role="radio"
-                          aria-checked={aiConfig.geminiThinkingLevel === lvl.value}
-                          className={`settings-seg-btn ${
-                            aiConfig.geminiThinkingLevel === lvl.value ? 'active' : ''
-                          }`}
-                          title={lvl.desc}
-                          onClick={() =>
-                            setAiConfig((prev) => ({ ...prev, geminiThinkingLevel: lvl.value }))
-                          }
+                  {(() => {
+                    const geminiSupportsThinking = doesModelSupportThinking(
+                      'gemini',
+                      aiConfig.geminiModel,
+                      geminiModels.length > 0 ? geminiModels : GEMINI_MODELS
+                    );
+                    const activeLvl =
+                      GEMINI_THINKING_LEVELS.find(
+                        (l) => l.value === aiConfig.geminiThinkingLevel
+                      ) || GEMINI_THINKING_LEVELS[0];
+                    return (
+                      <div
+                        className={`field-group ${!geminiSupportsThinking ? 'ai-thinking-disabled' : ''}`}
+                        aria-disabled={!geminiSupportsThinking}
+                      >
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                            flexWrap: 'wrap',
+                          }}
                         >
-                          {lvl.label}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
+                          <label className="field-label" style={{ margin: 0 }}>
+                            Livello di ragionamento
+                          </label>
+                          <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                            {geminiSupportsThinking
+                              ? activeLvl.desc
+                              : 'Non supportato da questo modello'}
+                          </span>
+                        </div>
+                        <div
+                          className="settings-segmented"
+                          role="radiogroup"
+                          aria-label="Livello di ragionamento Gemini"
+                        >
+                          {GEMINI_THINKING_LEVELS.map((lvl) => (
+                            <button
+                              key={lvl.value}
+                              type="button"
+                              role="radio"
+                              disabled={!geminiSupportsThinking}
+                              aria-checked={
+                                geminiSupportsThinking &&
+                                aiConfig.geminiThinkingLevel === lvl.value
+                              }
+                              className={`settings-seg-btn ${
+                                geminiSupportsThinking &&
+                                aiConfig.geminiThinkingLevel === lvl.value
+                                  ? 'active'
+                                  : ''
+                              }`}
+                              title={
+                                geminiSupportsThinking
+                                  ? lvl.desc
+                                  : 'Non supportato dal modello selezionato'
+                              }
+                              onClick={() => {
+                                if (!geminiSupportsThinking) return;
+                                setAiConfig((prev) => ({
+                                  ...prev,
+                                  geminiThinkingLevel: lvl.value,
+                                }));
+                              }}
+                            >
+                              {lvl.label}
+                            </button>
+                          ))}
+                        </div>
+                      </div>
+                    );
+                  })()}
                 </div>
               </div>
             )}

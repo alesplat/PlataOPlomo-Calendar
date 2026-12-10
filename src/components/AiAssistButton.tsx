@@ -18,6 +18,7 @@ import {
 import {
   AI_ACTIONS,
   buildCopilotPrompt,
+  doesModelSupportThinking,
   fetchWorkerAiStatus,
   getActiveModelName,
   getCachedWorkerAiStatus,
@@ -540,18 +541,26 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                   </form>
 
                   <div className="ai-popover-foot">
-                    <span
-                      className="ai-model-inline"
-                      title={
-                        provider === 'gemini'
-                          ? `Modello attivo: ${activeModel} · Ragionamento: ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
-                          : `Modello attivo: ${activeModel}`
-                      }
-                    >
-                      {provider === 'gemini'
-                        ? `${activeModel} · ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
-                        : activeModel}
-                    </span>
+                    {(() => {
+                      const hasThinking = doesModelSupportThinking(provider, activeModel);
+                      const lvl =
+                        provider === 'groq'
+                          ? config.groqThinkingLevel
+                          : config.geminiThinkingLevel;
+                      const lvlLabel = getGeminiThinkingLabel(lvl);
+                      return (
+                        <span
+                          className="ai-model-inline"
+                          title={
+                            hasThinking
+                              ? `Modello attivo: ${activeModel} · Ragionamento: ${lvlLabel}`
+                              : `Modello attivo: ${activeModel}`
+                          }
+                        >
+                          {hasThinking ? `${activeModel} · ${lvlLabel}` : activeModel}
+                        </span>
+                      );
+                    })()}
                     <button
                       type="button"
                       className="ai-copilot-copy-btn"

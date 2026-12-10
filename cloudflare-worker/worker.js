@@ -248,22 +248,34 @@ export default {
               env
             );
           }
-          const res = await fetch('https://api.groq.com/openai/v1/chat/completions', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              Authorization: `Bearer ${env.GROQ_API_KEY}`,
-            },
-            body: JSON.stringify({
-              model: model || 'llama-3.3-70b-versatile',
-              temperature: 0.35,
-              messages: [
-                ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
-                { role: 'user', content: userMessage },
-              ],
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
+          const targetGroqModel = model || 'llama-3.3-70b-versatile';
+          const groqEffort =
+            thinkingLevel === 'low' || thinkingLevel === 'medium' || thinkingLevel === 'high'
+              ? thinkingLevel
+              : undefined;
+          const sendGroq = (withEffort) =>
+            fetch('https://api.groq.com/openai/v1/chat/completions', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${env.GROQ_API_KEY}`,
+              },
+              body: JSON.stringify({
+                model: targetGroqModel,
+                temperature: 0.35,
+                ...(withEffort && groqEffort ? { reasoning_effort: groqEffort } : {}),
+                messages: [
+                  ...(systemPrompt ? [{ role: 'system', content: systemPrompt }] : []),
+                  { role: 'user', content: userMessage },
+                ],
+              }),
+            });
+          let res = await sendGroq(true);
+          let data = await res.json().catch(() => ({}));
+          if (res.status === 400 && groqEffort && /reasoning/i.test(data?.error?.message || '')) {
+            res = await sendGroq(false);
+            data = await res.json().catch(() => ({}));
+          }
           if (!res.ok) {
             return jsonResponse(
               { error: data?.error?.message || `Errore Groq API (HTTP ${res.status})` },
@@ -272,7 +284,9 @@ export default {
               env
             );
           }
-          const text = String(data?.choices?.[0]?.message?.content || '').trim();
+          const text = String(data?.choices?.[0]?.message?.content || '')
+            .replace(/<think>[\s\S]*?<\/think>/gi, '')
+            .trim();
           if (!text) {
             return jsonResponse({ error: 'Groq ha restituito una risposta vuota.' }, 502, request, env);
           }

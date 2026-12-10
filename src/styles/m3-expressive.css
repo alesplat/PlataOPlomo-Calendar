@@ -4558,6 +4558,15 @@ body.is-resizing-pane * {
   min-height: 0;
 }
 
+.ai-thinking-disabled {
+  opacity: 0.42;
+  transition: opacity 0.16s ease;
+}
+
+.ai-thinking-disabled .settings-segmented {
+  pointer-events: none;
+}
+
 /* Floating AI trigger pill on highlighted text / word */
 .selection-ai-pill {
   height: 28px;
