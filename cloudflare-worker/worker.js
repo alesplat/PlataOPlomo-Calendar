@@ -223,6 +223,7 @@ export default {
         const body = await request.json();
         const provider = String(body.provider || 'groq').toLowerCase();
         const model = String(body.model || '').trim();
+        const thinkingLevel = String(body.thinkingLevel || 'low').toLowerCase();
         const systemPrompt = String(body.systemPrompt || '').trim();
         const userMessage = String(body.userMessage || '').trim();
 
@@ -287,22 +288,43 @@ export default {
               env
             );
           }
-          const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
-          const res = await fetch(
-            `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
-            {
-              method: 'POST',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({
-                ...(systemPrompt
-                  ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
-                  : {}),
-                contents: [{ role: 'user', parts: [{ text: userMessage }] }],
-                generationConfig: { temperature: 0.35 },
-              }),
+          const targetModelRaw = model || 'gemini-3.8-flash';
+          const targetModel = encodeURIComponent(targetModelRaw);
+          let thinkingConfig;
+          if (thinkingLevel === 'low' || thinkingLevel === 'medium' || thinkingLevel === 'high') {
+            if (targetModelRaw.toLowerCase().includes('gemini-2.5')) {
+              const budget = thinkingLevel === 'low' ? 1024 : thinkingLevel === 'medium' ? 8192 : 24576;
+              thinkingConfig = { thinkingBudget: budget };
+            } else {
+              thinkingConfig = { thinkingLevel: thinkingLevel.toUpperCase() };
             }
-          );
-          const data = await res.json().catch(() => ({}));
+          }
+
+          const sendGemini = (withThinking) =>
+            fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  ...(systemPrompt
+                    ? { systemInstruction: { parts: [{ text: systemPrompt }] } }
+                    : {}),
+                  contents: [{ role: 'user', parts: [{ text: userMessage }] }],
+                  generationConfig: {
+                    temperature: 0.35,
+                    ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+                  },
+                }),
+              }
+            );
+
+          let res = await sendGemini(true);
+          let data = await res.json().catch(() => ({}));
+          if (res.status === 400 && thinkingConfig && /thinking/i.test(data?.error?.message || '')) {
+            res = await sendGemini(false);
+            data = await res.json().catch(() => ({}));
+          }
           if (!res.ok) {
             return jsonResponse(
               { error: data?.error?.message || `Errore Gemini API (HTTP ${res.status})` },
@@ -312,6 +334,7 @@ export default {
             );
           }
           const text = (data?.candidates?.[0]?.content?.parts || [])
+            .filter((p) => !p.thought)
             .map((p) => p.text || '')
             .join('')
             .trim();

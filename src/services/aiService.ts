@@ -1,4 +1,5 @@
 export type AiProvider = 'groq' | 'gemini';
+export type GeminiThinkingLevel = 'low' | 'medium' | 'high' | 'auto';
 
 export interface AiConfig {
   provider: AiProvider;
@@ -6,6 +7,39 @@ export interface AiConfig {
   groqModel: string;
   geminiApiKey: string;
   geminiModel: string;
+  geminiThinkingLevel: GeminiThinkingLevel;
+}
+
+export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_GEMINI_THINKING_LEVEL: GeminiThinkingLevel = 'low';
+
+export const GEMINI_THINKING_LEVELS: Array<{
+  value: GeminiThinkingLevel;
+  label: string;
+  desc: string;
+}> = [
+  { value: 'low', label: 'Basso', desc: 'Veloce e conciso (consigliato)' },
+  { value: 'medium', label: 'Medio', desc: 'Bilanciato tra velocità e qualità' },
+  { value: 'high', label: 'Alto', desc: 'Ragionamento approfondito' },
+  { value: 'auto', label: 'Auto', desc: 'Default nativo del modello' },
+];
+
+export function getGeminiThinkingLabel(level: GeminiThinkingLevel): string {
+  return GEMINI_THINKING_LEVELS.find((l) => l.value === level)?.label || 'Basso';
+}
+
+export function buildGeminiThinkingConfig(
+  model: string,
+  level: GeminiThinkingLevel
+): Record<string, unknown> | undefined {
+  if (level === 'auto') return undefined;
+  const lower = model.toLowerCase();
+  if (lower.includes('gemini-2.5')) {
+    const budget = level === 'low' ? 1024 : level === 'medium' ? 8192 : 24576;
+    return { thinkingBudget: budget };
+  }
+  const apiLevel = level === 'low' ? 'LOW' : level === 'medium' ? 'MEDIUM' : 'HIGH';
+  return { thinkingLevel: apiLevel };
 }
 
 export type AiActionId =
@@ -81,11 +115,13 @@ export const GROQ_MODELS: Array<{ value: string; label: string }> = [
 ];
 
 export const GEMINI_MODELS: Array<{ value: string; label: string }> = [
-  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite (Consigliato)' },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Consigliato)' },
+  { value: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash' },
+  { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash' },
   { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash' },
-  { value: 'gemini-3.5-pro', label: 'Gemini 3.5 Pro (Avanzato)' },
-  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
+  { value: 'gemini-3.5-flash-lite', label: 'Gemini 3.5 Flash-Lite' },
   { value: 'gemini-2.5-flash', label: 'Gemini 2.5 Flash' },
+  { value: 'gemini-2.5-flash-lite', label: 'Gemini 2.5 Flash-Lite' },
   { value: 'gemini-2.5-pro', label: 'Gemini 2.5 Pro' },
 ];
 
@@ -250,13 +286,21 @@ export async function listGroqModels(
 
 const LS_AI_CONFIG = 'giorno_ai_config_v1';
 
+function normalizeThinkingLevel(raw: unknown): GeminiThinkingLevel {
+  if (raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'auto') {
+    return raw;
+  }
+  return DEFAULT_GEMINI_THINKING_LEVEL;
+}
+
 export function getDefaultAiConfig(): AiConfig {
   return {
-    provider: 'groq',
+    provider: 'gemini',
     groqApiKey: '',
     groqModel: 'llama-3.3-70b-versatile',
     geminiApiKey: '',
-    geminiModel: 'gemini-3.5-flash-lite',
+    geminiModel: DEFAULT_GEMINI_MODEL,
+    geminiThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
   };
 }
 
@@ -284,6 +328,7 @@ export function loadAiConfig(): AiConfig {
         typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
           ? parsed.geminiModel.trim()
           : defaults.geminiModel,
+      geminiThinkingLevel: normalizeThinkingLevel(parsed.geminiThinkingLevel),
     };
   } catch {
     return defaults;
@@ -296,7 +341,8 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
     geminiApiKey: cfg.geminiApiKey.trim(),
-    geminiModel: cfg.geminiModel.trim() || 'gemini-3.5-flash-lite',
+    geminiModel: cfg.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+    geminiThinkingLevel: normalizeThinkingLevel(cfg.geminiThinkingLevel),
   };
   if (typeof window !== 'undefined') {
     try {
@@ -529,6 +575,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
 
   const personalKey =
     provider === 'groq' ? config.groqApiKey.trim() : config.geminiApiKey.trim();
+  const thinkingLevel = normalizeThinkingLevel(config.geminiThinkingLevel);
 
   // Fallback to shared Cloudflare Worker proxy when no personal API key is configured
   if (!personalKey) {
@@ -539,7 +586,8 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
       body: JSON.stringify({
         provider,
         model:
-          model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : 'gemini-3.5-flash-lite'),
+          model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : DEFAULT_GEMINI_MODEL),
+        thinkingLevel: provider === 'gemini' ? thinkingLevel : undefined,
         systemPrompt,
         userMessage,
       }),
@@ -593,26 +641,41 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     return text;
   }
 
-  const targetModel = encodeURIComponent(model || 'gemini-3.5-flash-lite');
+  const targetModelRaw = model || DEFAULT_GEMINI_MODEL;
+  const targetModel = encodeURIComponent(targetModelRaw);
   const url = `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(personalKey)}`;
-  const res = await fetch(url, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      systemInstruction: {
-        parts: [{ text: systemPrompt }],
-      },
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: userMessage }],
+  const thinkingConfig = buildGeminiThinkingConfig(targetModelRaw, thinkingLevel);
+
+  const sendGeminiRequest = (withThinking: boolean) =>
+    fetch(url, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        systemInstruction: {
+          parts: [{ text: systemPrompt }],
         },
-      ],
-      generationConfig: {
-        temperature: 0.35,
-      },
-    }),
-  });
+        contents: [
+          {
+            role: 'user',
+            parts: [{ text: userMessage }],
+          },
+        ],
+        generationConfig: {
+          temperature: 0.35,
+          ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+        },
+      }),
+    });
+
+  let res = await sendGeminiRequest(true);
+  if (res.status === 400 && thinkingConfig) {
+    const probeErr = (await res.clone().json().catch(() => null)) as {
+      error?: { message?: string };
+    } | null;
+    if (/thinking/i.test(probeErr?.error?.message || '')) {
+      res = await sendGeminiRequest(false);
+    }
+  }
   if (!res.ok) {
     const errJson = (await res.json().catch(() => null)) as {
       error?: { message?: string };
@@ -624,10 +687,11 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   }
   const data = (await res.json()) as {
     candidates?: Array<{
-      content?: { parts?: Array<{ text?: string }> };
+      content?: { parts?: Array<{ text?: string; thought?: boolean }> };
     }>;
   };
   const text = (data.candidates?.[0]?.content?.parts || [])
+    .filter((p) => !p.thought)
     .map((p) => p.text || '')
     .join('')
     .trim();

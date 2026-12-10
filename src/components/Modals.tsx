@@ -62,6 +62,7 @@ import {
 import { backend, isTauriRuntime } from '../services/backend';
 import {
   GEMINI_MODELS,
+  GEMINI_THINKING_LEVELS,
   GROQ_MODELS,
   fetchWorkerAiStatus,
   getCachedWorkerAiStatus,
@@ -3465,6 +3466,53 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                         </div>
                       );
                     })()}
+                  </div>
+                  <div className="field-group">
+                    <div
+                      style={{
+                        display: 'flex',
+                        alignItems: 'center',
+                        justifyContent: 'space-between',
+                        gap: 8,
+                        flexWrap: 'wrap',
+                      }}
+                    >
+                      <label className="field-label" style={{ margin: 0 }}>
+                        Livello di ragionamento
+                      </label>
+                      <span style={{ fontSize: 11, color: 'var(--text-muted)' }}>
+                        {
+                          (
+                            GEMINI_THINKING_LEVELS.find(
+                              (l) => l.value === aiConfig.geminiThinkingLevel
+                            ) || GEMINI_THINKING_LEVELS[0]
+                          ).desc
+                        }
+                      </span>
+                    </div>
+                    <div
+                      className="settings-segmented"
+                      role="radiogroup"
+                      aria-label="Livello di ragionamento Gemini"
+                    >
+                      {GEMINI_THINKING_LEVELS.map((lvl) => (
+                        <button
+                          key={lvl.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={aiConfig.geminiThinkingLevel === lvl.value}
+                          className={`settings-seg-btn ${
+                            aiConfig.geminiThinkingLevel === lvl.value ? 'active' : ''
+                          }`}
+                          title={lvl.desc}
+                          onClick={() =>
+                            setAiConfig((prev) => ({ ...prev, geminiThinkingLevel: lvl.value }))
+                          }
+                        >
+                          {lvl.label}
+                        </button>
+                      ))}
+                    </div>
                   </div>
                 </div>
               </div>

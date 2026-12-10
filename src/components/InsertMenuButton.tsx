@@ -234,7 +234,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 </span>
                 <span className="tb-insert-text">
                   <span className="tb-insert-label">Blocco codice</span>
-                  <span className="tb-insert-desc">Python, C, C++ in Inconsolata</span>
+                  <span className="tb-insert-desc">Python, C, C++, SQL in Inconsolata</span>
                 </span>
                 <ChevronRight size={14} className="tb-insert-arrow" />
               </button>
@@ -276,7 +276,9 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                       ? 'Evidenziazione linguaggio C (.c / .h)'
                       : opt.value === 'cpp'
                         ? 'Evidenziazione C++ (.cpp / STL)'
-                        : 'Monospace Inconsolata senza colori';
+                        : opt.value === 'sql'
+                          ? 'Evidenziazione query SQL (.sql)'
+                          : 'Monospace Inconsolata senza colori';
                 return (
                   <button
                     key={opt.value}

@@ -1,7 +1,7 @@
 import type { Node as PMNode } from '@tiptap/pm/model';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
-export type CodeLanguage = 'python' | 'c' | 'cpp' | 'plain';
+export type CodeLanguage = 'python' | 'c' | 'cpp' | 'sql' | 'plain';
 
 export const CODE_LANGUAGE_OPTIONS: Array<{
   value: CodeLanguage;
@@ -11,11 +11,12 @@ export const CODE_LANGUAGE_OPTIONS: Array<{
   { value: 'python', label: 'Python', shortLabel: 'Python' },
   { value: 'c', label: 'C', shortLabel: 'C' },
   { value: 'cpp', label: 'C++', shortLabel: 'C++' },
+  { value: 'sql', label: 'SQL', shortLabel: 'SQL' },
   { value: 'plain', label: 'Testo', shortLabel: 'Testo' },
 ];
 
 export function normalizeCodeLanguage(raw: unknown): CodeLanguage {
-  if (raw === 'python' || raw === 'c' || raw === 'cpp' || raw === 'plain') {
+  if (raw === 'python' || raw === 'c' || raw === 'cpp' || raw === 'sql' || raw === 'plain') {
     return raw;
   }
   return 'python';
@@ -545,10 +546,313 @@ function tokenizeCLike(code: string, isCpp: boolean): CodeToken[] {
   return tokens;
 }
 
+const SQL_KEYWORDS = new Set([
+  'ADD',
+  'ALL',
+  'ALTER',
+  'ANALYZE',
+  'AND',
+  'AS',
+  'ASC',
+  'BEGIN',
+  'BETWEEN',
+  'BY',
+  'CASE',
+  'CAST',
+  'CHECK',
+  'COLUMN',
+  'COMMIT',
+  'CONSTRAINT',
+  'CREATE',
+  'CROSS',
+  'DATABASE',
+  'DEFAULT',
+  'DELETE',
+  'DESC',
+  'DISTINCT',
+  'DROP',
+  'ELSE',
+  'END',
+  'EXCEPT',
+  'EXISTS',
+  'EXPLAIN',
+  'FALSE',
+  'FETCH',
+  'FOLLOWING',
+  'FOREIGN',
+  'FROM',
+  'FULL',
+  'GRANT',
+  'GROUP',
+  'HAVING',
+  'IF',
+  'ILIKE',
+  'IN',
+  'INDEX',
+  'INNER',
+  'INSERT',
+  'INTERSECT',
+  'INTO',
+  'IS',
+  'JOIN',
+  'KEY',
+  'LEFT',
+  'LIKE',
+  'LIMIT',
+  'MATCHED',
+  'MERGE',
+  'NOT',
+  'NULL',
+  'OFFSET',
+  'ON',
+  'OR',
+  'ORDER',
+  'OUTER',
+  'OVER',
+  'PARTITION',
+  'PRECEDING',
+  'PRIMARY',
+  'QUALIFY',
+  'RANGE',
+  'RECURSIVE',
+  'REFERENCES',
+  'REPLACE',
+  'RETURNING',
+  'REVOKE',
+  'RIGHT',
+  'ROLLBACK',
+  'ROWS',
+  'SCHEMA',
+  'SELECT',
+  'SET',
+  'SHOW',
+  'TABLE',
+  'TEMP',
+  'TEMPORARY',
+  'THEN',
+  'TOP',
+  'TRUE',
+  'TRUNCATE',
+  'UNBOUNDED',
+  'UNION',
+  'UNIQUE',
+  'UPDATE',
+  'USE',
+  'USING',
+  'VALUES',
+  'VIEW',
+  'WHEN',
+  'WHERE',
+  'WINDOW',
+  'WITH',
+]);
+
+const SQL_TYPES = new Set([
+  'ARRAY',
+  'BIGINT',
+  'BINARY',
+  'BIT',
+  'BLOB',
+  'BOOL',
+  'BOOLEAN',
+  'BYTEA',
+  'CHAR',
+  'CLOB',
+  'DATE',
+  'DATETIME',
+  'DECIMAL',
+  'DOUBLE',
+  'FLOAT',
+  'INT',
+  'INT64',
+  'INTEGER',
+  'INTERVAL',
+  'JSON',
+  'JSONB',
+  'MAP',
+  'NCHAR',
+  'NUMERIC',
+  'NVARCHAR',
+  'REAL',
+  'SERIAL',
+  'SMALLINT',
+  'STRING',
+  'STRUCT',
+  'TEXT',
+  'TIME',
+  'TIMESTAMP',
+  'TINYINT',
+  'UUID',
+  'VARBINARY',
+  'VARCHAR',
+]);
+
+const SQL_BUILTINS = new Set([
+  'ABS',
+  'ARRAY_AGG',
+  'AVG',
+  'CEIL',
+  'CEILING',
+  'COALESCE',
+  'CONCAT',
+  'CONCAT_WS',
+  'COUNT',
+  'CURRENT_DATE',
+  'CURRENT_TIME',
+  'CURRENT_TIMESTAMP',
+  'DATE_ADD',
+  'DATE_DIFF',
+  'DATE_FORMAT',
+  'DATE_SUB',
+  'DATE_TRUNC',
+  'DATEDIFF',
+  'DENSE_RANK',
+  'EXTRACT',
+  'FIRST_VALUE',
+  'FLOOR',
+  'FORMAT_DATE',
+  'GREATEST',
+  'IFNULL',
+  'LAG',
+  'LAST_VALUE',
+  'LEAD',
+  'LEAST',
+  'LEN',
+  'LENGTH',
+  'LISTAGG',
+  'LOWER',
+  'LTRIM',
+  'MAX',
+  'MIN',
+  'NOW',
+  'NTILE',
+  'NULLIF',
+  'NVL',
+  'PARSE_DATE',
+  'RANK',
+  'REGEXP_EXTRACT',
+  'REGEXP_LIKE',
+  'REGEXP_REPLACE',
+  'ROUND',
+  'ROW_NUMBER',
+  'RTRIM',
+  'SPLIT',
+  'STRING_AGG',
+  'SUBSTR',
+  'SUBSTRING',
+  'SUM',
+  'TO_CHAR',
+  'TO_DATE',
+  'TO_TIMESTAMP',
+  'TRIM',
+  'UPPER',
+]);
+
+function tokenizeSql(code: string): CodeToken[] {
+  const tokens: CodeToken[] = [];
+  const len = code.length;
+  let i = 0;
+
+  while (i < len) {
+    const ch = code[i];
+
+    // Single-line comment -- ...
+    if (ch === '-' && i + 1 < len && code[i + 1] === '-') {
+      const start = i;
+      while (i < len && code[i] !== '\n') i++;
+      tokens.push({ start, end: i, type: 'comment' });
+      continue;
+    }
+
+    // Multi-line comment /* ... */
+    if (ch === '/' && i + 1 < len && code[i + 1] === '*') {
+      const start = i;
+      i += 2;
+      while (i < len) {
+        if (code[i] === '*' && i + 1 < len && code[i + 1] === '/') {
+          i += 2;
+          break;
+        }
+        i++;
+      }
+      tokens.push({ start, end: Math.min(i, len), type: 'comment' });
+      continue;
+    }
+
+    // Single-quoted SQL string ('...' with '' escape)
+    if (ch === "'") {
+      const start = i;
+      i++;
+      while (i < len) {
+        if (code[i] === "'" && i + 1 < len && code[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        if (code[i] === '\\') {
+          i += 2;
+          continue;
+        }
+        if (code[i] === "'") {
+          i++;
+          break;
+        }
+        i++;
+      }
+      tokens.push({ start, end: Math.min(i, len), type: 'string' });
+      continue;
+    }
+
+    // Backtick or double-quoted identifier (`col` or "col")
+    if (ch === '`' || ch === '"') {
+      const start = i;
+      const quote = ch;
+      i++;
+      while (i < len && code[i] !== quote && code[i] !== '\n') i++;
+      if (i < len && code[i] === quote) i++;
+      tokens.push({ start, end: Math.min(i, len), type: 'builtin' });
+      continue;
+    }
+
+    // Number
+    if (isDigit(ch) || (ch === '.' && i + 1 < len && isDigit(code[i + 1]))) {
+      const start = i;
+      i = readNumber(code, i);
+      tokens.push({ start, end: i, type: 'number' });
+      continue;
+    }
+
+    // Identifier / SQL keyword / type / builtin / function call (case-insensitive)
+    if (isIdentStart(ch)) {
+      const start = i;
+      while (i < len && isIdentPart(code[i])) i++;
+      const upper = code.slice(start, i).toUpperCase();
+      if (SQL_KEYWORDS.has(upper)) {
+        tokens.push({ start, end: i, type: 'keyword' });
+      } else if (SQL_TYPES.has(upper)) {
+        tokens.push({ start, end: i, type: 'type' });
+      } else if (SQL_BUILTINS.has(upper)) {
+        tokens.push({ start, end: i, type: 'builtin' });
+      } else {
+        let k = i;
+        while (k < len && (code[k] === ' ' || code[k] === '\t')) k++;
+        if (k < len && code[k] === '(') {
+          tokens.push({ start, end: i, type: 'function' });
+        }
+      }
+      continue;
+    }
+
+    i++;
+  }
+
+  return tokens;
+}
+
 export function tokenizeCode(code: string, lang: CodeLanguage): CodeToken[] {
   if (!code || lang === 'plain') return [];
   if (lang === 'python') return tokenizePython(code);
   if (lang === 'c') return tokenizeCLike(code, false);
+  if (lang === 'sql') return tokenizeSql(code);
   return tokenizeCLike(code, true);
 }
 

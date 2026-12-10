@@ -25,6 +25,7 @@ import {
   fetchWorkerAiStatus,
   getActiveModelName,
   getCachedWorkerAiStatus,
+  getGeminiThinkingLabel,
   getProviderDisplayName,
   isAiProviderReady,
   loadAiConfig,
@@ -838,8 +839,17 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                   </form>
 
                   <div className="ai-popover-foot">
-                    <span className="ai-model-inline" title={`Modello attivo: ${activeModel}`}>
-                      {activeModel}
+                    <span
+                      className="ai-model-inline"
+                      title={
+                        provider === 'gemini'
+                          ? `Modello attivo: ${activeModel} · Ragionamento: ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
+                          : `Modello attivo: ${activeModel}`
+                      }
+                    >
+                      {provider === 'gemini'
+                        ? `${activeModel} · ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
+                        : activeModel}
                     </span>
                   </div>
                 </>
@@ -905,8 +915,17 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                   </form>
 
                   <div className="ai-popover-foot">
-                    <span className="ai-model-inline" title={`Modello attivo: ${activeModel}`}>
-                      {activeModel}
+                    <span
+                      className="ai-model-inline"
+                      title={
+                        provider === 'gemini'
+                          ? `Modello attivo: ${activeModel} · Ragionamento: ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
+                          : `Modello attivo: ${activeModel}`
+                      }
+                    >
+                      {provider === 'gemini'
+                        ? `${activeModel} · ${getGeminiThinkingLabel(config.geminiThinkingLevel)}`
+                        : activeModel}
                     </span>
                     <button
                       type="button"
