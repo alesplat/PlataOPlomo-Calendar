@@ -1825,7 +1825,8 @@ export const App: React.FC = () => {
     } as React.CSSProperties;
   }, [activeSection.color, theme]);
 
-  // Apply adaptive (active section) or static tonal surface colors to root so top bar, sidebar, cards & modals match
+  // Apply adaptive (active section) or static tonal surface colors + active section accent to root
+  // so top bar, sidebar, cards, modals AND portaled popovers (AI bubble, menus) always match
   useEffect(() => {
     const effectiveSurfaceColor: StaticSurfaceColor =
       surfaceTintMode === 'static' ? staticSurfaceColor : activeSection.color;
@@ -1834,7 +1835,10 @@ export const App: React.FC = () => {
     for (const [k, v] of Object.entries(vars)) {
       root.style.setProperty(k, v);
     }
-  }, [surfaceTintMode, staticSurfaceColor, activeSection.color, theme]);
+    for (const [k, v] of Object.entries(accentVars as Record<string, string>)) {
+      root.style.setProperty(k, v);
+    }
+  }, [surfaceTintMode, staticSurfaceColor, activeSection.color, theme, accentVars]);
 
   const isGiornataActive = isPinnedSection(activeSection);
 

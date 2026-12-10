@@ -64,6 +64,7 @@ import { EditableTimeChip } from './EditableTimeChip';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { BulletListButton } from './BulletListButton';
+import { SymbolPickerButton } from './SymbolPickerButton';
 import { TypographyMenuButton } from './TypographyMenuButton';
 import { InsertMenuButton } from './InsertMenuButton';
 import { ToolbarPopover } from './ToolbarPopover';
@@ -655,6 +656,32 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               )}
             </div>
 
+            {/* Link & Sync (shown only when not already synced) */}
+            {onOpenLinkSync &&
+              !(
+                note.syncGroupId &&
+                allNotes.some(
+                  (n) =>
+                    !n.deleted &&
+                    n.id !== note.id &&
+                    (n.syncGroupId === note.syncGroupId ||
+                      hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
+                )
+              ) && (
+                <button
+                  type="button"
+                  className="pill-btn"
+                  style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
+                  title="Collega e sincronizza questa nota con un'altra nota o box data"
+                  onClick={() => {
+                    setHeaderMenu(null);
+                    onOpenLinkSync(note);
+                  }}
+                >
+                  <Link2 size={12} /> Collega
+                </button>
+              )}
+
             {/* Export Note (.txt, .md, .doc Word) */}
             <div className="m3-dropdown-anchor">
               <button
@@ -723,30 +750,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 </div>
               )}
             </div>
-            {onOpenLinkSync &&
-              !(
-                note.syncGroupId &&
-                allNotes.some(
-                  (n) =>
-                    !n.deleted &&
-                    n.id !== note.id &&
-                    (n.syncGroupId === note.syncGroupId ||
-                      hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
-                )
-              ) && (
-                <button
-                  type="button"
-                  className="pill-btn"
-                  style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
-                  title="Collega e sincronizza questa nota con un'altra nota o box data"
-                  onClick={() => {
-                    setHeaderMenu(null);
-                    onOpenLinkSync(note);
-                  }}
-                >
-                  <Link2 size={12} /> Collega
-                </button>
-              )}
+
             <AiAssistButton
               variant="pill"
               contextLabel={`Nota: ${note.title.trim() || 'Senza titolo'}`}
@@ -779,6 +783,19 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 }
               }}
             />
+
+            <button
+              type="button"
+              className="icon-btn-sm"
+              title="Sposta nota nel Cestino"
+              onClick={() => {
+                setIsFullscreen(false);
+                onRequestDeleteNote(note);
+              }}
+            >
+              <Trash2 size={14} />
+            </button>
+
             <button
               type="button"
               className={isFullscreen ? 'pill-btn tonal' : 'icon-btn-sm'}
@@ -798,17 +815,6 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
               ) : (
                 <Maximize2 size={13} />
               )}
-            </button>
-            <button
-              type="button"
-              className="icon-btn-sm"
-              title="Sposta nota nel Cestino"
-              onClick={() => {
-                setIsFullscreen(false);
-                onRequestDeleteNote(note);
-              }}
-            >
-              <Trash2 size={14} />
             </button>
           </div>
         </div>
@@ -999,6 +1005,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
             <CheckSquare size={15} />
           </button>
           <BulletListButton editor={editor} iconSize={15} />
+          <SymbolPickerButton editor={editor} />
 
           {showExtraTools && (
             <span className="tb-mobile-extra-inline">

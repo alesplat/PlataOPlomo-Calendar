@@ -15,7 +15,7 @@ import {
   insertCodeBoxIntoEditor,
   insertTextBoxIntoEditor,
   type CodeLanguage,
-} from '../extensions/editorExtensions';
+} from '../extensions/ResizableTextBox';
 import { ToolbarPopover } from './ToolbarPopover';
 
 interface InsertMenuButtonProps {
@@ -27,32 +27,13 @@ interface InsertMenuButtonProps {
 const MAX_ROWS = 6;
 const MAX_COLS = 6;
 
-const SYMBOL_GROUPS: Array<{ title: string; symbols: string[] }> = [
-  {
-    title: 'Frecce',
-    symbols: ['→', '←', '↑', '↓', '↔', '⇒', '⇐', '⇔', '↗', '↘', '↵', '↻'],
-  },
-  {
-    title: 'Stato & Punti',
-    symbols: ['✓', '✔', '✗', '★', '☆', '●', '○', '▪', '▸', '⚠', 'ℹ', '⚡'],
-  },
-  {
-    title: 'Matematica & Valute',
-    symbols: ['±', '×', '÷', '≈', '≠', '≤', '≥', '∞', '°', '€', '$', '£'],
-  },
-  {
-    title: 'Testo & Simboli',
-    symbols: ['•', '·', '—', '–', '…', '§', '©', '®', '™', '«', '»', '¶'],
-  },
-];
-
 export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
   editor,
   onPickImage,
   onApplied,
 }) => {
   const [open, setOpen] = useState(false);
-  const [subView, setSubView] = useState<'main' | 'table' | 'code' | 'symbols'>('main');
+  const [subView, setSubView] = useState<'main' | 'table' | 'code'>('main');
   const [hoverRows, setHoverRows] = useState(3);
   const [hoverCols, setHoverCols] = useState(3);
   const anchorRef = useRef<HTMLDivElement | null>(null);
@@ -116,13 +97,6 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
     onApplied?.();
   };
 
-  const insertSymbol = (sym: string) => {
-    if (!editor || editor.isDestroyed) return;
-    editor.chain().focus().insertContent(sym).run();
-    handleClose();
-    onApplied?.();
-  };
-
   return (
     <div ref={anchorRef} className="m3-dropdown-anchor">
       <button
@@ -130,10 +104,10 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
         className={`m3-dropdown-trigger tb-insert-trigger ${open ? 'open' : ''} ${
           isInInsertedBlock ? 'tonal' : ''
         }`}
-        aria-label="Inserisci elemento (immagine, tabella, box testo, codice, simboli)"
+        aria-label="Inserisci elemento (immagine, tabella, box testo, codice)"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Inserisci (immagine, tabella, box di testo, codice, simboli)"
+        title="Inserisci (immagine, tabella, box di testo, codice)"
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleToggle}
       >
@@ -145,9 +119,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
         open={open}
         anchorRef={anchorRef}
         onClose={handleClose}
-        className={`m3-dropdown-menu tb-insert-popover ${
-          subView === 'symbols' ? 'symbol-picker-menu' : ''
-        }`}
+        className="m3-dropdown-menu tb-insert-popover"
         role="menu"
         ariaLabel="Inserisci elemento"
       >
@@ -238,22 +210,6 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 </span>
                 <ChevronRight size={14} className="tb-insert-arrow" />
               </button>
-
-              <button
-                type="button"
-                role="menuitem"
-                className="tb-insert-item"
-                disabled={!ready}
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={() => setSubView('symbols')}
-              >
-                <span className="tb-insert-icon tb-insert-omega">Ω</span>
-                <span className="tb-insert-text">
-                  <span className="tb-insert-label">Simboli e frecce</span>
-                  <span className="tb-insert-desc">Frecce, spunte, matematica, valute</span>
-                </span>
-                <ChevronRight size={14} className="tb-insert-arrow" />
-              </button>
             </div>
           </>
         ) : subView === 'code' ? (
@@ -304,7 +260,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
               })}
             </div>
           </div>
-        ) : subView === 'table' ? (
+        ) : (
           <div className="tb-insert-sub">
             <button
               type="button"
@@ -350,36 +306,6 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
             <div className="table-grid-hint">
               Clicca per inserire (le opzioni di modifica appaiono sulla tabella)
             </div>
-          </div>
-        ) : (
-          <div className="tb-insert-sub">
-            <button
-              type="button"
-              className="tb-insert-back"
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={() => setSubView('main')}
-            >
-              <ArrowLeft size={13} />
-              <span>Simboli e frecce</span>
-            </button>
-            {SYMBOL_GROUPS.map((grp) => (
-              <div key={grp.title} className="symbol-picker-group">
-                <div className="m3-dropdown-header">{grp.title}</div>
-                <div className="symbol-picker-grid">
-                  {grp.symbols.map((sym) => (
-                    <button
-                      key={sym}
-                      type="button"
-                      className="symbol-picker-cell"
-                      title={`Inserisci ${sym}`}
-                      onClick={() => insertSymbol(sym)}
-                    >
-                      {sym}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ))}
           </div>
         )}
       </ToolbarPopover>

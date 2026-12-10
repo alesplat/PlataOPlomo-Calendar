@@ -32,6 +32,7 @@ import {
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  MoreVertical,
   PenLine,
   Plus,
   SlidersHorizontal,
@@ -67,6 +68,7 @@ import { EditableTimeChip } from './EditableTimeChip';
 import { TextColorButtons } from './TextColorButtons';
 import { TextAlignButton } from './TextAlignButton';
 import { BulletListButton } from './BulletListButton';
+import { SymbolPickerButton } from './SymbolPickerButton';
 import { TypographyMenuButton } from './TypographyMenuButton';
 import { InsertMenuButton } from './InsertMenuButton';
 import { EventPeopleBadge } from './EventPeopleBadge';
@@ -273,7 +275,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   onPatchNote,
   onRequestDeleteNote,
 }) => {
-  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | null>(null);
+  const [menu, setMenu] = useState<'more' | 'move' | 'copy' | 'export' | null>(null);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
@@ -326,12 +328,26 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
       )
     : [];
 
+  const canLinkSync = Boolean(
+    onOpenLinkSync &&
+      !(
+        note.syncGroupId &&
+        allNotes.some(
+          (n) =>
+            !n.deleted &&
+            n.id !== note.id &&
+            (n.syncGroupId === note.syncGroupId ||
+              hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
+        )
+      )
+  );
+
   return (
     <div className="giornata-card-actions" ref={wrapRef}>
       <button
         type="button"
         className={`icon-btn-sm mobile-card-more-btn ${mobileActionsOpen ? 'active-tonal' : ''}`}
-        title="Azioni nota (Schermo intero, Sposta, Copia, Collega, Esporta, Elimina)"
+        title="Azioni nota (Sposta, Copia, Collega, Esporta, AI, Elimina, Tutto schermo)"
         aria-label="Azioni nota"
         aria-expanded={mobileActionsOpen}
         onMouseDown={(e) => e.preventDefault()}
@@ -346,135 +362,353 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         <MoreHorizontal size={16} />
       </button>
       <div className={`card-actions-group ${mobileActionsOpen ? 'mobile-open' : ''}`}>
-      {onOpenFullscreen && (
-        <button
-          type="button"
-          className="icon-btn-sm"
-          title="Apri nota a tutto schermo"
-          onMouseDown={(e) => e.preventDefault()}
-          onClick={(e) => {
-            e.stopPropagation();
-            onOpenFullscreen(note);
-          }}
-        >
-          <Maximize2 size={12} />
-        </button>
-      )}
-      <div className="m3-dropdown-anchor">
-        <button
-          type="button"
-          className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
-          title="Sposta in un'altra sezione o dentro una nota"
-          onClick={() => {
-            setMoveSectionId(null);
-            setMenu((m) => (m === 'move' ? null : 'move'));
-          }}
-        >
-          <FolderInput size={12} />
-        </button>
-        {menu === 'move' && (
-          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-            {selectedMoveSection ? (
-              <>
-                <button
-                  type="button"
-                  className="m3-dropdown-item copy-back-item"
-                  onClick={() => setMoveSectionId(null)}
-                >
-                  <span className="m3-dropdown-item-main">
-                    <ChevronLeft size={12} />
-                    <span>{selectedMoveSection.name}</span>
-                  </span>
-                </button>
-                <div className="sync-copies-divider" />
+        {/* 1. Vertical 3-dots menu: Sposta, Copia, Collega, Esporta */}
+        <div className="m3-dropdown-anchor">
+          <button
+            type="button"
+            className={`icon-btn-sm ${menu ? 'active-tonal' : ''}`}
+            title="Altre azioni (Sposta, Copia, Collega, Esporta)"
+            aria-label="Altre azioni"
+            aria-haspopup="menu"
+            aria-expanded={Boolean(menu)}
+            onMouseDown={(e) => e.preventDefault()}
+            onClick={(e) => {
+              e.stopPropagation();
+              setMoveSectionId(null);
+              setCopySectionId(null);
+              setMenu((m) => (m ? null : 'more'));
+            }}
+          >
+            <MoreVertical size={13} />
+          </button>
+
+          {menu === 'more' && (
+            <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setMoveSectionId(null);
+                  setMenu('move');
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <FolderInput size={13} style={{ flexShrink: 0 }} />
+                  <span>Sposta</span>
+                </span>
+                <ChevronRight size={12} style={{ opacity: 0.55 }} />
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setCopySectionId(null);
+                  setMenu('copy');
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <Copy size={13} style={{ flexShrink: 0 }} />
+                  <span>Copia</span>
+                </span>
+                <ChevronRight size={12} style={{ opacity: 0.55 }} />
+              </button>
+
+              {canLinkSync && onOpenLinkSync && (
                 <button
                   type="button"
                   role="menuitem"
                   className="m3-dropdown-item"
-                  onClick={() => {
+                  onClick={(e) => {
+                    e.stopPropagation();
                     setMenu(null);
-                    setMoveSectionId(null);
-                    onMoveNoteToSection(note.id, selectedMoveSection.id);
+                    setMobileActionsOpen(false);
+                    onOpenLinkSync(note);
                   }}
                 >
                   <span className="m3-dropdown-item-main">
-                    <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                    <span style={{ fontWeight: 600 }}>
-                      Sposta come nota in «{selectedMoveSection.name}»
-                    </span>
+                    <Link2 size={13} style={{ flexShrink: 0 }} />
+                    <span>Collega</span>
                   </span>
                 </button>
+              )}
 
-                {(onMoveNoteIntoNewNoteInSection ||
-                  (onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0)) && (
-                  <>
-                    <div className="sync-copies-divider" />
-                    <div className="m3-dropdown-header">Sposta come box data in:</div>
-                    {onMoveNoteIntoNewNoteInSection && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="m3-dropdown-item"
-                        onClick={() => {
-                          setMenu(null);
-                          setMoveSectionId(null);
-                          onMoveNoteIntoNewNoteInSection(note.id, selectedMoveSection.id);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
-                        </span>
-                      </button>
-                    )}
-                    {onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0 && (
-                      <div className="m3-dropdown-scroll">
-                        {notesInSelectedMoveSection.map((target) => (
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => setMenu('export')}
+              >
+                <span className="m3-dropdown-item-main">
+                  <Download size={13} style={{ flexShrink: 0 }} />
+                  <span>Esporta</span>
+                </span>
+                <ChevronRight size={12} style={{ opacity: 0.55 }} />
+              </button>
+            </div>
+          )}
+
+          {menu === 'move' && (
+            <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+              {selectedMoveSection ? (
+                <>
+                  <button
+                    type="button"
+                    className="m3-dropdown-item copy-back-item"
+                    onClick={() => setMoveSectionId(null)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <ChevronLeft size={12} />
+                      <span>{selectedMoveSection.name}</span>
+                    </span>
+                  </button>
+                  <div className="sync-copies-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setMenu(null);
+                      setMoveSectionId(null);
+                      setMobileActionsOpen(false);
+                      onMoveNoteToSection(note.id, selectedMoveSection.id);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <span style={{ fontWeight: 600 }}>
+                        Sposta come nota in «{selectedMoveSection.name}»
+                      </span>
+                    </span>
+                  </button>
+
+                  {(onMoveNoteIntoNewNoteInSection ||
+                    (onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0)) && (
+                    <>
+                      <div className="sync-copies-divider" />
+                      <div className="m3-dropdown-header">Sposta come box data in:</div>
+                      {onMoveNoteIntoNewNoteInSection && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            setMenu(null);
+                            setMoveSectionId(null);
+                            setMobileActionsOpen(false);
+                            onMoveNoteIntoNewNoteInSection(note.id, selectedMoveSection.id);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                            <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                          </span>
+                        </button>
+                      )}
+                      {onMoveNoteIntoNote && notesInSelectedMoveSection.length > 0 && (
+                        <div className="m3-dropdown-scroll">
+                          {notesInSelectedMoveSection.map((target) => (
+                            <button
+                              key={target.id}
+                              type="button"
+                              role="menuitem"
+                              className="m3-dropdown-item"
+                              onClick={() => {
+                                setMenu(null);
+                                setMoveSectionId(null);
+                                setMobileActionsOpen(false);
+                                onMoveNoteIntoNote(note.id, target.id);
+                              }}
+                            >
+                              <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                                <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                                <span
+                                  style={{
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {target.title.trim() || 'Nota senza titolo'}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="m3-dropdown-item copy-back-item"
+                    onClick={() => setMenu('more')}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <ChevronLeft size={12} />
+                      <span>Sposta nota in...</span>
+                    </span>
+                  </button>
+                  <div className="sync-copies-divider" />
+                  {otherSections.length === 0 ? (
+                    <div className="m3-dropdown-empty">
+                      Crea una sezione a sinistra per spostare la nota.
+                    </div>
+                  ) : (
+                    <div className="m3-dropdown-scroll">
+                      {otherSections.map((sec) => {
+                        const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
+                        const isPinned = sec.isDefault || sec.id === 'giornata';
+                        const canDrillIn =
+                          !isPinned &&
+                          Boolean(onMoveNoteIntoNote || onMoveNoteIntoNewNoteInSection);
+                        return (
                           <button
-                            key={target.id}
+                            key={sec.id}
                             type="button"
                             role="menuitem"
                             className="m3-dropdown-item"
                             onClick={() => {
-                              setMenu(null);
-                              setMoveSectionId(null);
-                              onMoveNoteIntoNote(note.id, target.id);
+                              if (canDrillIn) {
+                                setMoveSectionId(sec.id);
+                              } else {
+                                setMenu(null);
+                                setMobileActionsOpen(false);
+                                onMoveNoteToSection(note.id, sec.id);
+                              }
                             }}
                           >
-                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                              <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                            <span className="m3-dropdown-item-main">
                               <span
-                                style={{
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {target.title.trim() || 'Nota senza titolo'}
-                              </span>
+                                className="section-dot"
+                                style={{ background: secPal.dot, width: 8, height: 8 }}
+                              />
+                              <span>{sec.name}</span>
                             </span>
+                            {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
                           </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="m3-dropdown-header">Sposta nota in...</div>
-                {otherSections.length === 0 ? (
-                  <div className="m3-dropdown-empty">
-                    Crea una sezione a sinistra per spostare la nota.
-                  </div>
-                ) : (
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
+              )}
+            </div>
+          )}
+
+          {menu === 'copy' && (
+            <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+              {selectedCopySection ? (
+                <>
+                  <button
+                    type="button"
+                    className="m3-dropdown-item copy-back-item"
+                    onClick={() => setCopySectionId(null)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <ChevronLeft size={12} />
+                      <span>{selectedCopySection.name}</span>
+                    </span>
+                  </button>
+                  <div className="sync-copies-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setMenu(null);
+                      setCopySectionId(null);
+                      setMobileActionsOpen(false);
+                      onCopyNoteToSection(note.id, selectedCopySection.id);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                      <span style={{ fontWeight: 600 }}>Nuova nota in «{selectedCopySection.name}»</span>
+                    </span>
+                  </button>
+
+                  {(onCopyNoteIntoNewNoteInSection ||
+                    (onCopyNoteIntoNote && notesInSelectedCopySection.length > 0)) && (
+                    <>
+                      <div className="sync-copies-divider" />
+                      <div className="m3-dropdown-header">Inserisci come box data in:</div>
+                      {onCopyNoteIntoNewNoteInSection && (
+                        <button
+                          type="button"
+                          role="menuitem"
+                          className="m3-dropdown-item"
+                          onClick={() => {
+                            setMenu(null);
+                            setCopySectionId(null);
+                            setMobileActionsOpen(false);
+                            onCopyNoteIntoNewNoteInSection(note.id, selectedCopySection.id);
+                          }}
+                        >
+                          <span className="m3-dropdown-item-main">
+                            <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                            <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
+                          </span>
+                        </button>
+                      )}
+                      {onCopyNoteIntoNote && notesInSelectedCopySection.length > 0 && (
+                        <div className="m3-dropdown-scroll">
+                          {notesInSelectedCopySection.map((target) => (
+                            <button
+                              key={target.id}
+                              type="button"
+                              role="menuitem"
+                              className="m3-dropdown-item"
+                              onClick={() => {
+                                setMenu(null);
+                                setCopySectionId(null);
+                                setMobileActionsOpen(false);
+                                onCopyNoteIntoNote(note.id, target.id);
+                              }}
+                            >
+                              <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
+                                <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
+                                <span
+                                  style={{
+                                    whiteSpace: 'nowrap',
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                  }}
+                                >
+                                  {target.title.trim() || 'Nota senza titolo'}
+                                </span>
+                              </span>
+                            </button>
+                          ))}
+                        </div>
+                      )}
+                    </>
+                  )}
+                </>
+              ) : (
+                <>
+                  <button
+                    type="button"
+                    className="m3-dropdown-item copy-back-item"
+                    onClick={() => setMenu('more')}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <ChevronLeft size={12} />
+                      <span>Copia nota in...</span>
+                    </span>
+                  </button>
+                  <div className="sync-copies-divider" />
                   <div className="m3-dropdown-scroll">
-                    {otherSections.map((sec) => {
+                    {copyTargets.map((sec) => {
                       const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
                       const isPinned = sec.isDefault || sec.id === 'giornata';
+                      const isCurrent = sec.id === section.id;
                       const canDrillIn =
-                        !isPinned &&
-                        Boolean(onMoveNoteIntoNote || onMoveNoteIntoNewNoteInSection);
+                        !isPinned && Boolean(onCopyNoteIntoNote || onCopyNoteIntoNewNoteInSection);
                       return (
                         <button
                           key={sec.id}
@@ -483,290 +717,147 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                           className="m3-dropdown-item"
                           onClick={() => {
                             if (canDrillIn) {
-                              setMoveSectionId(sec.id);
+                              setCopySectionId(sec.id);
                             } else {
                               setMenu(null);
-                              onMoveNoteToSection(note.id, sec.id);
+                              setMobileActionsOpen(false);
+                              onCopyNoteToSection(note.id, sec.id);
                             }
                           }}
                         >
                           <span className="m3-dropdown-item-main">
-                            <span
-                              className="section-dot"
-                              style={{ background: secPal.dot, width: 8, height: 8 }}
-                            />
+                            {isPinned ? (
+                              <CalendarDays size={12} style={{ flexShrink: 0 }} />
+                            ) : (
+                              <span
+                                className="section-dot"
+                                style={{ background: secPal.dot, width: 8, height: 8 }}
+                              />
+                            )}
                             <span>{sec.name}</span>
+                            {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
                           </span>
                           {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
                         </button>
                       );
                     })}
                   </div>
-                )}
-              </>
-            )}
-          </div>
-        )}
-      </div>
+                </>
+              )}
+            </div>
+          )}
 
-      <div className="m3-dropdown-anchor">
+          {menu === 'export' && (
+            <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+              <button
+                type="button"
+                className="m3-dropdown-item copy-back-item"
+                onClick={() => setMenu('more')}
+              >
+                <span className="m3-dropdown-item-main">
+                  <ChevronLeft size={12} />
+                  <span>Esporta nota come...</span>
+                </span>
+              </button>
+              <div className="sync-copies-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setMenu(null);
+                  setMobileActionsOpen(false);
+                  exportSingleNoteWord(note, section);
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <span>Word</span>
+                  <span className="m3-dropdown-badge">.doc</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setMenu(null);
+                  setMobileActionsOpen(false);
+                  exportSingleNoteMarkdown(note, section);
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <span>Markdown</span>
+                  <span className="m3-dropdown-badge">.md</span>
+                </span>
+              </button>
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setMenu(null);
+                  setMobileActionsOpen(false);
+                  exportSingleNoteTxt(note, section);
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <span>Testo semplice</span>
+                  <span className="m3-dropdown-badge">.txt</span>
+                </span>
+              </button>
+            </div>
+          )}
+        </div>
+
+        {/* 2. AI Assist */}
+        {onPatchNote && (
+          <AiAssistButton
+            variant="icon"
+            contextLabel={`Nota: ${note.title.trim() || note.linkedEvent?.title?.trim() || 'Senza titolo'}`}
+            onBeforeOpen={() => {
+              setMenu(null);
+              setMobileActionsOpen(false);
+            }}
+            getSourceText={() => htmlToPlainText(note.contentHtml || '')}
+            onApplyHtml={(html, mode) => {
+              const nextHtml =
+                mode === 'replace' ? html : `${note.contentHtml || ''}${html}`;
+              onPatchNote(note.id, { contentHtml: nextHtml });
+            }}
+          />
+        )}
+
+        {/* 3. Trash */}
         <button
           type="button"
-          className={`icon-btn-sm ${menu === 'copy' ? 'active-tonal' : ''}`}
-          title="Copia in un'altra sezione o dentro una nota"
+          className="icon-btn-sm"
+          title="Sposta nel Cestino"
           onClick={() => {
-            setCopySectionId(null);
-            setMenu((m) => (m === 'copy' ? null : 'copy'));
+            setMenu(null);
+            setMobileActionsOpen(false);
+            onRequestDeleteNote(note);
           }}
         >
-          <Copy size={12} />
+          <Trash2 size={12} />
         </button>
-        {menu === 'copy' && (
-          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-            {selectedCopySection ? (
-              <>
-                <button
-                  type="button"
-                  className="m3-dropdown-item copy-back-item"
-                  onClick={() => setCopySectionId(null)}
-                >
-                  <span className="m3-dropdown-item-main">
-                    <ChevronLeft size={12} />
-                    <span>{selectedCopySection.name}</span>
-                  </span>
-                </button>
-                <div className="sync-copies-divider" />
-                <button
-                  type="button"
-                  role="menuitem"
-                  className="m3-dropdown-item"
-                  onClick={() => {
-                    setMenu(null);
-                    setCopySectionId(null);
-                    onCopyNoteToSection(note.id, selectedCopySection.id);
-                  }}
-                >
-                  <span className="m3-dropdown-item-main">
-                    <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                    <span style={{ fontWeight: 600 }}>Nuova nota in «{selectedCopySection.name}»</span>
-                  </span>
-                </button>
 
-                {(onCopyNoteIntoNewNoteInSection ||
-                  (onCopyNoteIntoNote && notesInSelectedCopySection.length > 0)) && (
-                  <>
-                    <div className="sync-copies-divider" />
-                    <div className="m3-dropdown-header">Inserisci come box data in:</div>
-                    {onCopyNoteIntoNewNoteInSection && (
-                      <button
-                        type="button"
-                        role="menuitem"
-                        className="m3-dropdown-item"
-                        onClick={() => {
-                          setMenu(null);
-                          setCopySectionId(null);
-                          onCopyNoteIntoNewNoteInSection(note.id, selectedCopySection.id);
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          <Plus size={12} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                          <span style={{ fontWeight: 600 }}>Nuova nota vuota (box data)</span>
-                        </span>
-                      </button>
-                    )}
-                    {onCopyNoteIntoNote && notesInSelectedCopySection.length > 0 && (
-                      <div className="m3-dropdown-scroll">
-                        {notesInSelectedCopySection.map((target) => (
-                          <button
-                            key={target.id}
-                            type="button"
-                            role="menuitem"
-                            className="m3-dropdown-item"
-                            onClick={() => {
-                              setMenu(null);
-                              setCopySectionId(null);
-                              onCopyNoteIntoNote(note.id, target.id);
-                            }}
-                          >
-                            <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
-                              <CalendarDays size={11} style={{ opacity: 0.7, flexShrink: 0 }} />
-                              <span
-                                style={{
-                                  whiteSpace: 'nowrap',
-                                  overflow: 'hidden',
-                                  textOverflow: 'ellipsis',
-                                }}
-                              >
-                                {target.title.trim() || 'Nota senza titolo'}
-                              </span>
-                            </span>
-                          </button>
-                        ))}
-                      </div>
-                    )}
-                  </>
-                )}
-              </>
-            ) : (
-              <>
-                <div className="m3-dropdown-header">Copia nota in...</div>
-                <div className="m3-dropdown-scroll">
-                  {copyTargets.map((sec) => {
-                    const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.sage;
-                    const isPinned = sec.isDefault || sec.id === 'giornata';
-                    const isCurrent = sec.id === section.id;
-                    const canDrillIn =
-                      !isPinned && Boolean(onCopyNoteIntoNote || onCopyNoteIntoNewNoteInSection);
-                    return (
-                      <button
-                        key={sec.id}
-                        type="button"
-                        role="menuitem"
-                        className="m3-dropdown-item"
-                        onClick={() => {
-                          if (canDrillIn) {
-                            setCopySectionId(sec.id);
-                          } else {
-                            setMenu(null);
-                            onCopyNoteToSection(note.id, sec.id);
-                          }
-                        }}
-                      >
-                        <span className="m3-dropdown-item-main">
-                          {isPinned ? (
-                            <CalendarDays size={12} style={{ flexShrink: 0 }} />
-                          ) : (
-                            <span
-                              className="section-dot"
-                              style={{ background: secPal.dot, width: 8, height: 8 }}
-                            />
-                          )}
-                          <span>{sec.name}</span>
-                          {isCurrent && <span className="m3-dropdown-badge">Duplica qui</span>}
-                        </span>
-                        {canDrillIn && <ChevronRight size={12} style={{ opacity: 0.55 }} />}
-                      </button>
-                    );
-                  })}
-                </div>
-              </>
-            )}
-          </div>
-        )}
-      </div>
-
-      {onOpenLinkSync &&
-        !(
-          note.syncGroupId &&
-          allNotes.some(
-            (n) =>
-              !n.deleted &&
-              n.id !== note.id &&
-              (n.syncGroupId === note.syncGroupId ||
-                hasSyncedDateBlock(n.contentHtml, note.syncGroupId!))
-          )
-        ) && (
+        {/* 4. Fullscreen */}
+        {onOpenFullscreen && (
           <button
             type="button"
             className="icon-btn-sm"
-            title="Collega e sincronizza con un'altra nota o box data"
+            title="Apri nota a tutto schermo"
             onMouseDown={(e) => e.preventDefault()}
             onClick={(e) => {
               e.stopPropagation();
               setMenu(null);
-              onOpenLinkSync(note);
+              setMobileActionsOpen(false);
+              onOpenFullscreen(note);
             }}
           >
-            <Link2 size={12} />
+            <Maximize2 size={12} />
           </button>
         )}
-
-      <div className="m3-dropdown-anchor">
-        <button
-          type="button"
-          className={`icon-btn-sm ${menu === 'export' ? 'active-tonal' : ''}`}
-          title="Esporta nota (.doc Word, .md, .txt)"
-          onClick={() => setMenu((m) => (m === 'export' ? null : 'export'))}
-        >
-          <Download size={12} />
-        </button>
-        {menu === 'export' && (
-          <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-            <div className="m3-dropdown-header">Esporta nota come...</div>
-            <button
-              type="button"
-              role="menuitem"
-              className="m3-dropdown-item"
-              onClick={() => {
-                setMenu(null);
-                exportSingleNoteWord(note, section);
-              }}
-            >
-              <span className="m3-dropdown-item-main">
-                <span>Word</span>
-                <span className="m3-dropdown-badge">.doc</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="m3-dropdown-item"
-              onClick={() => {
-                setMenu(null);
-                exportSingleNoteMarkdown(note, section);
-              }}
-            >
-              <span className="m3-dropdown-item-main">
-                <span>Markdown</span>
-                <span className="m3-dropdown-badge">.md</span>
-              </span>
-            </button>
-            <button
-              type="button"
-              role="menuitem"
-              className="m3-dropdown-item"
-              onClick={() => {
-                setMenu(null);
-                exportSingleNoteTxt(note, section);
-              }}
-            >
-              <span className="m3-dropdown-item-main">
-                <span>Testo semplice</span>
-                <span className="m3-dropdown-badge">.txt</span>
-              </span>
-            </button>
-          </div>
-        )}
-      </div>
-
-      {onPatchNote && (
-        <AiAssistButton
-          variant="icon"
-          contextLabel={`Nota: ${note.title.trim() || note.linkedEvent?.title?.trim() || 'Senza titolo'}`}
-          onBeforeOpen={() => {
-            setMenu(null);
-            setMobileActionsOpen(false);
-          }}
-          getSourceText={() => htmlToPlainText(note.contentHtml || '')}
-          onApplyHtml={(html, mode) => {
-            const nextHtml =
-              mode === 'replace' ? html : `${note.contentHtml || ''}${html}`;
-            onPatchNote(note.id, { contentHtml: nextHtml });
-          }}
-        />
-      )}
-
-      <button
-        type="button"
-        className="icon-btn-sm"
-        title="Sposta nel Cestino"
-        onClick={() => {
-          setMobileActionsOpen(false);
-          onRequestDeleteNote(note);
-        }}
-      >
-        <Trash2 size={12} />
-      </button>
       </div>
     </div>
   );
@@ -1794,6 +1885,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
               iconSize={14}
               onApplied={() => setToolbarTick((t) => t + 1)}
             />
+            <SymbolPickerButton editor={activeEditor} />
 
             {showExtraTools && (
               <span className="tb-mobile-extra-inline">
@@ -2628,6 +2720,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     iconSize={14}
                     onApplied={() => setToolbarTick((t) => t + 1)}
                   />
+                  <SymbolPickerButton editor={activeEditor} />
                   <span className="tb-divider" />
                   <InsertMenuButton
                     editor={activeEditor}

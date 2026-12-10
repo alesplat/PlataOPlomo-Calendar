@@ -38,6 +38,7 @@ import {
   type AiProvider,
   type WorkerAiStatus,
 } from '../services/aiService';
+import { setAiSelectionHighlight } from '../extensions/editorExtensions';
 
 export interface SelectionAiBubbleProps {
   editor: Editor | null;
@@ -272,6 +273,24 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
       setLiveSelection(null);
     }
   }, [editor]);
+
+  // Keep the targeted text range visually highlighted in the editor even when focus moves to the custom prompt input
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) return;
+    if (menuOpen && lockedSelection) {
+      setAiSelectionHighlight(editor, {
+        from: lockedSelection.from,
+        to: lockedSelection.to,
+      });
+    } else {
+      setAiSelectionHighlight(editor, null);
+    }
+    return () => {
+      if (editor && !editor.isDestroyed) {
+        setAiSelectionHighlight(editor, null);
+      }
+    };
+  }, [editor, menuOpen, lockedSelection]);
 
   const handleOpenMenu = (e: React.MouseEvent) => {
     e.preventDefault();

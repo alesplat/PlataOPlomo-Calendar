@@ -37,6 +37,7 @@ import {
 } from './MultiSelection';
 import { DateSectionBlock } from './DateSectionBlock';
 import { SearchHighlight, setSearchHighlight } from './SearchHighlight';
+import { AiSelectionHighlight, setAiSelectionHighlight } from './AiSelectionHighlight';
 import { SmartArrows } from './SmartArrows';
 import { AutoCapitalize } from './AutoCapitalize';
 import { BulletListStyle } from './BulletListStyle';
@@ -58,6 +59,7 @@ export {
   setTextColorAcrossSelections,
   setTextHighlightAcrossSelections,
   setSearchHighlight,
+  setAiSelectionHighlight,
 };
 
 export const FONT_SIZES = [11, 12, 13, 14, 15, 16, 18, 20, 24, 28, 32];
@@ -195,6 +197,7 @@ export const EDITOR_EXTENSIONS = [
   ResizableTextBox,
   MultiSelection,
   SearchHighlight,
+  AiSelectionHighlight,
   SmartArrows,
   AutoCapitalize,
   BulletListStyle,

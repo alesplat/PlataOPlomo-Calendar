@@ -22,6 +22,12 @@
   --accent-on-container: #1C252C;
   --accent-subtle: #EEF2F5;
 
+  /* M3 Primary aliases mapped to active section accent */
+  --primary: var(--accent);
+  --primary-container: var(--accent-container);
+  --on-primary-container: var(--accent-on-container);
+  --on-primary: #FFFFFF;
+
   /* Provider badges */
   --gcal-bg: #FCE9DB;
   --gcal-fg: #6E3A18;
@@ -3705,6 +3711,11 @@ body.is-resizing-pane * {
   padding-top: 4px;
 }
 
+.note-date-fs-toolbar {
+  margin: 4px 0 10px;
+  flex-shrink: 0;
+}
+
 @media (max-width: 768px) {
   .note-date-block.is-fullscreen > .note-date-block-inner {
     top: 0;
@@ -4813,9 +4824,16 @@ body.is-resizing-pane * {
   width: 34px;
   height: 34px;
   border-radius: 11px;
-  background: var(--primary);
-  color: var(--on-primary, #fff);
+  background: var(--accent);
+  color: #ffffff;
   flex-shrink: 0;
+  transition: filter 0.14s ease, transform 0.12s ease;
+}
+
+.ai-send-btn:not(:disabled):hover {
+  background: var(--accent);
+  color: #ffffff;
+  filter: brightness(0.92);
 }
 
 .ai-send-btn:disabled {
@@ -6096,6 +6114,12 @@ body.is-resizing-pane * {
   border-radius: 3px;
   padding: 0 2px;
   box-shadow: 0 0 0 1px rgba(202, 138, 4, 0.35);
+}
+
+.giorno-ai-selection-mark {
+  background: color-mix(in srgb, var(--accent) 26%, transparent);
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--accent) 34%, transparent);
 }
 
 .giornata-note-card.search-jump-card,

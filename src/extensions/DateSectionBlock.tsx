@@ -24,7 +24,9 @@ import {
 } from 'date-fns';
 import { it } from 'date-fns/locale';
 import {
+  Bold,
   CalendarDays,
+  CheckSquare,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -32,12 +34,16 @@ import {
   Download,
   FolderInput,
   GripVertical,
+  Italic,
   Link2,
   Maximize2,
   Minimize2,
   MoreHorizontal,
+  MoreVertical,
   Plus,
+  Strikethrough,
   Trash2,
+  Underline as UnderlineIcon,
   Unlink,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
@@ -50,6 +56,22 @@ import { useDateBlockContext } from '../utils/dateBlockContext';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { EditableTimeChip } from '../components/EditableTimeChip';
 import { AiAssistButton } from '../components/AiAssistButton';
+import { TypographyMenuButton } from '../components/TypographyMenuButton';
+import { TextColorButtons } from '../components/TextColorButtons';
+import { TextAlignButton } from '../components/TextAlignButton';
+import { BulletListButton } from '../components/BulletListButton';
+import { SymbolPickerButton } from '../components/SymbolPickerButton';
+import { InsertMenuButton } from '../components/InsertMenuButton';
+import { DEFAULT_LINE_HEIGHT } from './LineHeight';
+import { insertImageFileIntoEditor } from './ResizableImage';
+import { INCONSOLATA_FONT_FAMILY } from './ResizableTextBox';
+import {
+  hasMultiSelection,
+  setFontFamilyAcrossSelections,
+  setFontSizeAcrossSelections,
+  setLineHeightAcrossSelections,
+  toggleMarkAcrossSelections,
+} from './MultiSelection';
 import { htmlToPlainText } from '../services/aiService';
 import type { Note, Section } from '../types';
 
@@ -164,10 +186,108 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
 
   const [isFullscreen, setIsFullscreen] = useState(false);
   const [isDragging, setIsDragging] = useState(false);
-  const [menu, setMenu] = useState<'move' | 'copy' | 'export' | 'sync' | 'date' | null>(null);
+  const [menu, setMenu] = useState<'more' | 'move' | 'copy' | 'export' | 'sync' | 'date' | null>(null);
   const [mobileActionsOpen, setMobileActionsOpen] = useState(false);
   const [moveSectionId, setMoveSectionId] = useState<string | null>(null);
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
+  const imageInputRef = useRef<HTMLInputElement | null>(null);
+
+  const parentNote = useMemo(
+    () => (activeNoteId ? allNotes.find((n) => n.id === activeNoteId) || null : null),
+    [allNotes, activeNoteId]
+  );
+  const baseFontSize = parentNote?.defaultFontSize ?? 13;
+  const baseFontFamily = parentNote?.defaultFontFamily ?? 'default';
+  const baseLineHeight = parentNote?.defaultLineHeight ?? DEFAULT_LINE_HEIGHT;
+
+  const [selectionFontSize, setSelectionFontSize] = useState<number>(baseFontSize);
+  const [selectionFontFamily, setSelectionFontFamily] = useState<string>(baseFontFamily);
+  const [selectionLineHeight, setSelectionLineHeight] = useState<string>(baseLineHeight);
+  const [, setToolbarTick] = useState(0);
+
+  useEffect(() => {
+    if (!isFullscreen || !editor || editor.isDestroyed) return;
+    const syncToolbar = () => {
+      const attrs = editor.getAttributes('fontSize');
+      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : baseFontSize;
+      setSelectionFontSize(Number.isNaN(parsed) ? baseFontSize : parsed);
+
+      const ffAttrs = editor.getAttributes('fontFamily');
+      if (ffAttrs?.family) {
+        setSelectionFontFamily(String(ffAttrs.family));
+      } else if (editor.isActive('resizableTextBox', { isCode: true })) {
+        setSelectionFontFamily(INCONSOLATA_FONT_FAMILY);
+      } else {
+        setSelectionFontFamily(baseFontFamily);
+      }
+
+      const pAttrs = editor.getAttributes('paragraph');
+      setSelectionLineHeight(pAttrs?.lineHeight ? String(pAttrs.lineHeight) : baseLineHeight);
+      setToolbarTick((t) => t + 1);
+    };
+    syncToolbar();
+    editor.on('selectionUpdate', syncToolbar);
+    editor.on('transaction', syncToolbar);
+    return () => {
+      editor.off('selectionUpdate', syncToolbar);
+      editor.off('transaction', syncToolbar);
+    };
+  }, [isFullscreen, editor, baseFontSize, baseFontFamily, baseLineHeight]);
+
+  const toggleFsMark = (mark: 'bold' | 'italic' | 'underline' | 'strike') => {
+    if (!editor || editor.isDestroyed) return;
+    if (hasMultiSelection(editor)) {
+      toggleMarkAcrossSelections(editor, mark);
+    } else if (mark === 'bold') {
+      editor.chain().focus().toggleBold().run();
+    } else if (mark === 'italic') {
+      editor.chain().focus().toggleItalic().run();
+    } else if (mark === 'underline') {
+      editor.chain().focus().toggleUnderline().run();
+    } else {
+      editor.chain().focus().toggleStrike().run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const applyFsFontSize = (size: number) => {
+    setSelectionFontSize(size);
+    if (!editor || editor.isDestroyed) return;
+    if (hasMultiSelection(editor)) {
+      setFontSizeAcrossSelections(editor, size === baseFontSize ? null : `${size}px`);
+    } else if (size === baseFontSize) {
+      editor.chain().focus().unsetFontSize().run();
+    } else {
+      editor.chain().focus().setFontSize(`${size}px`).run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const applyFsFontFamily = (family: string) => {
+    setSelectionFontFamily(family);
+    if (!editor || editor.isDestroyed) return;
+    if (hasMultiSelection(editor)) {
+      setFontFamilyAcrossSelections(editor, family === baseFontFamily ? null : family);
+    } else if (family === baseFontFamily) {
+      editor.chain().focus().unsetFontFamily().run();
+    } else {
+      editor.chain().focus().setFontFamily(family).run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
+
+  const applyFsLineHeight = (lh: string) => {
+    setSelectionLineHeight(lh);
+    if (!editor || editor.isDestroyed) return;
+    if (hasMultiSelection(editor)) {
+      setLineHeightAcrossSelections(editor, lh === baseLineHeight ? null : lh);
+    } else if (lh === baseLineHeight) {
+      editor.chain().focus().unsetLineHeight().run();
+    } else {
+      editor.chain().focus().setLineHeight(lh).run();
+    }
+    setToolbarTick((t) => t + 1);
+  };
   const [datePickerMonthDate, setDatePickerMonthDate] = useState<Date>(() => {
     const parsed = parseISO(dateIso);
     return isValid(parsed) ? parsed : new Date();
@@ -855,35 +975,105 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               </div>
             )}
 
-            {/* Fullscreen toggle */}
-            <button
-              type="button"
-              className={`icon-btn-sm ${isFullscreen ? 'active-tonal' : ''}`}
-              title={isFullscreen ? 'Esci da tutto schermo (Esc)' : 'Apri box a tutto schermo'}
-              onMouseDown={(e) => e.preventDefault()}
-              onClick={(e) => {
-                e.stopPropagation();
-                setIsFullscreen((v) => !v);
-              }}
-            >
-              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
-            </button>
-
-            {/* Move to another section or into another note */}
+            {/* 1. Vertical 3-dots menu: Sposta, Copia, Collega, Esporta */}
             <div className="m3-dropdown-anchor">
               <button
                 type="button"
-                className={`icon-btn-sm ${menu === 'move' ? 'active-tonal' : ''}`}
-                title="Sposta in un'altra sezione o dentro una nota"
+                className={`icon-btn-sm ${
+                  menu === 'more' || menu === 'move' || menu === 'copy' || menu === 'export'
+                    ? 'active-tonal'
+                    : ''
+                }`}
+                title="Altre azioni (Sposta, Copia, Collega, Esporta)"
+                aria-label="Altre azioni"
+                aria-haspopup="menu"
+                aria-expanded={
+                  menu === 'more' || menu === 'move' || menu === 'copy' || menu === 'export'
+                }
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={(e) => {
                   e.stopPropagation();
                   setMoveSectionId(null);
-                  setMenu((m) => (m === 'move' ? null : 'move'));
+                  setCopySectionId(null);
+                  setMenu((m) =>
+                    m === 'more' || m === 'move' || m === 'copy' || m === 'export' ? null : 'more'
+                  );
                 }}
               >
-                <FolderInput size={12} />
+                <MoreVertical size={13} />
               </button>
+
+              {menu === 'more' && (
+                <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setMoveSectionId(null);
+                      setMenu('move');
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <FolderInput size={13} style={{ flexShrink: 0 }} />
+                      <span>Sposta</span>
+                    </span>
+                    <ChevronRight size={12} style={{ opacity: 0.55 }} />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      setCopySectionId(null);
+                      setMenu('copy');
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <Copy size={13} style={{ flexShrink: 0 }} />
+                      <span>Copia</span>
+                    </span>
+                    <ChevronRight size={12} style={{ opacity: 0.55 }} />
+                  </button>
+
+                  {!(syncGroupId && otherSyncedCopies.length > 0) && (
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className="m3-dropdown-item"
+                      onMouseDown={(e) => e.preventDefault()}
+                      onClick={(e) => {
+                        setMenu(null);
+                        setMobileActionsOpen(false);
+                        handleOpenLinkSync(e);
+                      }}
+                    >
+                      <span className="m3-dropdown-item-main">
+                        <Link2 size={13} style={{ flexShrink: 0 }} />
+                        <span>Collega</span>
+                      </span>
+                    </button>
+                  )}
+
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => setMenu('export')}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <Download size={13} style={{ flexShrink: 0 }} />
+                      <span>Esporta</span>
+                    </span>
+                    <ChevronRight size={12} style={{ opacity: 0.55 }} />
+                  </button>
+                </div>
+              )}
+
               {menu === 'move' && (
                 <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
                   {selectedMoveSection ? (
@@ -964,7 +1154,17 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <div className="m3-dropdown-header">Sposta blocco in...</div>
+                      <button
+                        type="button"
+                        className="m3-dropdown-item copy-back-item"
+                        onClick={() => setMenu('more')}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <ChevronLeft size={12} />
+                          <span>Sposta blocco in...</span>
+                        </span>
+                      </button>
+                      <div className="sync-copies-divider" />
                       <div className="m3-dropdown-scroll">
                         {sections.map((sec) => {
                           const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
@@ -1004,23 +1204,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                   )}
                 </div>
               )}
-            </div>
 
-            {/* Copy to section or into another note */}
-            <div className="m3-dropdown-anchor">
-              <button
-                type="button"
-                className={`icon-btn-sm ${menu === 'copy' ? 'active-tonal' : ''}`}
-                title="Copia in un'altra sezione o dentro una nota"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setCopySectionId(null);
-                  setMenu((m) => (m === 'copy' ? null : 'copy'));
-                }}
-              >
-                <Copy size={12} />
-              </button>
               {menu === 'copy' && (
                 <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
                   {selectedCopySection ? (
@@ -1101,7 +1285,17 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                     </>
                   ) : (
                     <>
-                      <div className="m3-dropdown-header">Copia blocco in...</div>
+                      <button
+                        type="button"
+                        className="m3-dropdown-item copy-back-item"
+                        onClick={() => setMenu('more')}
+                      >
+                        <span className="m3-dropdown-item-main">
+                          <ChevronLeft size={12} />
+                          <span>Copia blocco in...</span>
+                        </span>
+                      </button>
+                      <div className="sync-copies-divider" />
                       <div className="m3-dropdown-scroll">
                         {sections.map((sec) => {
                           const secPal = SECTION_PALETTES[sec.color] || SECTION_PALETTES.slate;
@@ -1141,38 +1335,20 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                   )}
                 </div>
               )}
-            </div>
 
-            {/* Link & Sync (shown only when not already synced) */}
-            {!(syncGroupId && otherSyncedCopies.length > 0) && (
-              <button
-                type="button"
-                className="icon-btn-sm"
-                title="Collega e sincronizza questo box data con un'altra nota o box data"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={handleOpenLinkSync}
-              >
-                <Link2 size={12} />
-              </button>
-            )}
-
-            {/* Export (.doc Word, .md, .txt) */}
-            <div className="m3-dropdown-anchor">
-              <button
-                type="button"
-                className={`icon-btn-sm ${menu === 'export' ? 'active-tonal' : ''}`}
-                title="Esporta blocco (.doc Word, .md, .txt)"
-                onMouseDown={(e) => e.preventDefault()}
-                onClick={(e) => {
-                  e.stopPropagation();
-                  setMenu((m) => (m === 'export' ? null : 'export'));
-                }}
-              >
-                <Download size={12} />
-              </button>
               {menu === 'export' && (
                 <div className="m3-dropdown-menu section-action-menu right-aligned" role="menu">
-                  <div className="m3-dropdown-header">Esporta blocco come...</div>
+                  <button
+                    type="button"
+                    className="m3-dropdown-item copy-back-item"
+                    onClick={() => setMenu('more')}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <ChevronLeft size={12} />
+                      <span>Esporta blocco come...</span>
+                    </span>
+                  </button>
+                  <div className="sync-copies-divider" />
                   <button
                     type="button"
                     role="menuitem"
@@ -1213,7 +1389,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               )}
             </div>
 
-            {/* AI Assist for this Date Block */}
+            {/* 2. AI Assist for this Date Block */}
             <AiAssistButton
               variant="icon"
               contextLabel={`Box data: ${title.trim() ? `${title.trim()} (${dateHeadingShort})` : dateHeadingShort}`}
@@ -1236,7 +1412,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
               }}
             />
 
-            {/* Move to Trash */}
+            {/* 3. Move to Trash */}
             <button
               type="button"
               className="note-date-block-delete"
@@ -1247,9 +1423,126 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
             >
               <Trash2 size={12} />
             </button>
+
+            {/* 4. Fullscreen toggle */}
+            <button
+              type="button"
+              className={`icon-btn-sm ${isFullscreen ? 'active-tonal' : ''}`}
+              title={isFullscreen ? 'Esci da tutto schermo (Esc)' : 'Apri box a tutto schermo'}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={(e) => {
+                e.stopPropagation();
+                setMenu(null);
+                setMobileActionsOpen(false);
+                setIsFullscreen((v) => !v);
+              }}
+            >
+              {isFullscreen ? <Minimize2 size={12} /> : <Maximize2 size={12} />}
+            </button>
             </div>
           </div>
         </div>
+
+        {/* Complete formatting toolbar when editing this Date Block in fullscreen */}
+        {isFullscreen && (
+          <div className="m3-toolbar note-date-fs-toolbar" contentEditable={false}>
+            <TypographyMenuButton
+              selectionFontFamily={selectionFontFamily}
+              selectionFontSize={selectionFontSize}
+              selectionLineHeight={selectionLineHeight}
+              baseFontFamily={baseFontFamily}
+              baseFontSize={baseFontSize}
+              baseLineHeight={baseLineHeight}
+              onChangeFontFamily={applyFsFontFamily}
+              onChangeFontSize={applyFsFontSize}
+              onChangeLineHeight={applyFsLineHeight}
+            />
+            <span className="tb-divider" />
+            <button
+              type="button"
+              className={`tb-btn ${!editor.isDestroyed && editor.isActive('bold') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => toggleFsMark('bold')}
+              title="Grassetto (Ctrl+B)"
+            >
+              <Bold size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${!editor.isDestroyed && editor.isActive('italic') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => toggleFsMark('italic')}
+              title="Corsivo (Ctrl+I)"
+            >
+              <Italic size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${!editor.isDestroyed && editor.isActive('underline') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => toggleFsMark('underline')}
+              title="Sottolineato (Ctrl+U)"
+            >
+              <UnderlineIcon size={14} />
+            </button>
+            <button
+              type="button"
+              className={`tb-btn ${!editor.isDestroyed && editor.isActive('strike') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => toggleFsMark('strike')}
+              title="Barrato (Ctrl+Shift+S)"
+            >
+              <Strikethrough size={14} />
+            </button>
+            <TextColorButtons
+              editor={editor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
+            <TextAlignButton
+              editor={editor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
+            <span className="tb-divider" />
+            <button
+              type="button"
+              className={`tb-btn ${!editor.isDestroyed && editor.isActive('taskList') ? 'active' : ''}`}
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => editor.chain().focus().toggleTaskList().run()}
+              title="Checkbox / Checklist"
+            >
+              <CheckSquare size={14} />
+            </button>
+            <BulletListButton
+              editor={editor}
+              iconSize={14}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
+            <SymbolPickerButton editor={editor} />
+            <span className="tb-divider" />
+            <InsertMenuButton
+              editor={editor}
+              onPickImage={() => imageInputRef.current?.click()}
+              onApplied={() => setToolbarTick((t) => t + 1)}
+            />
+            <input
+              ref={imageInputRef}
+              type="file"
+              accept="image/*"
+              multiple
+              style={{ display: 'none' }}
+              onChange={async (e) => {
+                const files = Array.from(e.target.files || []);
+                e.target.value = '';
+                if (!editor || editor.isDestroyed || files.length === 0) return;
+                for (const f of files) {
+                  await insertImageFileIntoEditor(editor, f);
+                }
+              }}
+            />
+          </div>
+        )}
 
         <NodeViewContent className="note-date-block-content" />
       </div>
