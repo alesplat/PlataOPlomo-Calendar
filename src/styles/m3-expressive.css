@@ -8262,14 +8262,381 @@ body.is-resizing-pane * {
   line-height: 1.42;
 }
 
+/* ==================== AUDIO / VIDEO TRANSCRIPTION MODAL ==================== */
+.transcribe-modal-backdrop {
+  z-index: 4300;
+}
 
+.transcribe-modal-card {
+  width: min(560px, calc(100vw - 24px));
+  max-height: min(86dvh, 720px);
+  display: flex;
+  flex-direction: column;
+  padding: 0;
+  overflow: hidden;
+  border-radius: 22px;
+}
 
+.transcribe-modal-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--outline-subtle);
+}
 
+.transcribe-modal-title-wrap {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  min-width: 0;
+}
 
+.transcribe-modal-icon {
+  width: 34px;
+  height: 34px;
+  border-radius: 11px;
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
 
+.transcribe-modal-title {
+  margin: 0;
+  font-size: 0.96rem;
+  font-weight: 700;
+  color: var(--text-primary);
+  line-height: 1.25;
+}
 
+.transcribe-modal-subtitle {
+  margin: 2px 0 0;
+  font-size: 0.74rem;
+  color: var(--text-muted);
+  line-height: 1.35;
+}
 
+.transcribe-modal-body {
+  padding: 14px 18px 18px;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
 
+.transcribe-provider-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 8px 10px;
+  border-radius: 14px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+}
 
+.transcribe-provider-left,
+.transcribe-provider-right {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
 
+.transcribe-field-label {
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--text-secondary);
+  letter-spacing: 0.01em;
+}
 
+.transcribe-source-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 14px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+}
+
+.transcribe-source-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: 32px;
+  border-radius: 10px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.transcribe-source-tab:hover:not(:disabled) {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.transcribe-source-tab.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.transcribe-dropzone {
+  border: 1.5px dashed var(--outline);
+  border-radius: 16px;
+  padding: 20px 16px;
+  background: var(--surface-container-low);
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.transcribe-dropzone:hover,
+.transcribe-dropzone.drag-active {
+  border-color: var(--accent);
+  background: var(--accent-subtle);
+}
+
+.transcribe-dropzone.has-file {
+  border-style: solid;
+  padding: 12px 14px;
+}
+
+.transcribe-drop-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 6px;
+}
+
+.transcribe-drop-title {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--text-primary);
+}
+
+.transcribe-drop-hint {
+  font-size: 0.72rem;
+  color: var(--text-muted);
+  line-height: 1.4;
+}
+
+.transcribe-selected-file {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.transcribe-selected-icon {
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.transcribe-selected-info {
+  flex: 1;
+  min-width: 0;
+}
+
+.transcribe-selected-name {
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--text-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.transcribe-selected-meta {
+  font-size: 0.71rem;
+  color: var(--text-muted);
+  margin-top: 2px;
+}
+
+.transcribe-mic-box {
+  border: 1px solid var(--outline-subtle);
+  border-radius: 16px;
+  padding: 18px 16px;
+  background: var(--surface-container-low);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 8px;
+}
+
+.transcribe-rec-indicator {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.84rem;
+  font-weight: 700;
+  color: var(--danger);
+}
+
+.transcribe-rec-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--danger);
+  animation: transcribePulse 1.1s ease-in-out infinite;
+}
+
+@keyframes transcribePulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: 0.35; transform: scale(0.82); }
+}
+
+.transcribe-stop-btn {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.transcribe-stop-btn:hover {
+  filter: brightness(0.92);
+}
+
+.transcribe-options-grid {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 12px;
+  align-items: start;
+}
+
+@media (max-width: 560px) {
+  .transcribe-options-grid {
+    grid-template-columns: 1fr;
+  }
+}
+
+.transcribe-option-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.transcribe-chip-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.transcribe-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+  transition: background 0.14s ease, color 0.14s ease, border-color 0.14s ease;
+}
+
+.transcribe-chip:hover:not(:disabled) {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.transcribe-chip.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  border-color: color-mix(in srgb, var(--accent) 45%, transparent);
+}
+
+.transcribe-progress-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border-radius: 13px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+}
+
+.transcribe-progress-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.75rem;
+}
+
+.transcribe-progress-label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+
+.transcribe-progress-pct {
+  font-weight: 700;
+  color: var(--accent);
+}
+
+.transcribe-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  background: var(--surface-container-high);
+  overflow: hidden;
+}
+
+.transcribe-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.25s ease;
+}
+
+.transcribe-result-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transcribe-result-meta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--text-secondary);
+}
+
+.transcribe-result-preview {
+  max-height: 310px;
+  overflow-y: auto;
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+  font-size: 0.84rem;
+  line-height: 1.55;
+}
+
+.transcribe-result-footer {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  padding-top: 4px;
+}

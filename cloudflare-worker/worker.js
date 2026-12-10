@@ -364,6 +364,167 @@ export default {
       }
     }
 
+    // Shared AI audio/video transcription proxy (Groq Whisper / Gemini Audio) using Cloudflare Secrets
+    if (url.pathname === '/ai/transcribe' && request.method === 'POST') {
+      if (!isOriginAllowed(request, env)) {
+        return jsonResponse({ error: 'Origine non autorizzata.' }, 403, request, env);
+      }
+      try {
+        const form = await request.formData();
+        const provider = String(form.get('provider') || 'groq').toLowerCase();
+        const file = form.get('file');
+        const model = String(form.get('model') || '').trim();
+        const language = String(form.get('language') || '').trim();
+        const promptText = String(form.get('prompt') || '').trim();
+
+        if (!file || typeof file === 'string') {
+          return jsonResponse({ error: 'File audio mancante nella richiesta.' }, 400, request, env);
+        }
+        if (file.size > 24 * 1024 * 1024) {
+          return jsonResponse(
+            { error: 'Blocco audio troppo grande per una singola richiesta (max 24 MB).' },
+            413,
+            request,
+            env
+          );
+        }
+
+        if (provider === 'groq') {
+          if (!env.GROQ_API_KEY) {
+            return jsonResponse(
+              {
+                error:
+                  'Groq condiviso non configurato sul Worker. Aggiungi GROQ_API_KEY su Cloudflare oppure inserisci la tua Groq API Key nelle Impostazioni AI.',
+              },
+              503,
+              request,
+              env
+            );
+          }
+
+          const outForm = new FormData();
+          outForm.append('file', file, file.name || 'audio.wav');
+          outForm.append('model', model || 'whisper-large-v3-turbo');
+          outForm.append('response_format', 'json');
+          outForm.append('temperature', '0');
+          if (language && language !== 'auto') {
+            outForm.append('language', language);
+          }
+          if (promptText) {
+            outForm.append('prompt', promptText.slice(0, 600));
+          }
+
+          const res = await fetch('https://api.groq.com/openai/v1/audio/transcriptions', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${env.GROQ_API_KEY}`,
+            },
+            body: outForm,
+          });
+          const data = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore trascrizione Groq (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          return jsonResponse({ text: String(data?.text || '').trim() }, 200, request, env);
+        }
+
+        if (provider === 'gemini') {
+          if (!env.GEMINI_API_KEY) {
+            return jsonResponse(
+              {
+                error:
+                  'Gemini condiviso non configurato sul Worker. Inserisci la tua Gemini API Key nelle Impostazioni AI.',
+              },
+              503,
+              request,
+              env
+            );
+          }
+
+          const bytes = new Uint8Array(await file.arrayBuffer());
+          const chunkSize = 0x8000;
+          let binary = '';
+          for (let i = 0; i < bytes.length; i += chunkSize) {
+            const sub = bytes.subarray(i, i + chunkSize);
+            binary += String.fromCharCode.apply(null, sub);
+          }
+          const base64Audio = btoa(binary);
+          const mimeType = file.type || 'audio/wav';
+          const targetModelRaw = model || 'gemini-2.5-flash';
+          const targetModel = encodeURIComponent(targetModelRaw);
+          const instruction =
+            promptText ||
+            'Trascrivi in modo fedele, completo e pulito tutto il parlato presente in questo audio con punteggiatura e paragrafi leggibili. Restituisci SOLO la trascrizione.';
+
+          let thinkingConfig;
+          if (targetModelRaw.toLowerCase().includes('gemini-2.5')) {
+            thinkingConfig = { thinkingBudget: 1024 };
+          } else if (/gemini-[3-9]/i.test(targetModelRaw)) {
+            thinkingConfig = { thinkingLevel: 'LOW' };
+          }
+
+          const sendGeminiAudio = (withThinking) =>
+            fetch(
+              `https://generativelanguage.googleapis.com/v1beta/models/${targetModel}:generateContent?key=${encodeURIComponent(env.GEMINI_API_KEY)}`,
+              {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({
+                  contents: [
+                    {
+                      role: 'user',
+                      parts: [
+                        { text: instruction },
+                        {
+                          inlineData: {
+                            mimeType,
+                            data: base64Audio,
+                          },
+                        },
+                      ],
+                    },
+                  ],
+                  generationConfig: {
+                    temperature: 0.15,
+                    ...(withThinking && thinkingConfig ? { thinkingConfig } : {}),
+                  },
+                }),
+              }
+            );
+
+          let res = await sendGeminiAudio(true);
+          let data = await res.json().catch(() => ({}));
+          if (res.status === 400 && thinkingConfig && /thinking/i.test(data?.error?.message || '')) {
+            res = await sendGeminiAudio(false);
+            data = await res.json().catch(() => ({}));
+          }
+          if (!res.ok) {
+            return jsonResponse(
+              { error: data?.error?.message || `Errore trascrizione Gemini (HTTP ${res.status})` },
+              res.status,
+              request,
+              env
+            );
+          }
+          const text = (data?.candidates?.[0]?.content?.parts || [])
+            .filter((p) => !p.thought)
+            .map((p) => p.text || '')
+            .join('')
+            .trim();
+          return jsonResponse({ text }, 200, request, env);
+        }
+
+        return jsonResponse({ error: 'Provider AI non supportato.' }, 400, request, env);
+      } catch (err) {
+        return jsonResponse({ error: String(err?.message || err) }, 500, request, env);
+      }
+    }
+
     if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET || !env.TOKEN_ENCRYPTION_KEY) {
       return jsonResponse(
         { error: 'Worker non configurato: mancano i secrets OAuth su Cloudflare.' },

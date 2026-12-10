@@ -5,6 +5,7 @@ import {
   ChevronDown,
   ChevronRight,
   Code2,
+  FileAudio,
   ImagePlus,
   Plus,
   SquarePen,
@@ -17,6 +18,7 @@ import {
   type CodeLanguage,
 } from '../extensions/ResizableTextBox';
 import { ToolbarPopover } from './ToolbarPopover';
+import { AudioTranscribeModal } from './AudioTranscribeModal';
 
 interface InsertMenuButtonProps {
   editor: Editor | null;
@@ -33,6 +35,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
   onApplied,
 }) => {
   const [open, setOpen] = useState(false);
+  const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [subView, setSubView] = useState<'main' | 'table' | 'code'>('main');
   const [hoverRows, setHoverRows] = useState(3);
   const [hoverCols, setHoverCols] = useState(3);
@@ -104,10 +107,10 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
         className={`m3-dropdown-trigger tb-insert-trigger ${open ? 'open' : ''} ${
           isInInsertedBlock ? 'tonal' : ''
         }`}
-        aria-label="Inserisci elemento (immagine, tabella, box testo, codice)"
+        aria-label="Inserisci elemento (immagine, video/audio, tabella, box testo, codice)"
         aria-haspopup="menu"
         aria-expanded={open}
-        title="Inserisci (immagine, tabella, box di testo, codice)"
+        title="Inserisci (immagine, video/audio, tabella, box di testo, codice)"
         onMouseDown={(e) => e.preventDefault()}
         onClick={handleToggle}
       >
@@ -143,6 +146,26 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 <span className="tb-insert-text">
                   <span className="tb-insert-label">Immagine</span>
                   <span className="tb-insert-desc">Carica file o incolla con Ctrl+V</span>
+                </span>
+              </button>
+
+              <button
+                type="button"
+                role="menuitem"
+                className="tb-insert-item"
+                disabled={!ready}
+                onMouseDown={(e) => e.preventDefault()}
+                onClick={() => {
+                  handleClose();
+                  setTranscribeOpen(true);
+                }}
+              >
+                <span className="tb-insert-icon">
+                  <FileAudio size={15} />
+                </span>
+                <span className="tb-insert-text">
+                  <span className="tb-insert-label">Aggiungi video/audio</span>
+                  <span className="tb-insert-desc">Trascrivi file o microfono (Groq / Gemini)</span>
                 </span>
               </button>
 
@@ -309,6 +332,13 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
           </div>
         )}
       </ToolbarPopover>
+
+      <AudioTranscribeModal
+        open={transcribeOpen}
+        editor={editor}
+        onClose={() => setTranscribeOpen(false)}
+        onInserted={onApplied}
+      />
     </div>
   );
 };
