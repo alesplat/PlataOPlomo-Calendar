@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { ToolbarPopover } from './ToolbarPopover';
 
@@ -28,8 +28,16 @@ interface SymbolPickerButtonProps {
 export const SymbolPickerButton: React.FC<SymbolPickerButtonProps> = ({ editor }) => {
   const [open, setOpen] = useState(false);
   const wrapRef = useRef<HTMLDivElement | null>(null);
+  const ready = Boolean(editor && !editor.isDestroyed);
 
-  const toggleMenu = () => setOpen((prev) => !prev);
+  useEffect(() => {
+    if (!ready && open) setOpen(false);
+  }, [ready, open]);
+
+  const toggleMenu = () => {
+    if (!ready) return;
+    setOpen((prev) => !prev);
+  };
 
   const insertSymbol = (sym: string) => {
     if (!editor || editor.isDestroyed) return;
@@ -42,6 +50,7 @@ export const SymbolPickerButton: React.FC<SymbolPickerButtonProps> = ({ editor }
       <button
         type="button"
         className={`tb-btn ${open ? 'active' : ''}`}
+        disabled={!ready}
         onMouseDown={(e) => e.preventDefault()}
         onClick={toggleMenu}
         title="Inserisci simbolo (frecce, check, matematica, valute...)"
@@ -55,6 +64,7 @@ export const SymbolPickerButton: React.FC<SymbolPickerButtonProps> = ({ editor }
         open={open}
         anchorRef={wrapRef}
         onClose={() => setOpen(false)}
+        align="end"
         className="m3-dropdown-menu symbol-picker-menu"
       >
         {SYMBOL_GROUPS.map((grp) => (

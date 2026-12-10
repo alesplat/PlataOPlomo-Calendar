@@ -177,12 +177,13 @@ export const WORD_AI_ACTIONS: AiActionPreset[] = [
   },
 ];
 
+export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
+
 export const GROQ_MODELS: AiModelOption[] = [
-  { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Consigliato)', supportsThinking: false },
-  { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (Ultra veloce)', supportsThinking: false },
-  { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B (Ragionamento)', supportsThinking: true },
-  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Ragionamento)', supportsThinking: true },
-  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Ragionamento)', supportsThinking: true },
+  { value: 'openai/gpt-oss-120b', label: 'openai/gpt-oss-120b', supportsThinking: true },
+  { value: 'qwen/qwen3.8-27b', label: 'qwen/qwen3.8-27b', supportsThinking: true },
+  { value: 'openai/gpt-oss-20b', label: 'openai/gpt-oss-20b', supportsThinking: true },
+  { value: 'allam-2-7b', label: 'allam-2-7b', supportsThinking: false },
 ];
 
 export const GEMINI_MODELS: AiModelOption[] = [
@@ -315,7 +316,25 @@ export async function listGeminiModels(apiKey: string): Promise<AiModelOption[]>
   return out;
 }
 
-export async function listGroqModels(apiKey: string): Promise<AiModelOption[]> {
+function groqModelSortWeight(id: string): number {
+  const lower = id.toLowerCase();
+  if (lower.includes('gpt-oss-120b')) return 0;
+  if (lower.includes('qwen')) return 1;
+  if (lower.includes('gpt-oss-20b')) return 2;
+  if (lower.includes('llama-3.3-70b') || lower.includes('llama-4')) return 3;
+  if (lower.includes('llama')) return 4;
+  if (lower.includes('allam')) return 99;
+  return 50;
+}
+
+interface RawGroqModelItem {
+  id?: string;
+  active?: boolean;
+  output_modalities?: string[];
+  supported_features?: string[] | null;
+}
+
+async function fetchRawGroqModels(apiKey: string): Promise<RawGroqModelItem[]> {
   const key = apiKey.trim();
   const res = key
     ? await fetch('https://api.groq.com/openai/v1/models', {
@@ -331,15 +350,21 @@ export async function listGroqModels(apiKey: string): Promise<AiModelOption[]> {
       typeof errJson?.error === 'string' ? errJson.error : errJson?.error?.message;
     throw new Error(msg || `Errore caricamento modelli Groq (HTTP ${res.status})`);
   }
-  const data = (await res.json()) as {
-    data?: Array<{ id?: string; active?: boolean }>;
-  };
+  const data = (await res.json()) as { data?: RawGroqModelItem[] };
+  return data.data || [];
+}
+
+export async function listGroqModels(apiKey: string): Promise<AiModelOption[]> {
+  const raw = await fetchRawGroqModels(apiKey);
   const out: AiModelOption[] = [];
   const seen = new Set<string>();
-  for (const m of data.data || []) {
+  for (const m of raw) {
     if (m.active === false) continue;
     const id = (m.id || '').trim();
     if (!id || seen.has(id)) continue;
+    if (Array.isArray(m.output_modalities) && !m.output_modalities.includes('text')) {
+      continue;
+    }
     const lower = id.toLowerCase();
     if (
       lower.includes('whisper') ||
@@ -351,13 +376,49 @@ export async function listGroqModels(apiKey: string): Promise<AiModelOption[]> {
       continue;
     }
     seen.add(id);
+    const supportsThinking = Array.isArray(m.supported_features)
+      ? m.supported_features.includes('reasoning')
+      : inferModelSupportsThinking('groq', id);
     out.push({
       value: id,
       label: id,
-      supportsThinking: inferModelSupportsThinking('groq', id),
+      supportsThinking,
     });
   }
-  out.sort((a, b) => a.value.localeCompare(b.value));
+  out.sort((a, b) => {
+    const wa = groqModelSortWeight(a.value);
+    const wb = groqModelSortWeight(b.value);
+    if (wa !== wb) return wa - wb;
+    return a.value.localeCompare(b.value);
+  });
+  return out;
+}
+
+export async function listGroqAudioModels(apiKey: string): Promise<AiModelOption[]> {
+  const raw = await fetchRawGroqModels(apiKey);
+  const out: AiModelOption[] = [];
+  const seen = new Set<string>();
+  for (const m of raw) {
+    if (m.active === false) continue;
+    const id = (m.id || '').trim();
+    if (!id || seen.has(id)) continue;
+    const isTranscription =
+      (Array.isArray(m.output_modalities) && m.output_modalities.includes('transcription')) ||
+      id.toLowerCase().includes('whisper');
+    if (!isTranscription) continue;
+    seen.add(id);
+    const known = GROQ_AUDIO_MODELS.find((k) => k.value === id);
+    out.push({
+      value: id,
+      label: known ? known.label : id,
+      supportsThinking: false,
+    });
+  }
+  out.sort((a, b) => {
+    if (a.value === DEFAULT_GROQ_AUDIO_MODEL) return -1;
+    if (b.value === DEFAULT_GROQ_AUDIO_MODEL) return 1;
+    return a.value.localeCompare(b.value);
+  });
   return out;
 }
 
@@ -375,7 +436,7 @@ export function getDefaultAiConfig(): AiConfig {
     provider: 'gemini',
     audioProvider: 'groq',
     groqApiKey: '',
-    groqModel: 'llama-3.3-70b-versatile',
+    groqModel: DEFAULT_GROQ_MODEL,
     groqAudioModel: DEFAULT_GROQ_AUDIO_MODEL,
     groqThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
     geminiApiKey: '',
@@ -436,7 +497,7 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
     provider: cfg.provider === 'gemini' ? 'gemini' : 'groq',
     audioProvider: cfg.audioProvider === 'gemini' ? 'gemini' : 'groq',
     groqApiKey: cfg.groqApiKey.trim(),
-    groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
+    groqModel: cfg.groqModel.trim() || DEFAULT_GROQ_MODEL,
     groqAudioModel: cfg.groqAudioModel.trim() || DEFAULT_GROQ_AUDIO_MODEL,
     groqThinkingLevel: normalizeThinkingLevel(cfg.groqThinkingLevel),
     geminiApiKey: cfg.geminiApiKey.trim(),

@@ -114,7 +114,7 @@ interface FeedNoteBodyProps {
   searchHighlightToken?: number;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
   onEditorFocus: (editor: Editor, note: Note) => void;
-  onEditorBlur?: (note: Note, html: string) => void;
+  onEditorBlur?: (editor: Editor, note: Note, event?: FocusEvent) => void;
   onSelectionStateChange: (editor: Editor) => void;
 }
 
@@ -163,8 +163,8 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
       onEditorFocus(ed, noteRef.current);
       onSelectionStateChange(ed);
     },
-    onBlur: ({ editor: ed }) => {
-      onEditorBlur?.(noteRef.current, ed.getHTML());
+    onBlur: ({ editor: ed, event }) => {
+      onEditorBlur?.(ed, noteRef.current, event);
     },
     onSelectionUpdate: ({ editor: ed }) => {
       if (ed.isFocused) {
@@ -1521,6 +1521,31 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     [onSelectDate, onSelectNote]
   );
 
+  const handleEditorBlur = useCallback(
+    (ed: Editor, _note: Note, event?: FocusEvent) => {
+      if (isPickingImageRef.current) return;
+      if (fullscreenNoteId) return;
+      const nextTarget = (event?.relatedTarget as Element | null) || null;
+      if (nextTarget) {
+        if (toolbarRef.current?.contains(nextTarget)) return;
+        if (nextTarget.closest('[data-toolbar-popover="true"]')) return;
+        if (nextTarget.closest('.ai-popover-menu') || nextTarget.closest('.selection-ai-bubble')) {
+          return;
+        }
+        if (nextTarget.closest('.modal-overlay')) return;
+        if (cursorBannerRef.current?.contains(nextTarget)) return;
+        if (ed.view?.dom && ed.view.dom.contains(nextTarget)) return;
+      } else if (
+        document.querySelector('.modal-overlay') ||
+        document.querySelector('.ai-popover-menu')
+      ) {
+        return;
+      }
+      setActiveEditor((cur) => (cur === ed ? null : cur));
+    },
+    [fullscreenNoteId]
+  );
+
   const toggleActiveMark = (mark: 'bold' | 'italic' | 'underline' | 'strike') => {
     if (!activeEditor || activeEditor.isDestroyed) return;
     if (hasMultiSelection(activeEditor)) {
@@ -1799,6 +1824,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             ref={toolbarRef}
             role="toolbar"
             aria-label="Formattazione testo"
+            aria-disabled={!editorReady}
           >
             {showExtraTools && (
               <span className="tb-mobile-extra-inline">
@@ -1809,6 +1835,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   baseFontFamily={activeBaseFontFamily}
                   baseFontSize={activeBaseFontSize}
                   baseLineHeight={activeBaseLineHeight}
+                  disabled={!editorReady}
                   onChangeFontFamily={applySelectionFontFamily}
                   onChangeFontSize={applySelectionFontSize}
                   onChangeLineHeight={applySelectionLineHeight}
@@ -1820,6 +1847,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('bold') ? 'active' : ''}`}
+              disabled={!editorReady}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleActiveMark('bold')}
               title="Grassetto (Ctrl+B)"
@@ -1829,6 +1857,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('italic') ? 'active' : ''}`}
+              disabled={!editorReady}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => toggleActiveMark('italic')}
               title="Corsivo (Ctrl+I)"
@@ -1840,6 +1869,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <button
                   type="button"
                   className={`tb-btn ${editorReady && activeEditor?.isActive('underline') ? 'active' : ''}`}
+                  disabled={!editorReady}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleActiveMark('underline')}
                   title="Sottolineato (Ctrl+U)"
@@ -1849,6 +1879,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <button
                   type="button"
                   className={`tb-btn ${editorReady && activeEditor?.isActive('strike') ? 'active' : ''}`}
+                  disabled={!editorReady}
                   onMouseDown={(e) => e.preventDefault()}
                   onClick={() => toggleActiveMark('strike')}
                   title="Barrato (Ctrl+Shift+S)"
@@ -1874,6 +1905,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className={`tb-btn ${editorReady && activeEditor?.isActive('taskList') ? 'active' : ''}`}
+              disabled={!editorReady}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => activeEditor?.chain().focus().toggleTaskList().run()}
               title="Checkbox / Checklist"
@@ -1923,6 +1955,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
             <button
               type="button"
               className={`tb-link-btn mobile-toolbar-more-btn ${mobileToolsExpanded ? 'active' : ''}`}
+              disabled={!editorReady}
               onMouseDown={(e) => e.preventDefault()}
               onClick={() => setMobileToolsExpanded((v) => !v)}
               title={mobileToolsExpanded ? 'Nascondi strumenti aggiuntivi' : 'Mostra tutti gli strumenti di formattazione'}
@@ -2181,6 +2214,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 title="Clicca per rinominare questa riunione solo in Giorno (non modifica Google Calendar / Teams)"
                                 onClick={(e) => e.stopPropagation()}
                                 onFocus={() => {
+                                  setActiveEditor(null);
                                   onSelectDate(dayIso);
                                   if (linkedNote && showEventEditor) {
                                     setFocusedNoteId(linkedNote.id);
@@ -2263,6 +2297,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               searchHighlightToken={searchJumpTarget?.token || 0}
                               onPatchNote={onPatchNote}
                               onEditorFocus={handleEditorFocus}
+                              onEditorBlur={handleEditorBlur}
                               onSelectionStateChange={syncSelectionState}
                             />
                           ) : (
@@ -2383,6 +2418,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               value={note.title}
                               placeholder="Titolo della nota..."
                               onFocus={() => {
+                                setActiveEditor(null);
                                 onSelectDate(dayIso);
                                 setFocusedNoteId(note.id);
                                 onSelectNote(note.id);
@@ -2437,6 +2473,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             searchHighlightToken={searchJumpTarget?.token || 0}
                             onPatchNote={onPatchNote}
                             onEditorFocus={handleEditorFocus}
+                            onEditorBlur={handleEditorBlur}
                             onSelectionStateChange={syncSelectionState}
                           />
                         </div>

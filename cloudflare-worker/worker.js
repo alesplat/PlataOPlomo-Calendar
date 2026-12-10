@@ -248,7 +248,7 @@ export default {
               env
             );
           }
-          const targetGroqModel = model || 'llama-3.3-70b-versatile';
+          const targetGroqModel = model || 'openai/gpt-oss-120b';
           const groqEffort =
             thinkingLevel === 'low' || thinkingLevel === 'medium' || thinkingLevel === 'high'
               ? thinkingLevel

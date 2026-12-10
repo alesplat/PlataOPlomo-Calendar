@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   ArrowLeft,
@@ -46,12 +46,20 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
     ready &&
     (editor!.isActive('table') || editor!.isActive('resizableTextBox'));
 
+  useEffect(() => {
+    if (!ready && open) {
+      setOpen(false);
+      setSubView('main');
+    }
+  }, [ready, open]);
+
   const handleClose = () => {
     setOpen(false);
     setSubView('main');
   };
 
   const handleToggle = () => {
+    if (!ready) return;
     if (open) {
       handleClose();
     } else {
@@ -107,6 +115,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
         className={`m3-dropdown-trigger tb-insert-trigger ${open ? 'open' : ''} ${
           isInInsertedBlock ? 'tonal' : ''
         }`}
+        disabled={!ready}
         aria-label="Inserisci elemento (immagine, video/audio, tabella, box testo, codice)"
         aria-haspopup="menu"
         aria-expanded={open}
@@ -122,6 +131,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
         open={open}
         anchorRef={anchorRef}
         onClose={handleClose}
+        align="end"
         className="m3-dropdown-menu tb-insert-popover"
         role="menu"
         ariaLabel="Inserisci elemento"
@@ -134,8 +144,10 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 type="button"
                 role="menuitem"
                 className="tb-insert-item"
+                disabled={!ready}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
+                  if (!ready) return;
                   handleClose();
                   onPickImage();
                 }}
@@ -153,8 +165,10 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 type="button"
                 role="menuitem"
                 className="tb-insert-item"
+                disabled={!ready}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
+                  if (!ready) return;
                   handleClose();
                   setTranscribeOpen(true);
                 }}

@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { ArrowUpDown, Check, ChevronDown, Minus, Plus } from 'lucide-react';
 import {
   FONT_FAMILY_OPTIONS,
@@ -14,6 +14,7 @@ interface TypographyMenuButtonProps {
   baseFontFamily: string;
   baseFontSize: number;
   baseLineHeight: string;
+  disabled?: boolean;
   onChangeFontFamily: (family: string) => void;
   onChangeFontSize: (size: number) => void;
   onChangeLineHeight: (lineHeight: string) => void;
@@ -26,6 +27,7 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
   baseFontFamily,
   baseFontSize,
   baseLineHeight,
+  disabled = false,
   onChangeFontFamily,
   onChangeFontSize,
   onChangeLineHeight,
@@ -34,6 +36,12 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
   const fontFamilyAnchorRef = useRef<HTMLDivElement | null>(null);
   const fontSizeAnchorRef = useRef<HTMLDivElement | null>(null);
   const lineHeightAnchorRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (disabled && openMenu) {
+      setOpenMenu(null);
+    }
+  }, [disabled, openMenu]);
 
   const activeFontOpt =
     FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) || FONT_FAMILY_OPTIONS[0];
@@ -47,14 +55,18 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
         <button
           type="button"
           className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
-            selectionFontFamily !== baseFontFamily ? 'tonal' : ''
+            !disabled && selectionFontFamily !== baseFontFamily ? 'tonal' : ''
           }`}
+          disabled={disabled}
           aria-label="Carattere testo selezionato"
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'fontFamily'}
           title={`Carattere: ${activeFontOpt.label}`}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'))}
+          onClick={() => {
+            if (disabled) return;
+            setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'));
+          }}
         >
           <span className="tb-font-label">{activeFontOpt.label}</span>
           <ChevronDown
@@ -109,8 +121,12 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
       <button
         type="button"
         className="tb-btn"
+        disabled={disabled}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onChangeFontSize(selectionFontSize - 2)}
+        onClick={() => {
+          if (disabled) return;
+          onChangeFontSize(selectionFontSize - 2);
+        }}
         title="Riduci dimensione testo selezionato"
       >
         <Minus size={12} />
@@ -120,12 +136,16 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
         <button
           type="button"
           className={`m3-dropdown-trigger ${openMenu === 'fontSize' ? 'open' : ''}`}
+          disabled={disabled}
           aria-label="Dimensione testo selezionato"
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'fontSize'}
           title="Dimensione testo selezionato"
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'))}
+          onClick={() => {
+            if (disabled) return;
+            setOpenMenu((m) => (m === 'fontSize' ? null : 'fontSize'));
+          }}
         >
           <span>{selectionFontSize}</span>
           <ChevronDown
@@ -174,8 +194,12 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
       <button
         type="button"
         className="tb-btn"
+        disabled={disabled}
         onMouseDown={(e) => e.preventDefault()}
-        onClick={() => onChangeFontSize(selectionFontSize + 2)}
+        onClick={() => {
+          if (disabled) return;
+          onChangeFontSize(selectionFontSize + 2);
+        }}
         title="Aumenta dimensione testo selezionato"
       >
         <Plus size={12} />
@@ -188,14 +212,18 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
         <button
           type="button"
           className={`m3-dropdown-trigger ${openMenu === 'lineHeight' ? 'open' : ''} ${
-            selectionLineHeight !== baseLineHeight ? 'tonal' : ''
+            !disabled && selectionLineHeight !== baseLineHeight ? 'tonal' : ''
           }`}
+          disabled={disabled}
           aria-label="Interlinea righe selezionate"
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'lineHeight'}
           title={`Interlinea: ${activeLhOpt.label} (${activeLhOpt.value})`}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'))}
+          onClick={() => {
+            if (disabled) return;
+            setOpenMenu((m) => (m === 'lineHeight' ? null : 'lineHeight'));
+          }}
         >
           <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
           <span>{activeLhOpt.label}</span>

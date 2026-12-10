@@ -75,6 +75,7 @@ import {
   getProviderDisplayName,
   isAiProviderReady,
   listGeminiModels,
+  listGroqAudioModels,
   listGroqModels,
   loadAiConfig,
   saveAiConfig,
@@ -1956,8 +1957,10 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   const [geminiModels, setGeminiModels] = useState<AiModelOption[]>([]);
   const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
   const [groqModels, setGroqModels] = useState<AiModelOption[]>([]);
+  const [groqAudioModels, setGroqAudioModels] = useState<AiModelOption[]>([]);
   const [loadingGroqModels, setLoadingGroqModels] = useState(false);
 
+  // Dynamically load available Groq & Gemini models whenever entering the AI tab
   useEffect(() => {
     if (activeTab !== 'ai') return;
     let cancelled = false;
@@ -1965,65 +1968,6 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     void fetchWorkerAiStatus(true).then((status) => {
       if (cancelled) return;
       setWorkerAiStatus(status);
-
-      const currentCfg = loadAiConfig();
-
-      if (currentCfg.groqApiKey.trim() || status.groq) {
-        setLoadingGroqModels(true);
-        void listGroqModels(currentCfg.groqApiKey)
-          .then((list) => {
-            if (cancelled || list.length === 0) return;
-            setGroqModels(list);
-            setAiConfig((prev) => {
-              if (list.some((m) => m.value === prev.groqModel)) return prev;
-              const preferred =
-                list.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
-                list.find((m) => /llama-3\.1-8b/i.test(m.value)) ||
-                list.find((m) => /llama/i.test(m.value)) ||
-                list[0];
-              return { ...prev, groqModel: preferred.value };
-            });
-          })
-          .catch(() => {
-            // keep fallback list on transient network error
-          })
-          .finally(() => {
-            if (!cancelled) setLoadingGroqModels(false);
-          });
-      }
-
-      if (currentCfg.geminiApiKey.trim() || status.gemini) {
-        setLoadingGeminiModels(true);
-        void listGeminiModels(currentCfg.geminiApiKey)
-          .then((list) => {
-            if (cancelled || list.length === 0) return;
-            setGeminiModels(list);
-            setAiConfig((prev) => {
-              let next = prev;
-              if (!list.some((m) => m.value === prev.geminiModel)) {
-                const preferred =
-                  list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
-                  list.find((m) => /flash/i.test(m.value)) ||
-                  list[0];
-                next = { ...next, geminiModel: preferred.value };
-              }
-              if (!list.some((m) => m.value === next.geminiAudioModel)) {
-                const preferredAudio =
-                  list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
-                  list.find((m) => /flash/i.test(m.value)) ||
-                  list[0];
-                next = { ...next, geminiAudioModel: preferredAudio.value };
-              }
-              return next;
-            });
-          })
-          .catch(() => {
-            // keep fallback list on transient network error
-          })
-          .finally(() => {
-            if (!cancelled) setLoadingGeminiModels(false);
-          });
-      }
     });
 
     return () => {
@@ -2031,59 +1975,104 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     };
   }, [activeTab]);
 
-  const handleLoadGeminiModels = async () => {
-    setLoadingGeminiModels(true);
-    setAiTestMsg(null);
-    try {
-      const list = await listGeminiModels(aiConfig.geminiApiKey);
-      setGeminiModels(list);
-      if (list.length > 0 && !list.some((m) => m.value === aiConfig.geminiModel)) {
-        const preferred =
-          list.find((m) => /flash-lite/i.test(m.value)) ||
-          list.find((m) => /flash/i.test(m.value)) ||
-          list[0];
-        setAiConfig((prev) => ({ ...prev, geminiModel: preferred.value }));
-      }
-      setAiTestMsg({
-        ok: true,
-        text: `Caricati ${list.length} modelli Gemini disponibili.`,
-      });
-    } catch (err) {
-      setAiTestMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setLoadingGeminiModels(false);
-    }
-  };
+  // Auto-load Groq text & audio models whenever AI tab is active or Groq key/worker status changes
+  useEffect(() => {
+    if (activeTab !== 'ai') return;
+    const key = aiConfig.groqApiKey.trim();
+    if (!key && !workerAiStatus.groq) return;
 
-  const handleLoadGroqModels = async () => {
-    setLoadingGroqModels(true);
-    setAiTestMsg(null);
-    try {
-      const list = await listGroqModels(aiConfig.groqApiKey);
-      setGroqModels(list);
-      if (list.length > 0 && !list.some((m) => m.value === aiConfig.groqModel)) {
-        const preferred =
-          list.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
-          list.find((m) => /llama/i.test(m.value)) ||
-          list[0];
-        setAiConfig((prev) => ({ ...prev, groqModel: preferred.value }));
-      }
-      setAiTestMsg({
-        ok: true,
-        text: `Caricati ${list.length} modelli Groq disponibili.`,
-      });
-    } catch (err) {
-      setAiTestMsg({
-        ok: false,
-        text: err instanceof Error ? err.message : String(err),
-      });
-    } finally {
-      setLoadingGroqModels(false);
-    }
-  };
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoadingGroqModels(true);
+      void Promise.all([
+        listGroqModels(key).catch(() => [] as AiModelOption[]),
+        listGroqAudioModels(key).catch(() => [] as AiModelOption[]),
+      ])
+        .then(([textList, audioList]) => {
+          if (cancelled) return;
+          if (textList.length > 0) {
+            setGroqModels(textList);
+            setAiConfig((prev) => {
+              if (textList.some((m) => m.value === prev.groqModel)) return prev;
+              const preferred =
+                textList.find((m) => /gpt-oss-120b/i.test(m.value)) ||
+                textList.find((m) => /qwen/i.test(m.value)) ||
+                textList.find((m) => /gpt-oss-20b/i.test(m.value)) ||
+                textList.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
+                textList.find((m) => /llama/i.test(m.value)) ||
+                textList[0];
+              return { ...prev, groqModel: preferred.value };
+            });
+          }
+          if (audioList.length > 0) {
+            setGroqAudioModels(audioList);
+            setAiConfig((prev) => {
+              if (audioList.some((m) => m.value === prev.groqAudioModel)) return prev;
+              const preferred =
+                audioList.find((m) => /whisper-large-v3-turbo/i.test(m.value)) || audioList[0];
+              return { ...prev, groqAudioModel: preferred.value };
+            });
+          }
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingGroqModels(false);
+        });
+    }, key ? 400 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, aiConfig.groqApiKey, workerAiStatus.groq]);
+
+  // Auto-load Gemini models whenever AI tab is active or Gemini key/worker status changes
+  useEffect(() => {
+    if (activeTab !== 'ai') return;
+    const key = aiConfig.geminiApiKey.trim();
+    if (!key && !workerAiStatus.gemini) return;
+
+    let cancelled = false;
+    const timer = window.setTimeout(() => {
+      if (cancelled) return;
+      setLoadingGeminiModels(true);
+      void listGeminiModels(key)
+        .then((list) => {
+          if (cancelled || list.length === 0) return;
+          setGeminiModels(list);
+          setAiConfig((prev) => {
+            let next = prev;
+            if (!list.some((m) => m.value === prev.geminiModel)) {
+              const preferred =
+                list.find((m) => /gemini-3\.8-flash$/i.test(m.value)) ||
+                list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
+                list.find((m) => /flash/i.test(m.value)) ||
+                list[0];
+              next = { ...next, geminiModel: preferred.value };
+            }
+            if (!list.some((m) => m.value === next.geminiAudioModel)) {
+              const preferredAudio =
+                list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
+                list.find((m) => /flash/i.test(m.value)) ||
+                list[0];
+              next = { ...next, geminiAudioModel: preferredAudio.value };
+            }
+            return next;
+          });
+        })
+        .catch(() => {
+          // keep fallback list on transient network error
+        })
+        .finally(() => {
+          if (!cancelled) setLoadingGeminiModels(false);
+        });
+    }, key ? 400 : 0);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [activeTab, aiConfig.geminiApiKey, workerAiStatus.gemini]);
 
   const persistAiConfig = () => {
     const clean = saveAiConfig(aiConfig);
@@ -3462,19 +3451,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <label className="field-label" style={{ margin: 0 }}>
                         Modello Groq
                       </label>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        style={{ height: 26, fontSize: 11, padding: '0 10px' }}
-                        disabled={
-                          loadingGroqModels ||
-                          (!aiConfig.groqApiKey.trim() && !workerAiStatus.groq)
-                        }
-                        onClick={handleLoadGroqModels}
-                      >
-                        <RefreshCw size={11} className={loadingGroqModels ? 'spin' : ''} />
-                        {loadingGroqModels ? 'Caricamento...' : 'Carica modelli disponibili'}
-                      </button>
+                      {loadingGroqModels && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          <RefreshCw size={11} className="spin" />
+                          Aggiornamento modelli...
+                        </span>
+                      )}
                     </div>
                     {(() => {
                       const base = groqModels.length > 0 ? groqModels : GROQ_MODELS;
@@ -3687,19 +3677,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       <label className="field-label" style={{ margin: 0 }}>
                         Modello Gemini
                       </label>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        style={{ height: 26, fontSize: 11, padding: '0 10px' }}
-                        disabled={
-                          loadingGeminiModels ||
-                          (!aiConfig.geminiApiKey.trim() && !workerAiStatus.gemini)
-                        }
-                        onClick={handleLoadGeminiModels}
-                      >
-                        <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
-                        {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
-                      </button>
+                      {loadingGeminiModels && (
+                        <span
+                          style={{
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            gap: 5,
+                            fontSize: 11,
+                            color: 'var(--text-muted)',
+                          }}
+                        >
+                          <RefreshCw size={11} className="spin" />
+                          Aggiornamento modelli...
+                        </span>
+                      )}
                     </div>
                     {(() => {
                       const base = geminiModels.length > 0 ? geminiModels : GEMINI_MODELS;
@@ -3958,18 +3949,43 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
 
                       <div className="field-group">
-                        <label className="field-label">Modello Groq Audio (Trascrizione)</label>
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          }}
+                        >
+                          <label className="field-label" style={{ margin: 0 }}>
+                            Modello Groq Audio (Trascrizione)
+                          </label>
+                          {loadingGroqModels && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                fontSize: 11,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              <RefreshCw size={11} className="spin" />
+                              Aggiornamento modelli...
+                            </span>
+                          )}
+                        </div>
                         {(() => {
-                          const list = GROQ_AUDIO_MODELS.some(
-                            (m) => m.value === aiConfig.groqAudioModel
-                          )
-                            ? GROQ_AUDIO_MODELS
+                          const base =
+                            groqAudioModels.length > 0 ? groqAudioModels : GROQ_AUDIO_MODELS;
+                          const list = base.some((m) => m.value === aiConfig.groqAudioModel)
+                            ? base
                             : [
                                 {
                                   value: aiConfig.groqAudioModel,
                                   label: aiConfig.groqAudioModel,
                                 },
-                                ...GROQ_AUDIO_MODELS,
+                                ...base,
                               ];
                           const activeOpt =
                             list.find((m) => m.value === aiConfig.groqAudioModel) || list[0];
@@ -4106,19 +4122,20 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           <label className="field-label" style={{ margin: 0 }}>
                             Modello Gemini per Audio &amp; Video
                           </label>
-                          <button
-                            type="button"
-                            className="pill-btn"
-                            style={{ height: 26, fontSize: 11, padding: '0 10px' }}
-                            disabled={
-                              loadingGeminiModels ||
-                              (!aiConfig.geminiApiKey.trim() && !workerAiStatus.gemini)
-                            }
-                            onClick={handleLoadGeminiModels}
-                          >
-                            <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
-                            {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
-                          </button>
+                          {loadingGeminiModels && (
+                            <span
+                              style={{
+                                display: 'inline-flex',
+                                alignItems: 'center',
+                                gap: 5,
+                                fontSize: 11,
+                                color: 'var(--text-muted)',
+                              }}
+                            >
+                              <RefreshCw size={11} className="spin" />
+                              Aggiornamento modelli...
+                            </span>
+                          )}
                         </div>
                         {(() => {
                           const base = geminiModels.length > 0 ? geminiModels : GEMINI_MODELS;

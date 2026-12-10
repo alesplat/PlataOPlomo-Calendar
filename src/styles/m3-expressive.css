@@ -1218,9 +1218,14 @@ body.is-resizing-pane * {
   transition: background 0.12s ease, color 0.12s ease;
 }
 
-.tb-btn:hover {
+.tb-btn:hover:not(:disabled) {
   background: var(--surface-container-high);
   color: var(--text-primary);
+}
+
+.tb-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .tb-btn.active {
@@ -1259,9 +1264,14 @@ body.is-resizing-pane * {
   transition: background 0.15s ease, border-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.m3-dropdown-trigger:hover {
+.m3-dropdown-trigger:hover:not(:disabled) {
   background: var(--surface-container-high);
   border-color: var(--outline);
+}
+
+.m3-dropdown-trigger:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 .m3-dropdown-trigger.tonal {
@@ -2148,7 +2158,13 @@ body.is-resizing-pane * {
 }
 
 .giornata-toolbar.idle {
-  opacity: 0.6;
+  opacity: 0.72;
+  user-select: none;
+}
+
+.giornata-toolbar.idle .tb-link-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
 }
 
 @media (max-width: 1120px) {
@@ -8213,8 +8229,12 @@ body.is-resizing-pane * {
   transition: background 0.14s ease;
 }
 
-.tb-split-group:hover {
+.tb-split-group:hover:not(.disabled) {
   background: var(--surface-container-high);
+}
+
+.tb-split-group.disabled {
+  cursor: not-allowed;
 }
 
 .tb-split-group.active {

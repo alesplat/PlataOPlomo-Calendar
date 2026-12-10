@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { Ban, ChevronDown, List } from 'lucide-react';
 import {
@@ -88,8 +88,14 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
   const [lastStyle, setLastStyle] = useState<BulletStyleKey>('disc');
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
+  const ready = Boolean(editor && !editor.isDestroyed);
+
+  useEffect(() => {
+    if (!ready && open) setOpen(false);
+  }, [ready, open]);
+
   const currentBulletStyle = getCurrentBulletStyle(editor);
-  const isBulletActive = currentBulletStyle !== null;
+  const isBulletActive = ready && currentBulletStyle !== null;
   const activeStyle: BulletStyleKey = currentBulletStyle ?? lastStyle;
 
   const handleToggleDefault = () => {
@@ -121,10 +127,15 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
 
   return (
     <div ref={wrapRef} className="m3-dropdown-anchor tb-split-anchor">
-      <div className={`tb-split-group ${isBulletActive || open ? 'active' : ''}`}>
+      <div
+        className={`tb-split-group ${isBulletActive || open ? 'active' : ''} ${
+          !ready ? 'disabled' : ''
+        }`}
+      >
         <button
           type="button"
           className={`tb-btn tb-split-main ${isBulletActive ? 'active' : ''}`}
+          disabled={!ready}
           onMouseDown={(e) => e.preventDefault()}
           onClick={handleToggleDefault}
           title="Elenco puntato"
@@ -135,8 +146,12 @@ export const BulletListButton: React.FC<BulletListButtonProps> = ({
         <button
           type="button"
           className={`tb-btn tb-split-caret ${open ? 'active' : ''}`}
+          disabled={!ready}
           onMouseDown={(e) => e.preventDefault()}
-          onClick={() => setOpen((v) => !v)}
+          onClick={() => {
+            if (!ready) return;
+            setOpen((v) => !v);
+          }}
           title="Scegli stile punto elenco"
           aria-label="Scegli stile punto elenco"
           aria-haspopup="menu"

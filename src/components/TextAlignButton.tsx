@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import {
   AlignCenter,
@@ -43,13 +43,21 @@ export const TextAlignButton: React.FC<TextAlignButtonProps> = ({
   const wrapRef = useRef<HTMLDivElement | null>(null);
 
   const ready = Boolean(editor && !editor.isDestroyed);
+
+  useEffect(() => {
+    if (!ready && open) setOpen(false);
+  }, [ready, open]);
+
   const activeAlign: TextAlignment = ready
     ? ((editor!.getAttributes('paragraph')?.textAlign as TextAlignment) || 'left')
     : 'left';
   const isInTable = ready && editor!.isActive('table');
   const activeVAlign = isInTable ? getActiveCellVerticalAlign(editor) : 'top';
 
-  const toggleMenu = () => setOpen((prev) => !prev);
+  const toggleMenu = () => {
+    if (!ready) return;
+    setOpen((prev) => !prev);
+  };
 
   const applyHorizontal = (alignment: TextAlignment) => {
     if (!editor || editor.isDestroyed) return;
@@ -79,6 +87,7 @@ export const TextAlignButton: React.FC<TextAlignButtonProps> = ({
         className={`tb-btn tb-align-trigger ${
           open || activeAlign !== 'left' || (isInTable && activeVAlign !== 'top') ? 'active' : ''
         }`}
+        disabled={!ready}
         onMouseDown={(e) => e.preventDefault()}
         onClick={toggleMenu}
         title={

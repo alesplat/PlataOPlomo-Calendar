@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import type { Editor } from '@tiptap/react';
 import { Baseline, Highlighter, X } from 'lucide-react';
 import {
@@ -50,6 +50,11 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
   const highlightAnchorRef = useRef<HTMLDivElement | null>(null);
 
   const ready = Boolean(editor && !editor.isDestroyed);
+
+  useEffect(() => {
+    if (!ready && open) setOpen(null);
+  }, [ready, open]);
+
   const activeTextColor: string | null = ready
     ? (editor!.getAttributes('textColor')?.color as string) || null
     : null;
@@ -58,6 +63,7 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
     : null;
 
   const toggle = (which: 'color' | 'highlight') => {
+    if (!ready) return;
     setOpen((prev) => (prev === which ? null : which));
   };
 
@@ -94,6 +100,7 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
         <button
           type="button"
           className={`tb-btn tb-color-btn ${open === 'color' || activeTextColor ? 'active' : ''}`}
+          disabled={!ready}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => toggle('color')}
           title="Colore del testo"
@@ -144,6 +151,7 @@ export const TextColorButtons: React.FC<TextColorButtonsProps> = ({
           className={`tb-btn tb-color-btn ${
             open === 'highlight' || activeHighlightColor ? 'active' : ''
           }`}
+          disabled={!ready}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => toggle('highlight')}
           title="Evidenzia testo"

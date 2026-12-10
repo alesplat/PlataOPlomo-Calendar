@@ -9,6 +9,7 @@ interface ToolbarPopoverProps {
   style?: React.CSSProperties;
   role?: string;
   ariaLabel?: string;
+  align?: 'start' | 'end' | 'auto';
   children: React.ReactNode;
 }
 
@@ -20,6 +21,7 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = ({
   style,
   role,
   ariaLabel,
+  align = 'auto',
   children,
 }) => {
   const menuRef = useRef<HTMLDivElement | null>(null);
@@ -52,10 +54,19 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = ({
       const menuWidth = menuRect && menuRect.width > 0 ? menuRect.width : 210;
       const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 200;
 
-      const margin = 8;
-      let left = rect.left;
+      const margin = vpWidth > 600 ? 16 : 10;
       const minLeft = vpOffsetLeft + margin;
       const maxLeft = Math.max(minLeft, vpOffsetLeft + vpWidth - menuWidth - margin);
+
+      let left: number;
+      if (align === 'end') {
+        left = rect.right - menuWidth;
+      } else if (align === 'auto' && rect.left + menuWidth > vpOffsetLeft + vpWidth - margin) {
+        const rightAligned = rect.right - menuWidth;
+        left = rightAligned >= minLeft ? rightAligned : maxLeft;
+      } else {
+        left = rect.left;
+      }
       left = Math.max(minLeft, Math.min(left, maxLeft));
 
       const spaceBelow = vpOffsetTop + vpHeight - rect.bottom - margin - 6;
@@ -96,7 +107,7 @@ export const ToolbarPopover: React.FC<ToolbarPopoverProps> = ({
       window.visualViewport?.removeEventListener('resize', updatePosition);
       window.visualViewport?.removeEventListener('scroll', updatePosition);
     };
-  }, [open, anchorRef]);
+  }, [open, anchorRef, align]);
 
   useEffect(() => {
     if (!open) return;
