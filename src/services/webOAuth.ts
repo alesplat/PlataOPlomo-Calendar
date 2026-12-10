@@ -1450,15 +1450,23 @@ function dedupePeople(list: string[]): string[] {
   return out;
 }
 
-export async function webFetchCalendarEvents(
+export interface CalendarFetchResult {
+  events: CalendarEvent[];
+  succeededGoogleCalendarIds: string[];
+  succeededTeams: boolean;
+}
+
+export async function webFetchCalendarEventsWithMeta(
   startIso: string,
   endIso: string,
   googleClientId = '',
   microsoftClientId = '',
   workerUrl = '',
   selectedGoogleCalendars?: SelectedGoogleCalendar[]
-): Promise<CalendarEvent[]> {
+): Promise<CalendarFetchResult> {
   const all: CalendarEvent[] = [];
+  const succeededGoogleCalendarIds: string[] = [];
+  let succeededTeams = false;
 
   let gTok = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
   const calendarsToFetch: SelectedGoogleCalendar[] = Array.isArray(selectedGoogleCalendars)
@@ -1483,96 +1491,109 @@ export async function webFetchCalendarEvents(
         await webListGoogleCalendars(googleClientId, workerUrl).catch(() => {});
       }
 
-      const fetchSingleCalendar = async (cal: SelectedGoogleCalendar): Promise<CalendarEvent[]> => {
+      const fetchSingleCalendar = async (
+        cal: SelectedGoogleCalendar
+      ): Promise<{ calId: string; ok: boolean; items: CalendarEvent[] }> => {
         const calMeta = googleCalendarMetaCache.get(cal.id);
         const items: CalendarEvent[] = [];
         let pageToken: string | undefined;
         let pageCount = 0;
+        let allPagesOk = true;
 
-        do {
-          const pageParams = new URLSearchParams(baseParams);
-          if (pageToken) {
-            pageParams.set('pageToken', pageToken);
-          }
-          const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
-            cal.id
-          )}/events?${pageParams.toString()}`;
-          let res = await fetch(gcalUrl, {
-            headers: { Authorization: `Bearer ${gTok!.accessToken}` },
-            cache: 'no-store',
-          });
-          if (res.status === 401 && (googleClientId || workerUrl)) {
-            const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
-            if (renewed) {
-              gTok = renewed;
-              res = await fetch(gcalUrl, {
-                headers: { Authorization: `Bearer ${gTok.accessToken}` },
-                cache: 'no-store',
+        try {
+          do {
+            const pageParams = new URLSearchParams(baseParams);
+            if (pageToken) {
+              pageParams.set('pageToken', pageToken);
+            }
+            const gcalUrl = `https://www.googleapis.com/calendar/v3/calendars/${encodeURIComponent(
+              cal.id
+            )}/events?${pageParams.toString()}`;
+            let res = await fetch(gcalUrl, {
+              headers: { Authorization: `Bearer ${gTok!.accessToken}` },
+              cache: 'no-store',
+            });
+            if (res.status === 401 && (googleClientId || workerUrl)) {
+              const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
+              if (renewed) {
+                gTok = renewed;
+                res = await fetch(gcalUrl, {
+                  headers: { Authorization: `Bearer ${gTok.accessToken}` },
+                  cache: 'no-store',
+                });
+              }
+            }
+
+            if (!res.ok) {
+              allPagesOk = false;
+              break;
+            }
+            const data = await res.json();
+            const resolvedCalName =
+              calMeta?.summary ||
+              (typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : '') ||
+              (cal.id === 'primary' ? 'Calendario principale' : cal.id);
+            const resolvedCalColor = calMeta?.backgroundColor;
+            for (const item of data.items || []) {
+              if (item.status === 'cancelled') continue;
+              const startRaw: string = item.start?.dateTime || item.start?.date || '';
+              const endRaw: string = item.end?.dateTime || item.end?.date || '';
+              const startParsed = formatGcalDateTimeLocal(startRaw);
+              if (!startParsed.dateIso) continue;
+              const endParsed = formatGcalDateTimeLocal(endRaw);
+              const isAllDay = startRaw.length === 10;
+              const eventId =
+                cal.id === 'primary'
+                  ? `gcal_${item.id}`
+                  : `gcal_${cal.id.slice(0, 10)}_${item.id}`;
+              const fromDesc = parsePeopleFromDescription(item.description);
+              const rawGcalAtt: Array<{ displayName?: string; email?: string; optional?: boolean }> =
+                item.attendees || [];
+              const nativeReqAttendees: string[] = rawGcalAtt
+                .filter((a) => !a.optional)
+                .map((a) => a.displayName || a.email || '');
+              const nativeOptAttendees: string[] = rawGcalAtt
+                .filter((a) => Boolean(a.optional))
+                .map((a) => a.displayName || a.email || '');
+              const nativeOrganizer: string | null =
+                item.organizer?.displayName || item.organizer?.email || null;
+              const reqList = dedupePeople([...nativeReqAttendees, ...fromDesc.attendees]);
+              const reqSet = new Set(reqList.map((x) => x.toLowerCase()));
+              const optList = dedupePeople([...nativeOptAttendees, ...fromDesc.optionalAttendees]).filter(
+                (x) => !reqSet.has(x.toLowerCase())
+              );
+              items.push({
+                id: eventId,
+                provider: cal.provider === 'teams' ? 'teams' : 'google',
+                title: item.summary || '(Senza titolo)',
+                dateIso: startParsed.dateIso,
+                startTime: isAllDay ? 'Tutto il giorno' : startParsed.time,
+                endTime: isAllDay ? '' : endParsed.time,
+                joinUrl: item.hangoutLink || null,
+                organizer: fromDesc.organizer || nativeOrganizer,
+                attendees: reqList,
+                optionalAttendees: optList,
+                calendarId: cal.id,
+                calendarName: resolvedCalName,
+                calendarColor: resolvedCalColor,
               });
             }
-          }
+            pageToken = typeof data.nextPageToken === 'string' && data.nextPageToken ? data.nextPageToken : undefined;
+            pageCount += 1;
+          } while (pageToken && pageCount < 20);
+        } catch {
+          allPagesOk = false;
+        }
 
-          if (!res.ok) break;
-          const data = await res.json();
-          const resolvedCalName =
-            calMeta?.summary ||
-            (typeof data.summary === 'string' && data.summary.trim() ? data.summary.trim() : '') ||
-            (cal.id === 'primary' ? 'Calendario principale' : cal.id);
-          const resolvedCalColor = calMeta?.backgroundColor;
-          for (const item of data.items || []) {
-            if (item.status === 'cancelled') continue;
-            const startRaw: string = item.start?.dateTime || item.start?.date || '';
-            const endRaw: string = item.end?.dateTime || item.end?.date || '';
-            const startParsed = formatGcalDateTimeLocal(startRaw);
-            if (!startParsed.dateIso) continue;
-            const endParsed = formatGcalDateTimeLocal(endRaw);
-            const isAllDay = startRaw.length === 10;
-            const eventId =
-              cal.id === 'primary'
-                ? `gcal_${item.id}`
-                : `gcal_${cal.id.slice(0, 10)}_${item.id}`;
-            const fromDesc = parsePeopleFromDescription(item.description);
-            const rawGcalAtt: Array<{ displayName?: string; email?: string; optional?: boolean }> =
-              item.attendees || [];
-            const nativeReqAttendees: string[] = rawGcalAtt
-              .filter((a) => !a.optional)
-              .map((a) => a.displayName || a.email || '');
-            const nativeOptAttendees: string[] = rawGcalAtt
-              .filter((a) => Boolean(a.optional))
-              .map((a) => a.displayName || a.email || '');
-            const nativeOrganizer: string | null =
-              item.organizer?.displayName || item.organizer?.email || null;
-            const reqList = dedupePeople([...nativeReqAttendees, ...fromDesc.attendees]);
-            const reqSet = new Set(reqList.map((x) => x.toLowerCase()));
-            const optList = dedupePeople([...nativeOptAttendees, ...fromDesc.optionalAttendees]).filter(
-              (x) => !reqSet.has(x.toLowerCase())
-            );
-            items.push({
-              id: eventId,
-              provider: cal.provider === 'teams' ? 'teams' : 'google',
-              title: item.summary || '(Senza titolo)',
-              dateIso: startParsed.dateIso,
-              startTime: isAllDay ? 'Tutto il giorno' : startParsed.time,
-              endTime: isAllDay ? '' : endParsed.time,
-              joinUrl: item.hangoutLink || null,
-              organizer: fromDesc.organizer || nativeOrganizer,
-              attendees: reqList,
-              optionalAttendees: optList,
-              calendarId: cal.id,
-              calendarName: resolvedCalName,
-              calendarColor: resolvedCalColor,
-            });
-          }
-          pageToken = typeof data.nextPageToken === 'string' && data.nextPageToken ? data.nextPageToken : undefined;
-          pageCount += 1;
-        } while (pageToken && pageCount < 20);
+        if (pageToken) allPagesOk = false;
 
-        return items;
+        return { calId: cal.id, ok: allPagesOk, items };
       };
 
       const perCalResults = await Promise.all(calendarsToFetch.map(fetchSingleCalendar));
-      for (const list of perCalResults) {
-        all.push(...list);
+      for (const r of perCalResults) {
+        all.push(...r.items);
+        if (r.ok) succeededGoogleCalendarIds.push(r.calId);
       }
     } catch {
       // ignore network error
@@ -1590,6 +1611,7 @@ export async function webFetchCalendarEvents(
       });
       let nextUrl: string | undefined = `https://graph.microsoft.com/v1.0/me/calendarView?${params.toString()}`;
       let msPageCount = 0;
+      let msAllPagesOk = true;
       while (nextUrl && msPageCount < 20) {
         const res = await fetch(nextUrl, {
           headers: {
@@ -1598,9 +1620,13 @@ export async function webFetchCalendarEvents(
           },
           cache: 'no-store',
         });
-        if (!res.ok) break;
+        if (!res.ok) {
+          msAllPagesOk = false;
+          break;
+        }
         const data = await res.json();
         for (const item of data.value || []) {
+          if (item.isCancelled === true) continue;
           const startStr: string = item.start?.dateTime || '';
           const endStr: string = item.end?.dateTime || '';
           const dateIso = startStr.slice(0, 10);
@@ -1641,11 +1667,32 @@ export async function webFetchCalendarEvents(
         nextUrl = typeof data['@odata.nextLink'] === 'string' && data['@odata.nextLink'] ? data['@odata.nextLink'] : undefined;
         msPageCount += 1;
       }
+      if (nextUrl) msAllPagesOk = false;
+      succeededTeams = msAllPagesOk;
     } catch {
       // ignore network error
     }
   }
 
   all.sort((a, b) => a.dateIso.localeCompare(b.dateIso) || a.startTime.localeCompare(b.startTime));
-  return all;
+  return { events: all, succeededGoogleCalendarIds, succeededTeams };
+}
+
+export async function webFetchCalendarEvents(
+  startIso: string,
+  endIso: string,
+  googleClientId = '',
+  microsoftClientId = '',
+  workerUrl = '',
+  selectedGoogleCalendars?: SelectedGoogleCalendar[]
+): Promise<CalendarEvent[]> {
+  const res = await webFetchCalendarEventsWithMeta(
+    startIso,
+    endIso,
+    googleClientId,
+    microsoftClientId,
+    workerUrl,
+    selectedGoogleCalendars
+  );
+  return res.events;
 }

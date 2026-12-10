@@ -69,6 +69,7 @@ import { InsertMenuButton } from './InsertMenuButton';
 import { ToolbarPopover } from './ToolbarPopover';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
+import { SelectionAiBubble } from './SelectionAiBubble';
 import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock, normalizeHtmlForEditorCompare } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
@@ -1171,6 +1172,10 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
         }
       >
         <EditorContent editor={editor} />
+        <SelectionAiBubble
+          editor={editor}
+          contextLabel={`Nota: ${note.title.trim() || 'Senza titolo'}`}
+        />
       </div>
       </main>
     </>

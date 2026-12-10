@@ -71,6 +71,7 @@ import { TypographyMenuButton } from './TypographyMenuButton';
 import { InsertMenuButton } from './InsertMenuButton';
 import { EventPeopleBadge } from './EventPeopleBadge';
 import { AiAssistButton } from './AiAssistButton';
+import { SelectionAiBubble } from './SelectionAiBubble';
 import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock, normalizeHtmlForEditorCompare } from '../utils/dateBlockSync';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
@@ -2653,6 +2654,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
           </div>
         );
       })()}
+      <SelectionAiBubble
+        editor={activeEditor}
+        contextLabel={
+          focusedNoteObj
+            ? `Nota: ${focusedNoteObj.title.trim() || focusedNoteObj.linkedEvent?.title || 'Giornata'}`
+            : 'Giornata'
+        }
+      />
     </main>
   );
 };

@@ -21,6 +21,8 @@ import {
   insertTextBoxIntoEditor,
   insertCodeBoxIntoEditor,
   INCONSOLATA_FONT_FAMILY,
+  CODE_LANGUAGE_OPTIONS,
+  type CodeLanguage,
 } from './ResizableTextBox';
 import {
   MultiSelection,
@@ -39,11 +41,14 @@ import { SmartArrows } from './SmartArrows';
 import { AutoCapitalize } from './AutoCapitalize';
 import { BulletListStyle } from './BulletListStyle';
 
+export type { CodeLanguage };
+
 export {
   insertImageFileIntoEditor,
   insertTextBoxIntoEditor,
   insertCodeBoxIntoEditor,
   INCONSOLATA_FONT_FAMILY,
+  CODE_LANGUAGE_OPTIONS,
   hasMultiSelection,
   toggleMarkAcrossSelections,
   setFontSizeAcrossSelections,

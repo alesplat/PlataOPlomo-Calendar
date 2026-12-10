@@ -8,7 +8,14 @@ export interface AiConfig {
   geminiModel: string;
 }
 
-export type AiActionId = 'rewrite' | 'grammar' | 'summarize' | 'todos' | 'custom';
+export type AiActionId =
+  | 'rewrite'
+  | 'grammar'
+  | 'summarize'
+  | 'todos'
+  | 'synonyms'
+  | 'antonyms'
+  | 'custom';
 
 export interface AiActionPreset {
   id: AiActionId;
@@ -45,6 +52,23 @@ export const AI_ACTIONS: AiActionPreset[] = [
     shortDesc: 'Crea una checklist operativa',
     instruction:
       'Estrai tutte le azioni, attività da fare, scadenze e follow-up dal testo sotto forma di checklist Markdown usando esattamente "- [ ] " all\'inizio di ogni riga.',
+  },
+];
+
+export const WORD_AI_ACTIONS: AiActionPreset[] = [
+  {
+    id: 'synonyms',
+    label: 'Sinonimi',
+    shortDesc: 'Proponi parole con significato simile',
+    instruction:
+      'Proponi tra 6 e 10 sinonimi precisi e naturali della parola indicata, nella stessa lingua e nella stessa forma grammaticale (genere/numero/tempo verbale). Restituisci SOLO la lista delle parole separate da una virgola, senza spiegazioni, numeri o punti elenco.',
+  },
+  {
+    id: 'antonyms',
+    label: 'Contrari',
+    shortDesc: 'Proponi parole con significato opposto',
+    instruction:
+      'Proponi tra 6 e 10 contrari (antonimi) precisi e naturali della parola indicata, nella stessa lingua e nella stessa forma grammaticale (genere/numero/tempo verbale). Restituisci SOLO la lista delle parole separate da una virgola, senza spiegazioni, numeri o punti elenco.',
   },
 ];
 
@@ -417,12 +441,41 @@ export function markdownToNoteHtml(markdown: string): string {
   return out.join('') || '<p></p>';
 }
 
+export function parseWordSuggestions(raw: string, originalWord = ''): string[] {
+  const cleaned = raw
+    .replace(/\*\*|__|`/g, '')
+    .replace(/^[^:\n]{0,40}:\s*/m, '')
+    .trim();
+  const parts = cleaned
+    .split(/[\n,;•·]+/)
+    .map((item) =>
+      item
+        .replace(/^\s*(?:[-*+]|\d+[.)])\s*/, '')
+        .replace(/^["'«“”»]+|["'«“”».!?]+$/g, '')
+        .trim()
+    )
+    .filter((item) => item.length > 0 && item.length <= 42);
+
+  const seen = new Set<string>();
+  const origLower = originalWord.trim().toLowerCase();
+  const unique: string[] = [];
+  for (const w of parts) {
+    const lower = w.toLowerCase();
+    if (lower === origLower || seen.has(lower)) continue;
+    seen.add(lower);
+    unique.push(w);
+    if (unique.length >= 12) break;
+  }
+  return unique;
+}
+
 export function buildInstructionForAction(action: AiActionId, customPrompt?: string): string {
   if (action === 'custom') {
     const clean = (customPrompt || '').trim();
     return clean || 'Migliora questo testo rendendolo più chiaro e ben organizzato.';
   }
-  const preset = AI_ACTIONS.find((a) => a.id === action);
+  const preset =
+    AI_ACTIONS.find((a) => a.id === action) || WORD_AI_ACTIONS.find((a) => a.id === action);
   return preset ? preset.instruction : AI_ACTIONS[0].instruction;
 }
 
@@ -456,16 +509,20 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   }
 
   const instruction = buildInstructionForAction(action, customPrompt);
-  const systemPrompt =
-    "Sei un assistente integrato nell'app di appunti Giorno. " +
-    'Rispondi nella stessa lingua del testo (di default italiano). ' +
-    'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
-    'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';
+  const isWordLookup = action === 'synonyms' || action === 'antonyms';
+  const systemPrompt = isWordLookup
+    ? "Sei un dizionario linguistico integrato nell'app di appunti Giorno. " +
+      'Rispondi nella stessa lingua della parola fornita (di default italiano). ' +
+      'Restituisci SOLO una lista di 6-10 parole separate da virgola, senza alcuna premessa, spiegazione, numerazione o punteggiatura finale.'
+    : "Sei un assistente integrato nell'app di appunti Giorno. " +
+      'Rispondi nella stessa lingua del testo (di default italiano). ' +
+      'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
+      'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';
 
   const userMessage = [
     contextTitle ? `Contesto: ${contextTitle}` : '',
     `Richiesta: ${instruction}`,
-    cleanSource ? `\nTesto:\n${cleanSource}` : '',
+    cleanSource ? (isWordLookup ? `\nParola: ${cleanSource}` : `\nTesto:\n${cleanSource}`) : '',
   ]
     .filter(Boolean)
     .join('\n');

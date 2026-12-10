@@ -4554,6 +4554,78 @@ body.is-resizing-pane * {
   gap: 8px;
   padding: 10px;
   overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+}
+
+/* Floating AI trigger pill on highlighted text / word */
+.selection-ai-pill {
+  height: 28px;
+  padding: 0 10px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  color: var(--accent-on-container);
+  background: var(--accent-container);
+  border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.08);
+  cursor: pointer;
+  animation: m3PopIn 0.12s cubic-bezier(0.2, 0, 0, 1);
+  transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+}
+
+.selection-ai-pill:hover {
+  background: var(--accent);
+  color: #ffffff;
+  box-shadow: 0 6px 18px rgba(15, 23, 42, 0.22);
+}
+
+.selection-ai-scope-badge {
+  max-width: 96px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  background: var(--accent-subtle);
+  color: var(--accent);
+}
+
+.selection-ai-chips-hint {
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  line-height: 1.35;
+}
+
+.selection-ai-word-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.selection-ai-word-chip {
+  height: 28px;
+  padding: 0 11px;
+  border-radius: 999px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text-primary);
+  background: var(--surface-container);
+  border: 1px solid var(--outline-subtle);
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease, border-color 0.12s ease, transform 0.1s ease;
+}
+
+.selection-ai-word-chip:hover {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+  border-color: var(--accent);
+  transform: translateY(-1px);
 }
 
 .ai-popover-actions {
@@ -5293,13 +5365,13 @@ body.is-resizing-pane * {
 
 /* ==================== CODE SECTION TEXT BOX (INCONSOLATA) ==================== */
 .note-textbox-frame.is-code-box {
-  background: #f3f5f6;
-  border-color: #e1e5e8;
+  background: #f4f6f8;
+  border-color: #dce2e8;
   font-family: "Inconsolata", monospace;
 }
 
 [data-theme='dark'] .note-textbox-frame.is-code-box {
-  background: #23272b;
+  background: #1e2228;
   border-color: rgba(255, 255, 255, 0.14);
 }
 
@@ -5307,6 +5379,166 @@ body.is-resizing-pane * {
 .note-textbox-frame.is-code-box .note-textbox-content p,
 .note-textbox-frame.is-code-box .note-textbox-content li {
   font-family: "Inconsolata", monospace;
+  white-space: pre-wrap;
+  tab-size: 4;
+}
+
+.note-codebox-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: -4px -4px 8px;
+  padding: 4px 6px 6px;
+  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
+  font-family: var(--font-sans);
+  user-select: none;
+}
+
+[data-theme='dark'] .note-codebox-header {
+  border-bottom-color: rgba(255, 255, 255, 0.09);
+}
+
+.note-codebox-lang-pills {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  flex-wrap: wrap;
+}
+
+.note-codebox-icon {
+  color: var(--text-muted);
+  margin-right: 3px;
+  flex-shrink: 0;
+}
+
+.note-codebox-lang-btn {
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.675rem;
+  font-weight: 700;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.note-codebox-lang-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .note-codebox-lang-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.note-codebox-lang-btn.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.note-codebox-copy-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 21px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-size: 0.675rem;
+  font-weight: 600;
+  color: var(--text-muted);
+  background: transparent;
+  cursor: pointer;
+  flex-shrink: 0;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.note-codebox-copy-btn:hover {
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--text-primary);
+}
+
+[data-theme='dark'] .note-codebox-copy-btn:hover {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+/* Syntax Highlighting Tokens — Light Mode (crisp VS Code / GitHub inspired) */
+.note-textbox-frame.is-code-box .code-tok-keyword {
+  color: #a626a4;
+  font-weight: 600;
+}
+
+.note-textbox-frame.is-code-box .code-tok-type {
+  color: #0969da;
+  font-weight: 600;
+}
+
+.note-textbox-frame.is-code-box .code-tok-string {
+  color: #1a7f37;
+}
+
+.note-textbox-frame.is-code-box .code-tok-comment {
+  color: #6e7781;
+  font-style: italic;
+}
+
+.note-textbox-frame.is-code-box .code-tok-number {
+  color: #bc4c00;
+}
+
+.note-textbox-frame.is-code-box .code-tok-function {
+  color: #6639ba;
+}
+
+.note-textbox-frame.is-code-box .code-tok-preprocessor {
+  color: #cf222e;
+  font-weight: 600;
+}
+
+.note-textbox-frame.is-code-box .code-tok-decorator {
+  color: #9a6700;
+}
+
+.note-textbox-frame.is-code-box .code-tok-builtin {
+  color: #0550ae;
+}
+
+/* Syntax Highlighting Tokens — Dark Mode (One Dark inspired) */
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-keyword {
+  color: #c678dd;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-type {
+  color: #56b6c2;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-string {
+  color: #98c379;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-comment {
+  color: #7f848e;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-number {
+  color: #d19a66;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-function {
+  color: #61afef;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-preprocessor {
+  color: #e06c75;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-decorator {
+  color: #e5c07b;
+}
+
+[data-theme='dark'] .note-textbox-frame.is-code-box .code-tok-builtin {
+  color: #61afef;
 }
 
 /* ==================== POSITIONABLE & RESIZABLE TABLE ==================== */

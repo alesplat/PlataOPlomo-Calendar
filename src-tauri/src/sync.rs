@@ -568,6 +568,8 @@ struct MsCalendarResponse {
 struct MsEventItem {
     id: String,
     subject: Option<String>,
+    #[serde(rename = "isCancelled")]
+    is_cancelled: Option<bool>,
     start: Option<MsDateTime>,
     end: Option<MsDateTime>,
     #[serde(rename = "onlineMeeting")]
@@ -643,6 +645,9 @@ pub async fn fetch_microsoft_teams_events(
             Err(_) => break,
         };
         for item in parsed.value.unwrap_or_default() {
+            if item.is_cancelled == Some(true) {
+                continue;
+            }
             let start_str = item
                 .start
                 .as_ref()

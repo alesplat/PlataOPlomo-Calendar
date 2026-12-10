@@ -6,11 +6,14 @@ import {
   ReactNodeViewRenderer,
   type NodeViewProps,
 } from '@tiptap/react';
-import { TextSelection } from '@tiptap/pm/state';
+import { Plugin, PluginKey, TextSelection } from '@tiptap/pm/state';
 import {
   AlignCenter,
   AlignLeft,
   AlignRight,
+  Check,
+  Code2,
+  Copy,
   GripHorizontal,
   Move,
   PanelLeft,
@@ -23,13 +26,23 @@ import {
   useFloatingToolbarPlacement,
   type ImageAlign,
 } from './ResizableImage';
+import {
+  CODE_LANGUAGE_OPTIONS,
+  buildCodeBoxDecorations,
+  normalizeCodeLanguage,
+  type CodeLanguage,
+} from '../utils/codeHighlighter';
 
 export type TextBoxAlign = ImageAlign;
+export type { CodeLanguage };
+export { CODE_LANGUAGE_OPTIONS };
 
 export const INCONSOLATA_FONT_FAMILY = '"Inconsolata", monospace';
 
+const codeHighlightPluginKey = new PluginKey('codeBoxSyntaxHighlight');
+
 const DEFAULT_TEXTBOX_WIDTH = 280;
-const DEFAULT_CODEBOX_WIDTH = 360;
+const DEFAULT_CODEBOX_WIDTH = 420;
 const MIN_TEXTBOX_WIDTH = 120;
 const MIN_TEXTBOX_HEIGHT = 44;
 
@@ -37,11 +50,12 @@ type ResizeDirection = 'n' | 's' | 'e' | 'w' | 'ne' | 'nw' | 'se' | 'sw';
 
 export function insertTextBoxIntoEditor(
   editor: Editor | null,
-  opts?: { code?: boolean }
+  opts?: { code?: boolean; codeLang?: CodeLanguage }
 ): void {
   if (!editor || editor.isDestroyed) return;
 
   const isCode = Boolean(opts?.code);
+  const codeLang: CodeLanguage = isCode ? normalizeCodeLanguage(opts?.codeLang) : 'plain';
   const { state } = editor;
   const tbType = state.schema.nodes.resizableTextBox;
   const pType = state.schema.nodes.paragraph;
@@ -55,6 +69,7 @@ export function insertTextBoxIntoEditor(
       x: null,
       y: null,
       isCode,
+      codeLang,
     },
     pType.create()
   );
@@ -96,8 +111,11 @@ export function insertTextBoxIntoEditor(
   }
 }
 
-export function insertCodeBoxIntoEditor(editor: Editor | null): void {
-  insertTextBoxIntoEditor(editor, { code: true });
+export function insertCodeBoxIntoEditor(
+  editor: Editor | null,
+  codeLang: CodeLanguage = 'python'
+): void {
+  insertTextBoxIntoEditor(editor, { code: true, codeLang });
 }
 
 const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
@@ -109,6 +127,7 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   getPos,
 }) => {
   const isCode = Boolean(node.attrs.isCode);
+  const codeLang: CodeLanguage = isCode ? normalizeCodeLanguage(node.attrs.codeLang) : 'plain';
   const storedWidth =
     typeof node.attrs.width === 'number'
       ? node.attrs.width
@@ -128,6 +147,20 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
   const [isResizing, setIsResizing] = useState(false);
   const [isMovingFree, setIsMovingFree] = useState(false);
   const [isFocusedInside, setIsFocusedInside] = useState(false);
+  const [copiedCode, setCopiedCode] = useState(false);
+
+  const handleCopyCode = () => {
+    const lines: string[] = [];
+    node.forEach((child) => {
+      lines.push(child.textContent);
+    });
+    const raw = lines.join('\n');
+    if (!raw) return;
+    void navigator.clipboard?.writeText(raw).then(() => {
+      setCopiedCode(true);
+      window.setTimeout(() => setCopiedCode(false), 1500);
+    });
+  };
 
   useEffect(() => {
     if (!isResizing) {
@@ -523,6 +556,41 @@ const ResizableTextBoxNodeView: React.FC<NodeViewProps> = ({
           </button>
         </div>
 
+        {/* Code block language bar (Python / C / C++ / Testo) + copy */}
+        {isCode && (
+          <div
+            className="note-codebox-header"
+            contentEditable={false}
+            onMouseDown={(e) => e.preventDefault()}
+          >
+            <div className="note-codebox-lang-pills" role="radiogroup" aria-label="Linguaggio codice">
+              <Code2 size={12} className="note-codebox-icon" />
+              {CODE_LANGUAGE_OPTIONS.map((opt) => (
+                <button
+                  key={opt.value}
+                  type="button"
+                  role="radio"
+                  aria-checked={codeLang === opt.value}
+                  className={`note-codebox-lang-btn ${codeLang === opt.value ? 'active' : ''}`}
+                  title={`Evidenziazione sintassi: ${opt.label}`}
+                  onClick={() => updateAttributes({ codeLang: opt.value })}
+                >
+                  {opt.shortLabel}
+                </button>
+              ))}
+            </div>
+            <button
+              type="button"
+              className="note-codebox-copy-btn"
+              title="Copia codice negli appunti"
+              onClick={handleCopyCode}
+            >
+              {copiedCode ? <Check size={11} /> : <Copy size={11} />}
+              <span>{copiedCode ? 'Copiato' : 'Copia'}</span>
+            </button>
+          </div>
+        )}
+
         {/* Editable rich text body */}
         <NodeViewContent className="note-textbox-content" />
 
@@ -649,7 +717,47 @@ export const ResizableTextBox = Node.create({
         parseHTML: (element) => element.getAttribute('data-code-box') === 'true',
         renderHTML: (attributes) => (attributes.isCode ? { 'data-code-box': 'true' } : {}),
       },
+      codeLang: {
+        default: 'python',
+        parseHTML: (element) => {
+          const raw = element.getAttribute('data-code-lang');
+          if (raw) return normalizeCodeLanguage(raw);
+          return element.getAttribute('data-code-box') === 'true' ? 'python' : 'plain';
+        },
+        renderHTML: (attributes) =>
+          attributes.isCode && attributes.codeLang
+            ? { 'data-code-lang': String(attributes.codeLang) }
+            : {},
+      },
     };
+  },
+
+  addKeyboardShortcuts() {
+    return {
+      Tab: () => {
+        if (!this.editor.isActive('resizableTextBox', { isCode: true })) {
+          return false;
+        }
+        return this.editor.commands.insertContent('    ');
+      },
+    };
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        key: codeHighlightPluginKey,
+        state: {
+          init: (_, { doc }) => buildCodeBoxDecorations(doc),
+          apply: (tr, oldSet) => (tr.docChanged ? buildCodeBoxDecorations(tr.doc) : oldSet),
+        },
+        props: {
+          decorations(state) {
+            return codeHighlightPluginKey.getState(state);
+          },
+        },
+      }),
+    ];
   },
 
   parseHTML() {

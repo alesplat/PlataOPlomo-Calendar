@@ -1,0 +1,938 @@
+import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { createPortal } from 'react-dom';
+import type { Editor } from '@tiptap/react';
+import {
+  AlertCircle,
+  ArrowLeft,
+  ArrowLeftRight,
+  BookOpen,
+  Check,
+  Copy,
+  CornerDownRight,
+  List,
+  ListChecks,
+  RefreshCw,
+  Send,
+  Settings,
+  Sparkles,
+  SpellCheck,
+  Wand2,
+} from 'lucide-react';
+import {
+  AI_ACTIONS,
+  WORD_AI_ACTIONS,
+  buildCopilotPrompt,
+  fetchWorkerAiStatus,
+  getActiveModelName,
+  getCachedWorkerAiStatus,
+  getProviderDisplayName,
+  isAiProviderReady,
+  loadAiConfig,
+  markdownToNoteHtml,
+  parseWordSuggestions,
+  runAiTransform,
+  type AiActionId,
+  type AiConfig,
+  type AiProvider,
+  type WorkerAiStatus,
+} from '../services/aiService';
+
+export interface SelectionAiBubbleProps {
+  editor: Editor | null;
+  contextLabel?: string;
+}
+
+interface SelectionSnapshot {
+  from: number;
+  to: number;
+  text: string;
+  mode: 'word' | 'text';
+  anchorRect: {
+    top: number;
+    bottom: number;
+    left: number;
+    right: number;
+    centerX: number;
+  };
+}
+
+function isSingleWordSelection(text: string): boolean {
+  const trimmed = text.trim();
+  if (!trimmed || /\s/.test(trimmed)) return false;
+  return /^[\p{L}\p{M}'’-]{2,40}$/u.test(trimmed);
+}
+
+function matchInitialCase(original: string, replacement: string): string {
+  if (!original || !replacement) return replacement;
+  const firstOrig = original[0];
+  const firstRep = replacement[0];
+  if (
+    firstOrig === firstOrig.toUpperCase() &&
+    firstOrig !== firstOrig.toLowerCase() &&
+    original.slice(1) === original.slice(1).toLowerCase() &&
+    firstRep === firstRep.toLowerCase()
+  ) {
+    return firstRep.toUpperCase() + replacement.slice(1);
+  }
+  return replacement;
+}
+
+function computeSelectionRect(
+  editor: Editor,
+  from: number,
+  to: number
+): SelectionSnapshot['anchorRect'] | null {
+  try {
+    const domSel = window.getSelection();
+    if (
+      domSel &&
+      domSel.rangeCount > 0 &&
+      !domSel.isCollapsed &&
+      editor.view.dom.contains(domSel.anchorNode)
+    ) {
+      const range = domSel.getRangeAt(0);
+      const rect = range.getBoundingClientRect();
+      if (rect && (rect.width > 0 || rect.height > 0)) {
+        return {
+          top: rect.top,
+          bottom: rect.bottom,
+          left: rect.left,
+          right: rect.right,
+          centerX: rect.left + rect.width / 2,
+        };
+      }
+    }
+    const start = editor.view.coordsAtPos(from);
+    const end = editor.view.coordsAtPos(to);
+    const left = Math.min(start.left, end.left);
+    const right = Math.max(start.right, end.right);
+    const top = Math.min(start.top, end.top);
+    const bottom = Math.max(start.bottom, end.bottom);
+    return {
+      top,
+      bottom,
+      left,
+      right,
+      centerX: (left + right) / 2,
+    };
+  } catch {
+    return null;
+  }
+}
+
+export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
+  editor,
+  contextLabel = 'Selezione testo',
+}) => {
+  const bubbleRef = useRef<HTMLButtonElement | null>(null);
+  const popoverRef = useRef<HTMLDivElement | null>(null);
+  const isPointerSelectingRef = useRef(false);
+
+  const [liveSelection, setLiveSelection] = useState<SelectionSnapshot | null>(null);
+  const [lockedSelection, setLockedSelection] = useState<SelectionSnapshot | null>(null);
+  const [menuOpen, setMenuOpen] = useState(false);
+
+  const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
+  const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
+    getCachedWorkerAiStatus()
+  );
+  const [selectedAction, setSelectedAction] = useState<AiActionId | null>(null);
+  const [customPrompt, setCustomPrompt] = useState('');
+  const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
+  const [copiedResult, setCopiedResult] = useState(false);
+
+  const [menuCoords, setMenuCoords] = useState<{
+    top: number;
+    left: number;
+    maxHeight: number;
+    ready: boolean;
+  }>({ top: 0, left: 8, maxHeight: 460, ready: false });
+
+  const resultHtml = useMemo(
+    () => (resultMarkdown ? markdownToNoteHtml(resultMarkdown) : ''),
+    [resultMarkdown]
+  );
+
+  const wordSuggestions = useMemo(() => {
+    if (
+      !resultMarkdown ||
+      !lockedSelection ||
+      (selectedAction !== 'synonyms' && selectedAction !== 'antonyms')
+    ) {
+      return [];
+    }
+    return parseWordSuggestions(resultMarkdown, lockedSelection.text);
+  }, [resultMarkdown, lockedSelection, selectedAction]);
+
+  const readSelectionFromEditor = useCallback((): SelectionSnapshot | null => {
+    if (!editor || editor.isDestroyed) return null;
+    const { from, to, empty } = editor.state.selection;
+    if (empty || to <= from) return null;
+    const raw = editor.state.doc.textBetween(from, to, '\n');
+    const trimmed = raw.trim();
+    if (trimmed.length < 2) return null;
+
+    // Trim leading/trailing whitespace offsets so replacing a word never eats adjacent spaces
+    const leadTrim = raw.length - raw.trimStart().length;
+    const trailTrim = raw.length - raw.trimEnd().length;
+    const effFrom = from + leadTrim;
+    const effTo = Math.max(effFrom + 1, to - trailTrim);
+
+    const anchorRect = computeSelectionRect(editor, effFrom, effTo);
+    if (!anchorRect) return null;
+
+    return {
+      from: effFrom,
+      to: effTo,
+      text: trimmed,
+      mode: isSingleWordSelection(trimmed) ? 'word' : 'text',
+      anchorRect,
+    };
+  }, [editor]);
+
+  // Track selection changes inside this editor (without jittering while dragging)
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) {
+      setLiveSelection(null);
+      return;
+    }
+
+    const sync = () => {
+      if (isPointerSelectingRef.current) return;
+      const snap = readSelectionFromEditor();
+      setLiveSelection(snap);
+    };
+
+    const onPointerDown = (ev: MouseEvent) => {
+      const target = ev.target as Node | null;
+      if (target && (bubbleRef.current?.contains(target) || popoverRef.current?.contains(target))) {
+        return;
+      }
+      if (editor.view.dom.contains(target)) {
+        isPointerSelectingRef.current = true;
+        setLiveSelection(null);
+      }
+    };
+
+    const onPointerUp = () => {
+      if (isPointerSelectingRef.current) {
+        isPointerSelectingRef.current = false;
+        requestAnimationFrame(sync);
+      }
+    };
+
+    const onScroll = () => {
+      if (!menuOpen) {
+        sync();
+      }
+    };
+
+    const onBlur = () => {
+      // Keep selection if user is interacting with the floating bubble or popover
+      window.setTimeout(() => {
+        const active = document.activeElement;
+        if (
+          active &&
+          (bubbleRef.current?.contains(active) || popoverRef.current?.contains(active))
+        ) {
+          return;
+        }
+        if (!menuOpen) {
+          setLiveSelection(null);
+        }
+      }, 120);
+    };
+
+    editor.on('selectionUpdate', sync);
+    editor.on('blur', onBlur);
+    document.addEventListener('mousedown', onPointerDown);
+    document.addEventListener('mouseup', onPointerUp);
+    window.addEventListener('scroll', onScroll, true);
+
+    return () => {
+      editor.off('selectionUpdate', sync);
+      editor.off('blur', onBlur);
+      document.removeEventListener('mousedown', onPointerDown);
+      document.removeEventListener('mouseup', onPointerUp);
+      window.removeEventListener('scroll', onScroll, true);
+    };
+  }, [editor, menuOpen, readSelectionFromEditor]);
+
+  // Reset if editor changes or is destroyed
+  useEffect(() => {
+    if (!editor || editor.isDestroyed) {
+      setMenuOpen(false);
+      setLockedSelection(null);
+      setLiveSelection(null);
+    }
+  }, [editor]);
+
+  const handleOpenMenu = (e: React.MouseEvent) => {
+    e.preventDefault();
+    e.stopPropagation();
+    const snap = readSelectionFromEditor() || liveSelection;
+    if (!snap) return;
+
+    const freshCfg = loadAiConfig();
+    setConfig(freshCfg);
+    setProvider(freshCfg.provider);
+    setLockedSelection(snap);
+    setSelectedAction(null);
+    setCustomPrompt('');
+    setError(null);
+    setResultMarkdown(null);
+    setMenuOpen(true);
+
+    void fetchWorkerAiStatus().then((status) => {
+      setWorkerAiStatus(status);
+      if (!isAiProviderReady(freshCfg, freshCfg.provider, status)) {
+        const alt: AiProvider = freshCfg.provider === 'groq' ? 'gemini' : 'groq';
+        if (isAiProviderReady(freshCfg, alt, status)) {
+          setProvider(alt);
+        }
+      }
+    });
+  };
+
+  // Position the AI popover cleanly inside the viewport (never cut off!)
+  useLayoutEffect(() => {
+    if (!menuOpen || !lockedSelection) {
+      setMenuCoords((prev) => (prev.ready ? { ...prev, ready: false } : prev));
+      return;
+    }
+
+    const updatePosition = () => {
+      const menu = popoverRef.current;
+      const anchor = lockedSelection.anchorRect;
+      const vv = window.visualViewport;
+      const vpWidth = vv ? vv.width : window.innerWidth;
+      const vpHeight = vv ? vv.height : window.innerHeight;
+      const vpOffsetTop = vv ? vv.offsetTop : 0;
+      const vpOffsetLeft = vv ? vv.offsetLeft : 0;
+
+      const margin = 12;
+      const maxAllowedHeight = Math.max(220, Math.floor(vpHeight - margin * 2));
+      const menuRect = menu ? menu.getBoundingClientRect() : null;
+      const menuWidth =
+        menuRect && menuRect.width > 0 ? menuRect.width : Math.min(344, vpWidth - margin * 2);
+
+      const headEl = menu?.querySelector('.ai-popover-head') as HTMLElement | null;
+      const bodyEl = menu?.querySelector('.ai-popover-body') as HTMLElement | null;
+      const measuredNatural =
+        headEl && bodyEl
+          ? headEl.offsetHeight + bodyEl.scrollHeight + 4
+          : menu
+            ? Math.max(menu.scrollHeight + 2, menuRect?.height || 0)
+            : 380;
+      const neededHeight = Math.min(Math.max(measuredNatural, 200), maxAllowedHeight);
+
+      const desiredLeft = anchor.centerX - menuWidth / 2;
+      const minLeft = vpOffsetLeft + margin;
+      const maxLeft = Math.max(minLeft, vpOffsetLeft + vpWidth - menuWidth - margin);
+      const left = Math.max(minLeft, Math.min(desiredLeft, maxLeft));
+
+      const spaceBelow = vpOffsetTop + vpHeight - anchor.bottom - margin - 8;
+      const spaceAbove = anchor.top - vpOffsetTop - margin - 8;
+
+      let top: number;
+      let maxHeight = maxAllowedHeight;
+
+      if (spaceBelow >= neededHeight) {
+        top = anchor.bottom + 8;
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceBelow));
+      } else if (spaceAbove >= neededHeight) {
+        top = anchor.top - neededHeight - 8;
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceAbove));
+      } else if (spaceAbove > spaceBelow && spaceAbove >= 300) {
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceAbove));
+        top = Math.max(vpOffsetTop + margin, anchor.top - Math.min(neededHeight, maxHeight) - 8);
+      } else {
+        top = Math.max(
+          vpOffsetTop + margin,
+          Math.min(anchor.bottom + 8, vpOffsetTop + vpHeight - neededHeight - margin)
+        );
+        maxHeight = maxAllowedHeight;
+      }
+
+      setMenuCoords({
+        top: Math.round(top),
+        left: Math.round(left),
+        maxHeight: Math.round(maxHeight),
+        ready: true,
+      });
+    };
+
+    updatePosition();
+    const raf = window.requestAnimationFrame(updatePosition);
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined' && popoverRef.current) {
+      ro = new ResizeObserver(updatePosition);
+      ro.observe(popoverRef.current);
+    }
+    window.addEventListener('resize', updatePosition);
+    window.addEventListener('scroll', updatePosition, true);
+    window.visualViewport?.addEventListener('resize', updatePosition);
+    window.visualViewport?.addEventListener('scroll', updatePosition);
+    return () => {
+      window.cancelAnimationFrame(raf);
+      ro?.disconnect();
+      window.removeEventListener('resize', updatePosition);
+      window.removeEventListener('scroll', updatePosition, true);
+      window.visualViewport?.removeEventListener('resize', updatePosition);
+      window.visualViewport?.removeEventListener('scroll', updatePosition);
+    };
+  }, [menuOpen, lockedSelection, loading, resultMarkdown, error]);
+
+  // Close popover on outside click / Escape
+  useEffect(() => {
+    if (!menuOpen) return;
+    const onOutside = (ev: MouseEvent | TouchEvent) => {
+      const target = ev.target as Node | null;
+      if (!target) return;
+      if (bubbleRef.current?.contains(target)) return;
+      if (popoverRef.current?.contains(target)) return;
+      setMenuOpen(false);
+    };
+    const onKey = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape') {
+        ev.stopPropagation();
+        setMenuOpen(false);
+      }
+    };
+    const onConfigUpdated = () => setConfig(loadAiConfig());
+    document.addEventListener('mousedown', onOutside);
+    document.addEventListener('touchstart', onOutside);
+    document.addEventListener('keydown', onKey);
+    window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
+    return () => {
+      document.removeEventListener('mousedown', onOutside);
+      document.removeEventListener('touchstart', onOutside);
+      document.removeEventListener('keydown', onKey);
+      window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
+    };
+  }, [menuOpen]);
+
+  const openAiSettings = () => {
+    setMenuOpen(false);
+    window.dispatchEvent(new CustomEvent('giorno:open-ai-settings'));
+  };
+
+  const providerReady = isAiProviderReady(config, provider, workerAiStatus);
+  const activeModel = getActiveModelName(config, provider);
+
+  const executeAi = async (action: AiActionId, promptText?: string) => {
+    if (!lockedSelection) return;
+    setSelectedAction(action);
+    setError(null);
+    setLoading(true);
+    try {
+      const out = await runAiTransform({
+        config,
+        providerOverride: provider,
+        action,
+        customPrompt: promptText ?? customPrompt,
+        sourceText: lockedSelection.text,
+        contextTitle:
+          lockedSelection.mode === 'word'
+            ? `Parola selezionata in ${contextLabel}`
+            : `Testo selezionato in ${contextLabel}`,
+      });
+      setResultMarkdown(out);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setLoading(false);
+    }
+  };
+
+  const replaceWithWord = (word: string) => {
+    if (!editor || editor.isDestroyed || !lockedSelection) return;
+    const finalWord = matchInitialCase(lockedSelection.text, word);
+    const maxPos = editor.state.doc.content.size;
+    const from = Math.min(lockedSelection.from, maxPos);
+    const to = Math.min(lockedSelection.to, maxPos);
+    editor
+      .chain()
+      .focus()
+      .insertContentAt({ from, to }, finalWord)
+      .run();
+    setMenuOpen(false);
+    setLiveSelection(null);
+  };
+
+  const applySelectionResult = (mode: 'replace' | 'append') => {
+    if (!editor || editor.isDestroyed || !lockedSelection || !resultMarkdown) return;
+    const maxPos = editor.state.doc.content.size;
+    const from = Math.min(lockedSelection.from, maxPos);
+    const to = Math.min(lockedSelection.to, maxPos);
+
+    const trimmedMd = resultMarkdown.trim();
+    const isSinglePlainLine =
+      !trimmedMd.includes('\n') &&
+      !/^(#{1,3}\s|[-*•]\s|\d+[.)]\s|- \[[ xX]\])/.test(trimmedMd);
+
+    let payload = resultHtml;
+    if (isSinglePlainLine) {
+      const match = resultHtml.match(/^<p>([\s\S]*)<\/p>$/i);
+      if (match) payload = match[1];
+    }
+
+    if (mode === 'replace') {
+      editor
+        .chain()
+        .focus()
+        .insertContentAt({ from, to }, payload)
+        .run();
+    } else {
+      const appendContent = isSinglePlainLine ? ` ${payload}` : payload;
+      editor
+        .chain()
+        .focus()
+        .insertContentAt(to, appendContent)
+        .run();
+    }
+    setMenuOpen(false);
+    setLiveSelection(null);
+  };
+
+  const handleCopyPrompt = async () => {
+    if (!lockedSelection) return;
+    const prompt = buildCopilotPrompt(selectedAction, lockedSelection.text, customPrompt);
+    try {
+      await navigator.clipboard.writeText(prompt);
+      setCopiedPrompt(true);
+      setTimeout(() => setCopiedPrompt(false), 1800);
+    } catch {
+      setError('Impossibile copiare negli appunti.');
+    }
+  };
+
+  const handleCopyResult = async () => {
+    if (!resultMarkdown) return;
+    try {
+      await navigator.clipboard.writeText(resultMarkdown);
+      setCopiedResult(true);
+      setTimeout(() => setCopiedResult(false), 1800);
+    } catch {
+      // ignore
+    }
+  };
+
+  if (typeof document === 'undefined') return null;
+
+  // Compute floating trigger pill coordinates right above the highlighted text
+  const showTriggerPill = Boolean(liveSelection && !menuOpen);
+  let pillTop = 0;
+  let pillLeft = 0;
+  if (showTriggerPill && liveSelection) {
+    const vv = window.visualViewport;
+    const vpWidth = vv ? vv.width : window.innerWidth;
+    const vpOffsetTop = vv ? vv.offsetTop : 0;
+    const vpOffsetLeft = vv ? vv.offsetLeft : 0;
+    const pillHeight = 28;
+    const pillHalfWidth = 28;
+    const preferredTop = liveSelection.anchorRect.top - pillHeight - 8;
+    pillTop =
+      preferredTop < vpOffsetTop + 8
+        ? liveSelection.anchorRect.bottom + 8
+        : preferredTop;
+    pillLeft = Math.max(
+      vpOffsetLeft + pillHalfWidth + 8,
+      Math.min(liveSelection.anchorRect.centerX, vpOffsetLeft + vpWidth - pillHalfWidth - 8)
+    );
+  }
+
+  return (
+    <>
+      {showTriggerPill &&
+        liveSelection &&
+        createPortal(
+          <button
+            ref={bubbleRef}
+            type="button"
+            data-toolbar-popover="true"
+            className="selection-ai-pill"
+            title={
+              liveSelection.mode === 'word'
+                ? `Assistente AI per «${liveSelection.text}» (Sinonimi / Contrari)`
+                : 'Assistente AI sul testo selezionato'
+            }
+            aria-label="Assistente AI sulla selezione"
+            onMouseDown={(e) => {
+              e.preventDefault();
+              e.stopPropagation();
+            }}
+            onClick={handleOpenMenu}
+            style={{
+              position: 'fixed',
+              top: Math.round(pillTop),
+              left: Math.round(pillLeft),
+              transform: 'translateX(-50%)',
+              zIndex: 4150,
+            }}
+          >
+            <Sparkles size={13} />
+            <span>AI</span>
+          </button>,
+          document.body
+        )}
+
+      {menuOpen &&
+        lockedSelection &&
+        createPortal(
+          <div
+            ref={popoverRef}
+            data-toolbar-popover="true"
+            className="m3-dropdown-menu ai-popover-menu"
+            role="dialog"
+            aria-label="Assistente AI sulla selezione"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+            style={{
+              position: 'fixed',
+              top: menuCoords.top,
+              left: menuCoords.left,
+              right: 'auto',
+              bottom: 'auto',
+              maxHeight: menuCoords.maxHeight,
+              zIndex: 4250,
+              visibility: menuCoords.ready ? 'visible' : 'hidden',
+            }}
+          >
+            {/* Header */}
+            <div className="ai-popover-head">
+              <div className="ai-popover-head-left">
+                <Sparkles size={13} style={{ color: 'var(--primary)', flexShrink: 0 }} />
+                <span className="ai-popover-title">Assistente AI</span>
+                <span className="selection-ai-scope-badge" title={lockedSelection.text}>
+                  {lockedSelection.mode === 'word' ? `«${lockedSelection.text}»` : 'Selezione'}
+                </span>
+              </div>
+              <div className="ai-popover-head-right">
+                <div className="ai-mini-segmented" role="radiogroup" aria-label="Provider AI">
+                  {(['groq', 'gemini'] as AiProvider[]).map((p) => {
+                    const ready = isAiProviderReady(config, p, workerAiStatus);
+                    return (
+                      <button
+                        key={p}
+                        type="button"
+                        role="radio"
+                        aria-checked={provider === p}
+                        className={`ai-mini-seg-btn ${provider === p ? 'active' : ''}`}
+                        title={`${getProviderDisplayName(p)} · ${getActiveModelName(config, p)}`}
+                        onClick={() => {
+                          setProvider(p);
+                          setError(null);
+                        }}
+                      >
+                        <span className={`ai-status-dot ${ready ? 'ready' : ''}`} />
+                        {getProviderDisplayName(p)}
+                      </button>
+                    );
+                  })}
+                </div>
+                <button
+                  type="button"
+                  className="icon-btn-sm"
+                  style={{ width: 24, height: 24 }}
+                  title="Impostazioni AI (Groq / Gemini)"
+                  onClick={openAiSettings}
+                >
+                  <Settings size={13} />
+                </button>
+              </div>
+            </div>
+
+            <div className="ai-popover-body">
+              {!providerReady && (
+                <div className="ai-setup-callout">
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
+                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                      Inserisci la tua API Key gratuita per{' '}
+                      <strong>{getProviderDisplayName(provider)}</strong> nelle Impostazioni.
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    className="pill-btn primary"
+                    style={{ height: 26, fontSize: 11.5, alignSelf: 'flex-start' }}
+                    onClick={openAiSettings}
+                  >
+                    <Settings size={11} />
+                    Configura {getProviderDisplayName(provider)}
+                  </button>
+                </div>
+              )}
+
+              {loading ? (
+                <div className="ai-loading-box">
+                  <RefreshCw size={14} className="spin" />
+                  <span>
+                    Elaborazione con {getProviderDisplayName(provider)} ({activeModel})...
+                  </span>
+                </div>
+              ) : resultMarkdown &&
+                (selectedAction === 'synonyms' || selectedAction === 'antonyms') &&
+                wordSuggestions.length > 0 ? (
+                /* 1-click Word Suggestions (Synonyms / Antonyms) */
+                <div className="ai-result-card">
+                  <div className="ai-result-header">
+                    <button
+                      type="button"
+                      className="ai-back-btn"
+                      onClick={() => {
+                        setResultMarkdown(null);
+                        setSelectedAction(null);
+                        setError(null);
+                      }}
+                    >
+                      <ArrowLeft size={12} />
+                      {selectedAction === 'synonyms' ? 'Sinonimi' : 'Contrari'}
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn"
+                      style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                      onClick={() => executeAi(selectedAction)}
+                    >
+                      <RefreshCw size={11} />
+                      Altri
+                    </button>
+                  </div>
+                  <div className="selection-ai-chips-hint">
+                    Clicca una parola per sostituire <strong>«{lockedSelection.text}»</strong>:
+                  </div>
+                  <div className="selection-ai-word-chips">
+                    {wordSuggestions.map((word) => (
+                      <button
+                        key={word}
+                        type="button"
+                        className="selection-ai-word-chip"
+                        onClick={() => replaceWithWord(word)}
+                      >
+                        {matchInitialCase(lockedSelection.text, word)}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              ) : resultMarkdown ? (
+                /* Standard AI preview applied ONLY to the selected text range */
+                <div className="ai-result-card">
+                  <div className="ai-result-header">
+                    <button
+                      type="button"
+                      className="ai-back-btn"
+                      onClick={() => {
+                        setResultMarkdown(null);
+                        setSelectedAction(null);
+                        setError(null);
+                      }}
+                    >
+                      <ArrowLeft size={12} />
+                      Azioni
+                    </button>
+                    <div style={{ display: 'flex', gap: 4 }}>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                        onClick={handleCopyResult}
+                      >
+                        {copiedResult ? <Check size={11} /> : <Copy size={11} />}
+                        {copiedResult ? 'Copiato' : 'Copia'}
+                      </button>
+                      <button
+                        type="button"
+                        className="pill-btn"
+                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                        onClick={() => executeAi(selectedAction || 'rewrite')}
+                      >
+                        <RefreshCw size={11} />
+                        Rigenera
+                      </button>
+                    </div>
+                  </div>
+                  <div
+                    className="ai-result-preview ProseMirror"
+                    dangerouslySetInnerHTML={{ __html: resultHtml }}
+                  />
+                  <div className="ai-result-footer">
+                    <button
+                      type="button"
+                      className="pill-btn tonal"
+                      style={{ height: 28, fontSize: 11.5 }}
+                      onClick={() => applySelectionResult('append')}
+                    >
+                      <CornerDownRight size={12} />
+                      Inserisci dopo
+                    </button>
+                    <button
+                      type="button"
+                      className="pill-btn primary"
+                      style={{ height: 28, fontSize: 11.5 }}
+                      onClick={() => applySelectionResult('replace')}
+                    >
+                      <Check size={12} />
+                      Sostituisci selezione
+                    </button>
+                  </div>
+                </div>
+              ) : lockedSelection.mode === 'word' ? (
+                /* Single Word Mode: Sinonimi & Contrari + free prompt */
+                <>
+                  <div className="ai-popover-actions" role="menu">
+                    {WORD_AI_ACTIONS.map((act) => (
+                      <button
+                        key={act.id}
+                        type="button"
+                        role="menuitem"
+                        className={`ai-popover-action-item ${
+                          selectedAction === act.id ? 'active' : ''
+                        }`}
+                        disabled={!providerReady}
+                        onClick={() => executeAi(act.id)}
+                      >
+                        <span className="ai-popover-action-icon">
+                          {act.id === 'synonyms' ? (
+                            <BookOpen size={14} />
+                          ) : (
+                            <ArrowLeftRight size={14} />
+                          )}
+                        </span>
+                        <span className="ai-popover-action-text">
+                          <span className="ai-popover-action-label">{act.label}</span>
+                          <span className="ai-popover-action-desc">{act.shortDesc}</span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+
+                  <form
+                    className="ai-custom-prompt-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!customPrompt.trim() || !providerReady) return;
+                      executeAi('custom', customPrompt);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="text-input ai-popover-input"
+                      placeholder={`Chiedi su «${lockedSelection.text}» (es. traduci)...`}
+                      value={customPrompt}
+                      onChange={(e) => setCustomPrompt(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="icon-btn-sm ai-send-btn"
+                      title="Invia richiesta personalizzata"
+                      disabled={!providerReady || !customPrompt.trim()}
+                    >
+                      <Send size={13} />
+                    </button>
+                  </form>
+
+                  <div className="ai-popover-foot">
+                    <span className="ai-model-inline" title={`Modello attivo: ${activeModel}`}>
+                      {activeModel}
+                    </span>
+                  </div>
+                </>
+              ) : (
+                /* Continuous Text Mode: Full AI menu scoped ONLY to selection */
+                <>
+                  <div className="ai-popover-actions" role="menu">
+                    {AI_ACTIONS.map((act) => {
+                      const actionIcon =
+                        act.id === 'rewrite' ? (
+                          <Wand2 size={14} />
+                        ) : act.id === 'grammar' ? (
+                          <SpellCheck size={14} />
+                        ) : act.id === 'summarize' ? (
+                          <List size={14} />
+                        ) : (
+                          <ListChecks size={14} />
+                        );
+                      return (
+                        <button
+                          key={act.id}
+                          type="button"
+                          role="menuitem"
+                          className={`ai-popover-action-item ${
+                            selectedAction === act.id ? 'active' : ''
+                          }`}
+                          disabled={!providerReady}
+                          onClick={() => executeAi(act.id)}
+                        >
+                          <span className="ai-popover-action-icon">{actionIcon}</span>
+                          <span className="ai-popover-action-text">
+                            <span className="ai-popover-action-label">{act.label}</span>
+                            <span className="ai-popover-action-desc">{act.shortDesc}</span>
+                          </span>
+                        </button>
+                      );
+                    })}
+                  </div>
+
+                  <form
+                    className="ai-custom-prompt-row"
+                    onSubmit={(e) => {
+                      e.preventDefault();
+                      if (!customPrompt.trim() || !providerReady) return;
+                      executeAi('custom', customPrompt);
+                    }}
+                  >
+                    <input
+                      type="text"
+                      className="text-input ai-popover-input"
+                      placeholder="Richiesta libera sulla selezione..."
+                      value={customPrompt}
+                      onChange={(e) => setCustomPrompt(e.target.value)}
+                    />
+                    <button
+                      type="submit"
+                      className="icon-btn-sm ai-send-btn"
+                      title="Invia richiesta personalizzata"
+                      disabled={!providerReady || !customPrompt.trim()}
+                    >
+                      <Send size={13} />
+                    </button>
+                  </form>
+
+                  <div className="ai-popover-foot">
+                    <span className="ai-model-inline" title={`Modello attivo: ${activeModel}`}>
+                      {activeModel}
+                    </span>
+                    <button
+                      type="button"
+                      className="ai-copilot-copy-btn"
+                      onClick={handleCopyPrompt}
+                      title="Copia prompt e testo selezionato"
+                    >
+                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedPrompt ? 'Copiato!' : 'Copia'}
+                    </button>
+                  </div>
+                </>
+              )}
+
+              {error && (
+                <div
+                  className="error-banner"
+                  style={{ margin: 0, fontSize: 11.5, padding: '8px 10px' }}
+                >
+                  {error}
+                </div>
+              )}
+            </div>
+          </div>,
+          document.body
+        )}
+    </>
+  );
+};

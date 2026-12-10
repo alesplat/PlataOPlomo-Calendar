@@ -11,8 +11,10 @@ import {
   Table2,
 } from 'lucide-react';
 import {
+  CODE_LANGUAGE_OPTIONS,
   insertCodeBoxIntoEditor,
   insertTextBoxIntoEditor,
+  type CodeLanguage,
 } from '../extensions/editorExtensions';
 import { ToolbarPopover } from './ToolbarPopover';
 
@@ -50,7 +52,7 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
   onApplied,
 }) => {
   const [open, setOpen] = useState(false);
-  const [subView, setSubView] = useState<'main' | 'table' | 'symbols'>('main');
+  const [subView, setSubView] = useState<'main' | 'table' | 'code' | 'symbols'>('main');
   const [hoverRows, setHoverRows] = useState(3);
   const [hoverCols, setHoverCols] = useState(3);
   const anchorRef = useRef<HTMLDivElement | null>(null);
@@ -225,19 +227,16 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 }`}
                 disabled={!ready}
                 onMouseDown={(e) => e.preventDefault()}
-                onClick={() => {
-                  insertCodeBoxIntoEditor(editor);
-                  handleClose();
-                  onApplied?.();
-                }}
+                onClick={() => setSubView('code')}
               >
                 <span className="tb-insert-icon">
                   <Code2 size={15} />
                 </span>
                 <span className="tb-insert-text">
                   <span className="tb-insert-label">Blocco codice</span>
-                  <span className="tb-insert-desc">Riquadro in Inconsolata</span>
+                  <span className="tb-insert-desc">Python, C, C++ in Inconsolata</span>
                 </span>
+                <ChevronRight size={14} className="tb-insert-arrow" />
               </button>
 
               <button
@@ -257,6 +256,52 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
               </button>
             </div>
           </>
+        ) : subView === 'code' ? (
+          <div className="tb-insert-sub">
+            <button
+              type="button"
+              className="tb-insert-back"
+              onMouseDown={(e) => e.preventDefault()}
+              onClick={() => setSubView('main')}
+            >
+              <ArrowLeft size={13} />
+              <span>Linguaggio blocco codice</span>
+            </button>
+            <div className="tb-insert-list">
+              {CODE_LANGUAGE_OPTIONS.map((opt) => {
+                const desc =
+                  opt.value === 'python'
+                    ? 'Evidenziazione Python (.py)'
+                    : opt.value === 'c'
+                      ? 'Evidenziazione linguaggio C (.c / .h)'
+                      : opt.value === 'cpp'
+                        ? 'Evidenziazione C++ (.cpp / STL)'
+                        : 'Monospace Inconsolata senza colori';
+                return (
+                  <button
+                    key={opt.value}
+                    type="button"
+                    role="menuitem"
+                    className="tb-insert-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={() => {
+                      insertCodeBoxIntoEditor(editor, opt.value as CodeLanguage);
+                      handleClose();
+                      onApplied?.();
+                    }}
+                  >
+                    <span className="tb-insert-icon">
+                      <Code2 size={14} />
+                    </span>
+                    <span className="tb-insert-text">
+                      <span className="tb-insert-label">{opt.label}</span>
+                      <span className="tb-insert-desc">{desc}</span>
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
         ) : subView === 'table' ? (
           <div className="tb-insert-sub">
             <button

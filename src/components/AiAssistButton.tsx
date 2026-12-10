@@ -123,13 +123,24 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
       const vpOffsetTop = vv ? vv.offsetTop : 0;
       const vpOffsetLeft = vv ? vv.offsetLeft : 0;
 
-      const margin = 10;
+      const margin = 12;
+      const maxAllowedHeight = Math.max(220, Math.floor(vpHeight - margin * 2));
       const menuRect = menu ? menu.getBoundingClientRect() : null;
       const menuWidth =
-        menuRect && menuRect.width > 0 ? menuRect.width : Math.min(340, vpWidth - margin * 2);
-      const menuHeight = menuRect && menuRect.height > 0 ? menuRect.height : 320;
+        menuRect && menuRect.width > 0 ? menuRect.width : Math.min(344, vpWidth - margin * 2);
 
-      // Right-align below the trigger button (matches other M3 header dropdowns)
+      // Measure natural content height so we never underestimate the real menu height
+      const headEl = menu?.querySelector('.ai-popover-head') as HTMLElement | null;
+      const bodyEl = menu?.querySelector('.ai-popover-body') as HTMLElement | null;
+      const measuredNatural =
+        headEl && bodyEl
+          ? headEl.offsetHeight + bodyEl.scrollHeight + 4
+          : menu
+            ? Math.max(menu.scrollHeight + 2, menuRect?.height || 0)
+            : 410;
+      const neededHeight = Math.min(Math.max(measuredNatural, 220), maxAllowedHeight);
+
+      // Right-align with the trigger button, clamped inside horizontal viewport
       const desiredLeft = rect.right - menuWidth;
       const minLeft = vpOffsetLeft + margin;
       const maxLeft = Math.max(minLeft, vpOffsetLeft + vpWidth - menuWidth - margin);
@@ -138,18 +149,34 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
       const spaceBelow = vpOffsetTop + vpHeight - rect.bottom - margin - 6;
       const spaceAbove = rect.top - vpOffsetTop - margin - 6;
 
-      let top = rect.bottom + 6;
-      let maxHeight = Math.max(180, Math.floor(spaceBelow));
+      let top: number;
+      let maxHeight = maxAllowedHeight;
 
-      if (spaceBelow < Math.min(menuHeight, 260) && spaceAbove > spaceBelow) {
-        maxHeight = Math.max(180, Math.floor(spaceAbove));
-        top = Math.max(vpOffsetTop + margin, rect.top - Math.min(menuHeight, maxHeight) - 6);
+      if (spaceBelow >= neededHeight) {
+        // Fits completely below trigger
+        top = rect.bottom + 6;
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceBelow));
+      } else if (spaceAbove >= neededHeight) {
+        // Fits completely above trigger
+        top = rect.top - neededHeight - 6;
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceAbove));
+      } else if (spaceAbove > spaceBelow && spaceAbove >= 320) {
+        // Better fit above
+        maxHeight = Math.min(maxAllowedHeight, Math.floor(spaceAbove));
+        top = Math.max(vpOffsetTop + margin, rect.top - Math.min(neededHeight, maxHeight) - 6);
+      } else {
+        // Viewport is compact: clamp vertically so the entire menu stays fully visible
+        top = Math.max(
+          vpOffsetTop + margin,
+          Math.min(rect.bottom + 6, vpOffsetTop + vpHeight - neededHeight - margin)
+        );
+        maxHeight = maxAllowedHeight;
       }
 
       setCoords({
         top: Math.round(top),
         left: Math.round(left),
-        maxHeight,
+        maxHeight: Math.round(maxHeight),
         ready: true,
       });
     };

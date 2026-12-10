@@ -26,12 +26,13 @@ import {
   isGoogleTokenNearExpiry,
   preloadGoogleIdentityServices,
   webCheckRemoteDriveModifiedTime,
-  webFetchCalendarEvents,
+  webFetchCalendarEventsWithMeta,
   webListGoogleCalendars,
   webLoginGoogle,
   webLoginMicrosoft,
   webReconnectGoogleInteractive,
   webSyncGoogleDrive,
+  type CalendarFetchResult,
   type DriveSyncMode,
 } from './webOAuth';
 import { computeSyncedNotePatches, reconcileSyncedNotes } from '../utils/dateBlockSync';
@@ -41,6 +42,7 @@ export {
   isAuthExpiredError,
   isDevWebChannel,
   preloadGoogleIdentityServices,
+  type CalendarFetchResult,
   type DriveSyncMode,
 };
 
@@ -1576,11 +1578,11 @@ export const backend = {
     return webListGoogleCalendars(cfg.googleClientId, cfg.oauthWorkerUrl || '');
   },
 
-  async fetchCalendarEvents(
+  async fetchCalendarEventsWithMeta(
     startIso: string,
     endIso: string,
     environmentId?: string
-  ): Promise<CalendarEvent[]> {
+  ): Promise<CalendarFetchResult> {
     const targetEnvId = environmentId || memUiSettings.activeEnvironmentId;
     const activeEnv =
       memUiSettings.environments.find((e) => e.id === targetEnvId) ||
@@ -1592,16 +1594,29 @@ export const backend = {
     const includeTeams = activeEnv ? activeEnv.includeTeams !== false : true;
 
     if (isTauriRuntime()) {
-      const list = await invoke<CalendarEvent[]>('fetch_calendar_events', {
-        startIso,
-        endIso,
-        selectedGoogleCalendars: effectiveGoogleCals,
-        includeTeams,
-      });
-      return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
+      const [list, authSt] = await Promise.all([
+        invoke<CalendarEvent[]>('fetch_calendar_events', {
+          startIso,
+          endIso,
+          selectedGoogleCalendars: effectiveGoogleCals,
+          includeTeams,
+        }),
+        invoke<AuthStatus>('get_auth_status').catch(() => null),
+      ]);
+      const filtered = includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
+      const gcalIds =
+        authSt?.google.connected && Array.isArray(effectiveGoogleCals)
+          ? effectiveGoogleCals.map((c) => c.id)
+          : [];
+      const teamsOk = Boolean(includeTeams && authSt?.microsoft.connected);
+      return {
+        events: filtered,
+        succeededGoogleCalendarIds: gcalIds,
+        succeededTeams: teamsOk,
+      };
     }
     const cfg = await this.getOAuthConfig();
-    const list = await webFetchCalendarEvents(
+    const res = await webFetchCalendarEventsWithMeta(
       startIso,
       endIso,
       cfg.googleClientId,
@@ -1609,7 +1624,20 @@ export const backend = {
       cfg.oauthWorkerUrl || '',
       effectiveGoogleCals
     );
-    return includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
+    return {
+      events: includeTeams ? res.events : res.events.filter((e) => !e.id.startsWith('teams_')),
+      succeededGoogleCalendarIds: res.succeededGoogleCalendarIds,
+      succeededTeams: includeTeams && res.succeededTeams,
+    };
+  },
+
+  async fetchCalendarEvents(
+    startIso: string,
+    endIso: string,
+    environmentId?: string
+  ): Promise<CalendarEvent[]> {
+    const res = await this.fetchCalendarEventsWithMeta(startIso, endIso, environmentId);
+    return res.events;
   },
 
   async openExternalUrl(url: string): Promise<void> {
