@@ -153,7 +153,6 @@ export const InsertMenuButton: React.FC<InsertMenuButtonProps> = ({
                 type="button"
                 role="menuitem"
                 className="tb-insert-item"
-                disabled={!ready}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   handleClose();

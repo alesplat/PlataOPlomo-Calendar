@@ -8263,16 +8263,18 @@ body.is-resizing-pane * {
 }
 
 /* ==================== AUDIO / VIDEO TRANSCRIPTION MODAL ==================== */
-.transcribe-modal-backdrop {
+.modal-overlay.transcribe-modal-backdrop {
   z-index: 4300;
 }
 
-.transcribe-modal-card {
+.modal-card.transcribe-modal-card {
   width: min(560px, calc(100vw - 24px));
+  max-width: 560px;
   max-height: min(86dvh, 720px);
   display: flex;
   flex-direction: column;
   padding: 0;
+  gap: 0;
   overflow: hidden;
   border-radius: 22px;
 }

@@ -127,7 +127,10 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     setIsRecording(false);
   };
 
-  // Refresh AI config & worker status every time the modal opens, and clean up media on close
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
+
+  // Refresh AI config & worker status when modal opens, and clean up media on close
   useEffect(() => {
     if (!open) {
       abortRef.current?.abort();
@@ -150,7 +153,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
 
     const cached = getCachedWorkerAiStatus();
     setWorkerAiStatus(cached);
-    // Prefer Groq Whisper if ready, otherwise fallback to Gemini if ready
     if (isAiProviderReady(freshCfg, 'groq', cached)) {
       setProvider('groq');
     } else if (isAiProviderReady(freshCfg, 'gemini', cached)) {
@@ -169,19 +171,24 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     });
 
     const onConfigUpdated = () => setConfig(loadAiConfig());
-    const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && !loading) {
-        ev.stopPropagation();
-        onClose();
-      }
-    };
     window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
-    document.addEventListener('keydown', onKeyDown);
     return () => {
       window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
-      document.removeEventListener('keydown', onKeyDown);
     };
-  }, [open, loading, onClose]);
+  }, [open]);
+
+  // Escape key closes modal when idle
+  useEffect(() => {
+    if (!open) return;
+    const onKeyDown = (ev: KeyboardEvent) => {
+      if (ev.key === 'Escape' && !loading && !isRecording) {
+        ev.stopPropagation();
+        onCloseRef.current();
+      }
+    };
+    document.addEventListener('keydown', onKeyDown);
+    return () => document.removeEventListener('keydown', onKeyDown);
+  }, [open, loading, isRecording]);
 
   useEffect(() => {
     return () => {
@@ -361,7 +368,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
 
   return createPortal(
     <div
-      className="modal-backdrop transcribe-modal-backdrop"
+      className="modal-overlay transcribe-modal-backdrop"
       data-toolbar-popover="true"
       onMouseDown={(e) => {
         e.stopPropagation();
