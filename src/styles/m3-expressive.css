@@ -4634,21 +4634,21 @@ body.is-resizing-pane * {
 
 /* Floating AI trigger pill on highlighted text / word */
 .selection-ai-pill {
-  height: 28px;
-  padding: 0 10px;
+  height: 24px;
+  padding: 0 8px;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 0.72rem;
+  gap: 4px;
+  font-size: 0.675rem;
   font-weight: 700;
+  line-height: 1;
   color: var(--accent-on-container);
   background: var(--accent-container);
   border: 1px solid color-mix(in srgb, var(--accent) 30%, transparent);
-  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.16), 0 1px 3px rgba(15, 23, 42, 0.08);
+  box-shadow: 0 3px 12px rgba(15, 23, 42, 0.15), 0 1px 2px rgba(15, 23, 42, 0.08);
   cursor: pointer;
-  animation: m3PopIn 0.12s cubic-bezier(0.2, 0, 0, 1);
-  transition: transform 0.12s ease, background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
+  transition: background 0.12s ease, color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .selection-ai-pill:hover {

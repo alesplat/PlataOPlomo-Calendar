@@ -535,12 +535,12 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     const vpWidth = vv ? vv.width : window.innerWidth;
     const vpOffsetTop = vv ? vv.offsetTop : 0;
     const vpOffsetLeft = vv ? vv.offsetLeft : 0;
-    const pillHeight = 28;
-    const pillHalfWidth = 28;
-    const preferredTop = liveSelection.anchorRect.top - pillHeight - 8;
+    const pillHeight = 24;
+    const pillHalfWidth = 24;
+    const preferredTop = liveSelection.anchorRect.top - pillHeight - 6;
     pillTop =
       preferredTop < vpOffsetTop + 8
-        ? liveSelection.anchorRect.bottom + 8
+        ? liveSelection.anchorRect.bottom + 6
         : preferredTop;
     pillLeft = Math.max(
       vpOffsetLeft + pillHalfWidth + 8,
@@ -577,7 +577,7 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
               zIndex: 4150,
             }}
           >
-            <Sparkles size={13} />
+            <Sparkles size={11} />
             <span>AI</span>
           </button>,
           document.body
