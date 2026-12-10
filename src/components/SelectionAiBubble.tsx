@@ -3,23 +3,27 @@ import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/react';
 import {
   AlertCircle,
+  AlignLeft,
   ArrowLeft,
   ArrowLeftRight,
+  BookMarked,
   BookOpen,
   Check,
+  ChevronRight,
   Copy,
   CornerDownRight,
+  Languages,
   List,
   ListChecks,
   RefreshCw,
   Send,
   Settings,
   Sparkles,
-  AlignLeft,
   Wand2,
 } from 'lucide-react';
 import {
   AI_ACTIONS,
+  TRANSLATE_LANGUAGES,
   WORD_AI_ACTIONS,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
@@ -141,6 +145,9 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
   );
   const [selectedAction, setSelectedAction] = useState<AiActionId | null>(null);
   const [customPrompt, setCustomPrompt] = useState('');
+  const [translatePickerOpen, setTranslatePickerOpen] = useState(false);
+  const [translateLang, setTranslateLang] = useState('Inglese');
+  const [customTranslateLang, setCustomTranslateLang] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
@@ -302,6 +309,8 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     setLockedSelection(snap);
     setSelectedAction(null);
     setCustomPrompt('');
+    setTranslatePickerOpen(false);
+    setCustomTranslateLang('');
     setError(null);
     setResultMarkdown(null);
     setMenuOpen(true);
@@ -565,7 +574,7 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
             className="selection-ai-pill"
             title={
               liveSelection.mode === 'word'
-                ? `Assistente AI per «${liveSelection.text}» (Sinonimi / Contrari)`
+                ? `Assistente AI per «${liveSelection.text}» (Sinonimi, Contrari, Significato, Traduci)`
                 : 'Assistente AI sul testo selezionato'
             }
             aria-label="Assistente AI sulla selezione"
@@ -729,68 +738,164 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                 </div>
               ) : resultMarkdown ? (
                 /* Standard AI preview applied ONLY to the selected text range */
-                <div className="ai-result-card">
-                  <div className="ai-result-header">
-                    <button
-                      type="button"
-                      className="ai-back-btn"
-                      onClick={() => {
-                        setResultMarkdown(null);
-                        setSelectedAction(null);
-                        setError(null);
-                      }}
-                    >
-                      <ArrowLeft size={12} />
-                      Azioni
-                    </button>
-                    <div style={{ display: 'flex', gap: 4 }}>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
-                        onClick={handleCopyResult}
-                      >
-                        {copiedResult ? <Check size={11} /> : <Copy size={11} />}
-                        {copiedResult ? 'Copiato' : 'Copia'}
-                      </button>
-                      <button
-                        type="button"
-                        className="pill-btn"
-                        style={{ height: 24, fontSize: 11, padding: '0 8px' }}
-                        onClick={() => executeAi(selectedAction || 'rewrite')}
-                      >
-                        <RefreshCw size={11} />
-                        Rigenera
-                      </button>
+                (() => {
+                  const effectiveTranslateLang =
+                    customTranslateLang.trim() || translateLang || 'Inglese';
+                  const backLabel =
+                    selectedAction === 'meaning'
+                      ? 'Significato'
+                      : selectedAction === 'translate'
+                        ? `Traduzione (${effectiveTranslateLang})`
+                        : 'Azioni';
+                  return (
+                    <div className="ai-result-card">
+                      <div className="ai-result-header">
+                        <button
+                          type="button"
+                          className="ai-back-btn"
+                          onClick={() => {
+                            setResultMarkdown(null);
+                            if (selectedAction === 'translate') {
+                              setTranslatePickerOpen(true);
+                            }
+                            setSelectedAction(null);
+                            setError(null);
+                          }}
+                        >
+                          <ArrowLeft size={12} />
+                          {backLabel}
+                        </button>
+                        <div style={{ display: 'flex', gap: 4 }}>
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                            onClick={handleCopyResult}
+                          >
+                            {copiedResult ? <Check size={11} /> : <Copy size={11} />}
+                            {copiedResult ? 'Copiato' : 'Copia'}
+                          </button>
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            style={{ height: 24, fontSize: 11, padding: '0 8px' }}
+                            onClick={() =>
+                              executeAi(
+                                selectedAction || 'rewrite',
+                                selectedAction === 'translate'
+                                  ? effectiveTranslateLang
+                                  : undefined
+                              )
+                            }
+                          >
+                            <RefreshCw size={11} />
+                            Rigenera
+                          </button>
+                        </div>
+                      </div>
+                      <div
+                        className="ai-result-preview ProseMirror"
+                        dangerouslySetInnerHTML={{ __html: resultHtml }}
+                      />
+                      <div className="ai-result-footer">
+                        <button
+                          type="button"
+                          className={`pill-btn ${selectedAction === 'meaning' ? 'primary' : 'tonal'}`}
+                          style={{ height: 28, fontSize: 11.5 }}
+                          onClick={() => applySelectionResult('append')}
+                        >
+                          <CornerDownRight size={12} />
+                          Inserisci dopo
+                        </button>
+                        {selectedAction !== 'meaning' && (
+                          <button
+                            type="button"
+                            className="pill-btn primary"
+                            style={{ height: 28, fontSize: 11.5 }}
+                            onClick={() => applySelectionResult('replace')}
+                          >
+                            <Check size={12} />
+                            Sostituisci selezione
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
-                  <div
-                    className="ai-result-preview ProseMirror"
-                    dangerouslySetInnerHTML={{ __html: resultHtml }}
-                  />
-                  <div className="ai-result-footer">
-                    <button
-                      type="button"
-                      className="pill-btn tonal"
-                      style={{ height: 28, fontSize: 11.5 }}
-                      onClick={() => applySelectionResult('append')}
-                    >
-                      <CornerDownRight size={12} />
-                      Inserisci dopo
-                    </button>
-                    <button
-                      type="button"
-                      className="pill-btn primary"
-                      style={{ height: 28, fontSize: 11.5 }}
-                      onClick={() => applySelectionResult('replace')}
-                    >
-                      <Check size={12} />
-                      Sostituisci selezione
-                    </button>
-                  </div>
-                </div>
+                  );
+                })()
+              ) : lockedSelection.mode === 'word' && translatePickerOpen ? (
+                /* Single Word Translate Language Picker (default: Inglese) */
+                (() => {
+                  const effectiveLang = customTranslateLang.trim() || translateLang || 'Inglese';
+                  return (
+                    <div className="ai-translate-subview">
+                      <div className="ai-result-header">
+                        <button
+                          type="button"
+                          className="ai-back-btn"
+                          onClick={() => {
+                            setTranslatePickerOpen(false);
+                            setError(null);
+                          }}
+                        >
+                          <ArrowLeft size={12} />
+                          Traduci «{lockedSelection.text}»
+                        </button>
+                      </div>
+
+                      <div className="ai-translate-hint">Scegli la lingua di destinazione:</div>
+
+                      <div className="ai-translate-lang-grid" role="radiogroup" aria-label="Lingua traduzione">
+                        {TRANSLATE_LANGUAGES.map((lang) => {
+                          const isSelected = !customTranslateLang.trim() && translateLang === lang.code;
+                          return (
+                            <button
+                              key={lang.code}
+                              type="button"
+                              role="radio"
+                              aria-checked={isSelected}
+                              className={`ai-translate-lang-chip ${isSelected ? 'active' : ''}`}
+                              onClick={() => {
+                                setTranslateLang(lang.code);
+                                setCustomTranslateLang('');
+                              }}
+                            >
+                              {lang.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+
+                      <form
+                        className="ai-translate-custom-form"
+                        onSubmit={(e) => {
+                          e.preventDefault();
+                          if (!providerReady) return;
+                          setTranslatePickerOpen(false);
+                          void executeAi('translate', effectiveLang);
+                        }}
+                      >
+                        <input
+                          type="text"
+                          className="text-input ai-popover-input"
+                          placeholder="Altra lingua (es. Giapponese, Olandese)..."
+                          value={customTranslateLang}
+                          onChange={(e) => setCustomTranslateLang(e.target.value)}
+                        />
+                        <button
+                          type="submit"
+                          className="pill-btn primary"
+                          style={{ height: 32, fontSize: 12, width: '100%', justifyContent: 'center' }}
+                          disabled={!providerReady}
+                        >
+                          <Languages size={13} />
+                          Traduci in {effectiveLang}
+                        </button>
+                      </form>
+                    </div>
+                  );
+                })()
               ) : lockedSelection.mode === 'word' ? (
-                /* Single Word Mode: Sinonimi & Contrari + free prompt */
+                /* Single Word Mode: Sinonimi, Contrari, Significato, Traduci + free prompt */
                 <>
                   <div className="ai-popover-actions" role="menu">
                     {WORD_AI_ACTIONS.map((act) => (
@@ -807,8 +912,10 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                         <span className="ai-popover-action-icon">
                           {act.id === 'synonyms' ? (
                             <BookOpen size={14} />
-                          ) : (
+                          ) : act.id === 'antonyms' ? (
                             <ArrowLeftRight size={14} />
+                          ) : (
+                            <BookMarked size={14} />
                           )}
                         </span>
                         <span className="ai-popover-action-text">
@@ -817,6 +924,30 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                         </span>
                       </button>
                     ))}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`ai-popover-action-item ${
+                        selectedAction === 'translate' ? 'active' : ''
+                      }`}
+                      disabled={!providerReady}
+                      onClick={() => {
+                        setError(null);
+                        setTranslatePickerOpen(true);
+                      }}
+                    >
+                      <span className="ai-popover-action-icon">
+                        <Languages size={14} />
+                      </span>
+                      <span className="ai-popover-action-text">
+                        <span className="ai-popover-action-label">Traduci</span>
+                        <span className="ai-popover-action-desc">
+                          Scegli lingua (predefinito: {translateLang})
+                        </span>
+                      </span>
+                      <ChevronRight size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                    </button>
                   </div>
 
                   <form
@@ -830,7 +961,7 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                     <input
                       type="text"
                       className="text-input ai-popover-input"
-                      placeholder={`Chiedi su «${lockedSelection.text}» (es. traduci)...`}
+                      placeholder={`Chiedi su «${lockedSelection.text}»...`}
                       value={customPrompt}
                       onChange={(e) => setCustomPrompt(e.target.value)}
                     />

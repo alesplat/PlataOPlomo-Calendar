@@ -120,6 +120,8 @@ export type AiActionId =
   | 'todos'
   | 'synonyms'
   | 'antonyms'
+  | 'meaning'
+  | 'translate'
   | 'custom';
 
 export interface AiActionPreset {
@@ -128,6 +130,15 @@ export interface AiActionPreset {
   shortDesc: string;
   instruction: string;
 }
+
+export const TRANSLATE_LANGUAGES: Array<{ code: string; label: string }> = [
+  { code: 'Inglese', label: 'Inglese' },
+  { code: 'Italiano', label: 'Italiano' },
+  { code: 'Spagnolo', label: 'Spagnolo' },
+  { code: 'Francese', label: 'Francese' },
+  { code: 'Tedesco', label: 'Tedesco' },
+  { code: 'Portoghese', label: 'Portoghese' },
+];
 
 export const AI_ACTIONS: AiActionPreset[] = [
   {
@@ -174,6 +185,13 @@ export const WORD_AI_ACTIONS: AiActionPreset[] = [
     shortDesc: 'Proponi parole con significato opposto',
     instruction:
       'Proponi tra 6 e 10 contrari (antonimi) precisi e naturali della parola indicata, nella stessa lingua e nella stessa forma grammaticale (genere/numero/tempo verbale). Restituisci SOLO la lista delle parole separate da una virgola, senza spiegazioni, numeri o punti elenco.',
+  },
+  {
+    id: 'meaning',
+    label: 'Significato',
+    shortDesc: 'Spiegazione chiara e breve esempio',
+    instruction:
+      'Spiega in modo chiaro, preciso e conciso il significato della parola indicata (in italiano), aggiungendo una breve frase di esempio se utile. Restituisci solo la spiegazione senza premesse o saluti.',
   },
 ];
 
@@ -690,6 +708,10 @@ export function buildInstructionForAction(action: AiActionId, customPrompt?: str
     const clean = (customPrompt || '').trim();
     return clean || 'Migliora questo testo rendendolo più chiaro e ben organizzato.';
   }
+  if (action === 'translate') {
+    const targetLang = (customPrompt || '').trim() || 'Inglese';
+    return `Traduci la parola o espressione indicata in ${targetLang}. Restituisci SOLO la traduzione più naturale e appropriata (eventualmente 1-2 alternative principali separate da " / " se ambigua), senza virgolette, premesse o spiegazioni.`;
+  }
   const preset =
     AI_ACTIONS.find((a) => a.id === action) || WORD_AI_ACTIONS.find((a) => a.id === action);
   return preset ? preset.instruction : AI_ACTIONS[0].instruction;
@@ -726,19 +748,32 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
 
   const instruction = buildInstructionForAction(action, customPrompt);
   const isWordLookup = action === 'synonyms' || action === 'antonyms';
+  const isWordMeaning = action === 'meaning';
+  const isTranslate = action === 'translate';
   const systemPrompt = isWordLookup
     ? "Sei un dizionario linguistico integrato nell'app di appunti Giorno. " +
       'Rispondi nella stessa lingua della parola fornita (di default italiano). ' +
       'Restituisci SOLO una lista di 6-10 parole separate da virgola, senza alcuna premessa, spiegazione, numerazione o punteggiatura finale.'
-    : "Sei un assistente integrato nell'app di appunti Giorno. " +
-      'Rispondi nella stessa lingua del testo (di default italiano). ' +
-      'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
-      'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';
+    : isWordMeaning
+      ? "Sei un dizionario integrato nell'app di appunti Giorno. " +
+        'Spiega in italiano in modo chiaro, preciso e conciso il significato della parola richiesta, includendo una breve frase di esempio se utile. ' +
+        'Restituisci SOLO la spiegazione (puoi usare **grassetto** o *corsivo* in Markdown), senza saluti o premesse.'
+      : isTranslate
+        ? "Sei un traduttore preciso integrato nell'app di appunti Giorno. " +
+          'Restituisci SOLO la traduzione nella lingua richiesta, senza saluti, premesse, virgolette o spiegazioni.'
+        : "Sei un assistente integrato nell'app di appunti Giorno. " +
+          'Rispondi nella stessa lingua del testo (di default italiano). ' +
+          'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
+          'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';
 
   const userMessage = [
     contextTitle ? `Contesto: ${contextTitle}` : '',
     `Richiesta: ${instruction}`,
-    cleanSource ? (isWordLookup ? `\nParola: ${cleanSource}` : `\nTesto:\n${cleanSource}`) : '',
+    cleanSource
+      ? isWordLookup || isWordMeaning || isTranslate
+        ? `\nParola: ${cleanSource}`
+        : `\nTesto:\n${cleanSource}`
+      : '',
   ]
     .filter(Boolean)
     .join('\n');
@@ -746,7 +781,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   const personalKey =
     provider === 'groq' ? config.groqApiKey.trim() : config.geminiApiKey.trim();
   const resolvedModel =
-    model || (provider === 'groq' ? 'llama-3.3-70b-versatile' : DEFAULT_GEMINI_MODEL);
+    model || (provider === 'groq' ? DEFAULT_GROQ_MODEL : DEFAULT_GEMINI_MODEL);
   const supportsThinking = inferModelSupportsThinking(provider, resolvedModel);
   const thinkingLevel = supportsThinking
     ? normalizeThinkingLevel(
