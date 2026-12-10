@@ -230,9 +230,9 @@ export default {
         if (!userMessage) {
           return jsonResponse({ error: 'Testo richiesta mancante.' }, 400, request, env);
         }
-        if (userMessage.length + systemPrompt.length > 32000) {
+        if (userMessage.length + systemPrompt.length > 180000) {
           return jsonResponse(
-            { error: 'Testo troppo lungo per la richiesta AI condivisa (max 32.000 caratteri).' },
+            { error: 'Testo troppo lungo per la richiesta AI condivisa (max 180.000 caratteri).' },
             413,
             request,
             env

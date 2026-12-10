@@ -92,6 +92,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [progressStage, setProgressStage] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const [warning, setWarning] = useState<string | null>(null);
 
   const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
   const [resultMeta, setResultMeta] = useState<{
@@ -140,6 +141,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
       setResultMarkdown(null);
       setResultMeta(null);
       setError(null);
+      setWarning(null);
       setLoading(false);
       setProgressPct(0);
       setProgressStage('');
@@ -300,6 +302,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const handleRunTranscribe = async () => {
     if (!selectedFile || !providerReady || loading) return;
     setError(null);
+    setWarning(null);
     setLoading(true);
     setProgressPct(4);
     setProgressStage('Avvio elaborazione...');
@@ -321,6 +324,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
         },
       });
       setResultMarkdown(res.markdown);
+      setWarning(res.warning || null);
       setResultMeta({
         durationSec: res.durationSec,
         chunksCount: res.chunksCount,
@@ -329,7 +333,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setError('Trascrizione annullata.');
+        setError('Operazione annullata.');
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -501,6 +505,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                     onClick={() => {
                       setResultMarkdown(null);
                       setResultMeta(null);
+                      setWarning(null);
                     }}
                   >
                     Nuovo file
@@ -525,6 +530,15 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   </button>
                 </div>
               </div>
+
+              {warning && (
+                <div className="ai-setup-callout" style={{ padding: '8px 10px' }}>
+                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
+                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                    <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>{warning}</div>
+                  </div>
+                </div>
+              )}
 
               <div
                 className="ai-result-preview ProseMirror transcribe-result-preview"
@@ -735,17 +749,15 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                       disabled={loading}
                       onClick={() => setOutputMode('transcript')}
                     >
-                      Solo trascrizione
+                      Trascrizione
                     </button>
                     <button
                       type="button"
-                      className={`transcribe-chip ${
-                        outputMode === 'transcript_and_summary' ? 'active' : ''
-                      }`}
+                      className={`transcribe-chip ${outputMode === 'summary' ? 'active' : ''}`}
                       disabled={loading}
-                      onClick={() => setOutputMode('transcript_and_summary')}
+                      onClick={() => setOutputMode('summary')}
                     >
-                      Trascrizione + Riassunto
+                      Riassunto
                     </button>
                   </div>
                 </div>
@@ -780,7 +792,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   <div className="transcribe-progress-head">
                     <span className="transcribe-progress-label">
                       <RefreshCw size={13} className="spin" />
-                      {progressStage || 'Trascrizione in corso...'}
+                      {progressStage || 'Elaborazione in corso...'}
                     </span>
                     <span className="transcribe-progress-pct">{progressPct}%</span>
                   </div>
@@ -821,7 +833,11 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   onClick={handleRunTranscribe}
                 >
                   <Sparkles size={13} />
-                  {loading ? 'Trascrizione...' : 'Genera trascrizione'}
+                  {loading
+                    ? 'Elaborazione...'
+                    : outputMode === 'summary'
+                      ? 'Genera riassunto'
+                      : 'Genera trascrizione'}
                 </button>
               </div>
             </>
