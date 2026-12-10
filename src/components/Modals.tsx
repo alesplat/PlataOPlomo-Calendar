@@ -1961,9 +1961,71 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
   useEffect(() => {
     if (activeTab !== 'ai') return;
     let cancelled = false;
+
     void fetchWorkerAiStatus(true).then((status) => {
-      if (!cancelled) setWorkerAiStatus(status);
+      if (cancelled) return;
+      setWorkerAiStatus(status);
+
+      const currentCfg = loadAiConfig();
+
+      if (currentCfg.groqApiKey.trim() || status.groq) {
+        setLoadingGroqModels(true);
+        void listGroqModels(currentCfg.groqApiKey)
+          .then((list) => {
+            if (cancelled || list.length === 0) return;
+            setGroqModels(list);
+            setAiConfig((prev) => {
+              if (list.some((m) => m.value === prev.groqModel)) return prev;
+              const preferred =
+                list.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
+                list.find((m) => /llama-3\.1-8b/i.test(m.value)) ||
+                list.find((m) => /llama/i.test(m.value)) ||
+                list[0];
+              return { ...prev, groqModel: preferred.value };
+            });
+          })
+          .catch(() => {
+            // keep fallback list on transient network error
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingGroqModels(false);
+          });
+      }
+
+      if (currentCfg.geminiApiKey.trim() || status.gemini) {
+        setLoadingGeminiModels(true);
+        void listGeminiModels(currentCfg.geminiApiKey)
+          .then((list) => {
+            if (cancelled || list.length === 0) return;
+            setGeminiModels(list);
+            setAiConfig((prev) => {
+              let next = prev;
+              if (!list.some((m) => m.value === prev.geminiModel)) {
+                const preferred =
+                  list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
+                  list.find((m) => /flash/i.test(m.value)) ||
+                  list[0];
+                next = { ...next, geminiModel: preferred.value };
+              }
+              if (!list.some((m) => m.value === next.geminiAudioModel)) {
+                const preferredAudio =
+                  list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
+                  list.find((m) => /flash/i.test(m.value)) ||
+                  list[0];
+                next = { ...next, geminiAudioModel: preferredAudio.value };
+              }
+              return next;
+            });
+          })
+          .catch(() => {
+            // keep fallback list on transient network error
+          })
+          .finally(() => {
+            if (!cancelled) setLoadingGeminiModels(false);
+          });
+      }
     });
+
     return () => {
       cancelled = true;
     };

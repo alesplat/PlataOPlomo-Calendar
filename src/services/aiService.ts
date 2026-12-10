@@ -180,9 +180,9 @@ export const WORD_AI_ACTIONS: AiActionPreset[] = [
 export const GROQ_MODELS: AiModelOption[] = [
   { value: 'llama-3.3-70b-versatile', label: 'Llama 3.3 70B Versatile (Consigliato)', supportsThinking: false },
   { value: 'llama-3.1-8b-instant', label: 'Llama 3.1 8B Instant (Ultra veloce)', supportsThinking: false },
-  { value: 'meta-llama/llama-4-scout-17b-16e-instruct', label: 'Llama 4 Scout 17B', supportsThinking: false },
   { value: 'qwen/qwen3-32b', label: 'Qwen 3 32B (Ragionamento)', supportsThinking: true },
-  { value: 'gemma2-9b-it', label: 'Gemma 2 9B', supportsThinking: false },
+  { value: 'openai/gpt-oss-120b', label: 'GPT-OSS 120B (Ragionamento)', supportsThinking: true },
+  { value: 'openai/gpt-oss-20b', label: 'GPT-OSS 20B (Ragionamento)', supportsThinking: true },
 ];
 
 export const GEMINI_MODELS: AiModelOption[] = [
