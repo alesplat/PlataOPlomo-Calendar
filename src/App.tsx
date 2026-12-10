@@ -24,7 +24,7 @@ import {
   type CalendarFetchResult,
   type DriveSyncMode,
 } from './services/backend';
-import { SECTION_PALETTES } from './theme';
+import { SECTION_PALETTES, buildSurfaceThemeVars } from './theme';
 import {
   appendDateBlockToHtml,
   computeSyncedNotePatches,
@@ -71,6 +71,8 @@ import type {
   SectionColorKey,
   SectionSortMode,
   SelectedGoogleCalendar,
+  StaticSurfaceColor,
+  SurfaceTintMode,
   ThemeMode,
   UiFontScale,
   UiSettings,
@@ -161,6 +163,12 @@ export const App: React.FC = () => {
   const initialUi = useMemo(() => backend.getUiSettings(), []);
 
   const [theme, setTheme] = useState<ThemeMode>(initialUi.theme);
+  const [surfaceTintMode, setSurfaceTintMode] = useState<SurfaceTintMode>(
+    initialUi.surfaceTintMode || 'dynamic'
+  );
+  const [staticSurfaceColor, setStaticSurfaceColor] = useState<StaticSurfaceColor>(
+    initialUi.staticSurfaceColor || 'neutral'
+  );
   const [uiFontScale, setUiFontScale] = useState<UiFontScale>(initialUi.uiFontScale);
   const [defaultNoteFontSize, setDefaultNoteFontSize] = useState<number>(
     initialUi.defaultNoteFontSize
@@ -655,6 +663,8 @@ export const App: React.FC = () => {
 
   const applyUiSettingsToState = useCallback((ui: UiSettings) => {
     setTheme(ui.theme);
+    setSurfaceTintMode(ui.surfaceTintMode || 'dynamic');
+    setStaticSurfaceColor(ui.staticSurfaceColor || 'neutral');
     setUiFontScale(ui.uiFontScale);
     setDefaultNoteFontSize(ui.defaultNoteFontSize);
     setDefaultNoteFontFamily(ui.defaultNoteFontFamily);
@@ -902,6 +912,24 @@ export const App: React.FC = () => {
     (nextTheme: ThemeMode) => {
       setTheme(nextTheme);
       backend.patchUiSettings({ theme: nextTheme });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeSurfaceTintMode = useCallback(
+    (nextMode: SurfaceTintMode) => {
+      setSurfaceTintMode(nextMode);
+      backend.patchUiSettings({ surfaceTintMode: nextMode });
+      scheduleDriveSync();
+    },
+    [scheduleDriveSync]
+  );
+
+  const handleChangeStaticSurfaceColor = useCallback(
+    (nextColor: StaticSurfaceColor) => {
+      setStaticSurfaceColor(nextColor);
+      backend.patchUiSettings({ staticSurfaceColor: nextColor });
       scheduleDriveSync();
     },
     [scheduleDriveSync]
@@ -1796,6 +1824,17 @@ export const App: React.FC = () => {
       '--accent-subtle': mode.subtle,
     } as React.CSSProperties;
   }, [activeSection.color, theme]);
+
+  // Apply adaptive (active section) or static tonal surface colors to root so top bar, sidebar, cards & modals match
+  useEffect(() => {
+    const effectiveSurfaceColor: StaticSurfaceColor =
+      surfaceTintMode === 'static' ? staticSurfaceColor : activeSection.color;
+    const vars = buildSurfaceThemeVars(effectiveSurfaceColor, theme);
+    const root = document.documentElement;
+    for (const [k, v] of Object.entries(vars)) {
+      root.style.setProperty(k, v);
+    }
+  }, [surfaceTintMode, staticSurfaceColor, activeSection.color, theme]);
 
   const isGiornataActive = isPinnedSection(activeSection);
 
@@ -4002,11 +4041,15 @@ export const App: React.FC = () => {
         <SettingsModal
           initialTab={settingsInitialTab}
           theme={theme}
+          surfaceTintMode={surfaceTintMode}
+          staticSurfaceColor={staticSurfaceColor}
           uiFontScale={uiFontScale}
           defaultNoteFontSize={defaultNoteFontSize}
           defaultNoteFontFamily={defaultNoteFontFamily}
           defaultNoteLineHeight={defaultNoteLineHeight}
           onChangeTheme={handleToggleTheme}
+          onChangeSurfaceTintMode={handleChangeSurfaceTintMode}
+          onChangeStaticSurfaceColor={handleChangeStaticSurfaceColor}
           onChangeUiFontScale={handleChangeUiFontScale}
           onChangeDefaultNoteFontSize={handleChangeDefaultNoteFontSize}
           onChangeDefaultNoteFontFamily={handleChangeDefaultNoteFontFamily}

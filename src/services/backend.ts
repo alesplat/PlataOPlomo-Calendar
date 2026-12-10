@@ -224,6 +224,8 @@ function buildDefaultUiSettings(): UiSettings {
   return {
     updatedAt: DEFAULT_SEED_EPOCH,
     theme,
+    surfaceTintMode: 'dynamic',
+    staticSurfaceColor: 'neutral',
     uiFontScale: 'default',
     defaultNoteFontSize: 13,
     defaultNoteFontFamily: 'default',
@@ -341,9 +343,34 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
   const sw = Number(raw.sidebarWidth);
   const nw = Number(raw.notesColWidth);
   const nfs = Number(raw.defaultNoteFontSize);
+  const validStaticColors = new Set([
+    'neutral',
+    'sage',
+    'blue',
+    'terracotta',
+    'lavender',
+    'ochre',
+    'rose',
+    'teal',
+    'coral',
+    'amber',
+    'indigo',
+    'emerald',
+    'plum',
+    'slate',
+    'sky',
+  ]);
   return {
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : base.updatedAt,
     theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : base.theme,
+    surfaceTintMode:
+      raw.surfaceTintMode === 'static' || raw.surfaceTintMode === 'dynamic'
+        ? raw.surfaceTintMode
+        : base.surfaceTintMode,
+    staticSurfaceColor:
+      typeof raw.staticSurfaceColor === 'string' && validStaticColors.has(raw.staticSurfaceColor)
+        ? raw.staticSurfaceColor
+        : base.staticSurfaceColor,
     uiFontScale:
       raw.uiFontScale === 'small' || raw.uiFontScale === 'default' || raw.uiFontScale === 'large'
         ? raw.uiFontScale

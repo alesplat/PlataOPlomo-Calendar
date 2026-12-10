@@ -117,6 +117,8 @@ export interface SelectedGoogleCalendar {
 }
 
 export type UiFontScale = 'small' | 'default' | 'large';
+export type SurfaceTintMode = 'dynamic' | 'static';
+export type StaticSurfaceColor = 'neutral' | SectionColorKey;
 
 export interface WorkspaceEnvironment {
   id: string;
@@ -136,6 +138,8 @@ export interface WorkspaceEnvironment {
 export interface UiSettings {
   updatedAt: string;
   theme: ThemeMode;
+  surfaceTintMode?: SurfaceTintMode;
+  staticSurfaceColor?: StaticSurfaceColor;
   uiFontScale: UiFontScale;
   defaultNoteFontSize: number;
   defaultNoteFontFamily: string;

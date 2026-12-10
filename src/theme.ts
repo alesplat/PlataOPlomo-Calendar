@@ -260,3 +260,85 @@ export const SECTION_PALETTES: Record<SectionColorKey, SectionPalette> = {
 };
 
 export const SECTION_COLOR_LIST = Object.values(SECTION_PALETTES);
+
+function parseHexRgb(hex: string): [number, number, number] {
+  const clean = hex.replace('#', '').trim();
+  const full =
+    clean.length === 3
+      ? clean
+          .split('')
+          .map((c) => c + c)
+          .join('')
+      : clean;
+  const num = parseInt(full, 16);
+  if (Number.isNaN(num)) return [128, 128, 128];
+  return [(num >> 16) & 255, (num >> 8) & 255, num & 255];
+}
+
+function mixHex(baseHex: string, tintHex: string, tintWeight: number): string {
+  const [r1, g1, b1] = parseHexRgb(baseHex);
+  const [r2, g2, b2] = parseHexRgb(tintHex);
+  const w = Math.max(0, Math.min(1, tintWeight));
+  const r = Math.round(r1 * (1 - w) + r2 * w);
+  const g = Math.round(g1 * (1 - w) + g2 * w);
+  const b = Math.round(b1 * (1 - w) + b2 * w);
+  return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1).toUpperCase()}`;
+}
+
+export const NEUTRAL_SURFACE_VARS = {
+  light: {
+    '--surface': '#F4F5F7',
+    '--surface-rail': '#ECEEF1',
+    '--surface-container': '#ECEEF1',
+    '--surface-container-low': '#F8F9FA',
+    '--surface-container-high': '#E2E5EA',
+    '--surface-sheet': '#FFFFFF',
+    '--outline': '#D2D6DC',
+    '--outline-subtle': '#E3E6EB',
+  },
+  dark: {
+    '--surface': '#151719',
+    '--surface-rail': '#191C1F',
+    '--surface-container': '#1F2327',
+    '--surface-container-low': '#1B1E22',
+    '--surface-container-high': '#282D32',
+    '--surface-sheet': '#202428',
+    '--outline': '#383F46',
+    '--outline-subtle': '#2C3238',
+  },
+} as const;
+
+export function buildSurfaceThemeVars(
+  colorKey: 'neutral' | SectionColorKey,
+  theme: 'light' | 'dark'
+): Record<string, string> {
+  if (colorKey === 'neutral' || !(colorKey in SECTION_PALETTES)) {
+    return { ...NEUTRAL_SURFACE_VARS[theme] };
+  }
+  const pal = SECTION_PALETTES[colorKey];
+  const hue = pal.dot;
+
+  if (theme === 'dark') {
+    return {
+      '--surface': mixHex('#121417', hue, 0.12),
+      '--surface-rail': mixHex('#15181C', hue, 0.16),
+      '--surface-container': mixHex('#1B2026', hue, 0.2),
+      '--surface-container-low': mixHex('#171B20', hue, 0.14),
+      '--surface-container-high': mixHex('#222830', hue, 0.27),
+      '--surface-sheet': mixHex('#1C2025', hue, 0.07),
+      '--outline': mixHex('#2F363E', hue, 0.3),
+      '--outline-subtle': mixHex('#232930', hue, 0.22),
+    };
+  }
+
+  return {
+    '--surface': mixHex('#FFFFFF', hue, 0.12),
+    '--surface-rail': mixHex('#FFFFFF', hue, 0.15),
+    '--surface-container': mixHex('#FFFFFF', hue, 0.17),
+    '--surface-container-low': mixHex('#FFFFFF', hue, 0.06),
+    '--surface-container-high': mixHex('#FFFFFF', hue, 0.24),
+    '--surface-sheet': '#FFFFFF',
+    '--outline': mixHex('#FFFFFF', hue, 0.34),
+    '--outline-subtle': mixHex('#FFFFFF', hue, 0.21),
+  };
+}

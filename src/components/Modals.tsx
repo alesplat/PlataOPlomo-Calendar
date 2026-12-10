@@ -43,6 +43,7 @@ import {
   Sparkles,
   Eye,
   EyeOff,
+  Palette,
 } from 'lucide-react';
 import { SECTION_COLOR_LIST, SECTION_PALETTES } from '../theme';
 import {
@@ -95,6 +96,8 @@ import type {
   Section,
   SectionColorKey,
   SelectedGoogleCalendar,
+  StaticSurfaceColor,
+  SurfaceTintMode,
   ThemeMode,
   UiFontScale,
   WorkspaceEnvironment,
@@ -1824,11 +1827,15 @@ export type SettingsModalTab = 'preferences' | 'account' | 'ai';
 interface SettingsModalProps {
   initialTab?: SettingsModalTab;
   theme: ThemeMode;
+  surfaceTintMode: SurfaceTintMode;
+  staticSurfaceColor: StaticSurfaceColor;
   uiFontScale: UiFontScale;
   defaultNoteFontSize: number;
   defaultNoteFontFamily: string;
   defaultNoteLineHeight: string;
   onChangeTheme: (theme: ThemeMode) => void;
+  onChangeSurfaceTintMode: (mode: SurfaceTintMode) => void;
+  onChangeStaticSurfaceColor: (color: StaticSurfaceColor) => void;
   onChangeUiFontScale: (scale: UiFontScale) => void;
   onChangeDefaultNoteFontSize: (size: number) => void;
   onChangeDefaultNoteFontFamily: (family: string) => void;
@@ -1874,11 +1881,15 @@ const NOTE_GAP_PREVIEW: Record<string, string> = {
 export const SettingsModal: React.FC<SettingsModalProps> = ({
   initialTab = 'preferences',
   theme,
+  surfaceTintMode,
+  staticSurfaceColor,
   uiFontScale,
   defaultNoteFontSize,
   defaultNoteFontFamily,
   defaultNoteLineHeight,
   onChangeTheme,
+  onChangeSurfaceTintMode,
+  onChangeStaticSurfaceColor,
   onChangeUiFontScale,
   onChangeDefaultNoteFontSize,
   onChangeDefaultNoteFontFamily,
@@ -2114,6 +2125,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const hasNonDefaultPrefs =
     theme !== 'light' ||
+    surfaceTintMode !== 'dynamic' ||
+    staticSurfaceColor !== 'neutral' ||
     uiFontScale !== 'default' ||
     defaultNoteFontSize !== DEFAULT_FONT_SIZE ||
     defaultNoteFontFamily !== DEFAULT_FONT_FAMILY ||
@@ -2121,6 +2134,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
 
   const resetPreferences = () => {
     onChangeTheme('light');
+    onChangeSurfaceTintMode('dynamic');
+    onChangeStaticSurfaceColor('neutral');
     onChangeUiFontScale('default');
     onChangeDefaultNoteFontSize(DEFAULT_FONT_SIZE);
     onChangeDefaultNoteFontFamily(DEFAULT_FONT_FAMILY);
@@ -2261,6 +2276,90 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       Scuro
                     </button>
                   </div>
+                </div>
+
+                <div className="settings-row settings-row-surface-color">
+                  <div className="settings-row-top">
+                    <div className="settings-row-lead">
+                      <span className="settings-row-icon">
+                        <Palette size={15} />
+                      </span>
+                      <div className="settings-row-info">
+                        <div className="settings-row-title">Colore interfaccia</div>
+                        <div className="settings-row-desc">
+                          {surfaceTintMode === 'dynamic'
+                            ? 'Si adatta automaticamente al colore della sezione attiva'
+                            : 'Mantiene fisso il colore scelto per barra superiore e menu'}
+                        </div>
+                      </div>
+                    </div>
+                    <div
+                      className="settings-segmented"
+                      role="radiogroup"
+                      aria-label="Modalità colore interfaccia"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={surfaceTintMode === 'dynamic'}
+                        className={`settings-seg-btn ${
+                          surfaceTintMode === 'dynamic' ? 'active' : ''
+                        }`}
+                        onClick={() => onChangeSurfaceTintMode('dynamic')}
+                      >
+                        Adattivo
+                      </button>
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={surfaceTintMode === 'static'}
+                        className={`settings-seg-btn ${
+                          surfaceTintMode === 'static' ? 'active' : ''
+                        }`}
+                        onClick={() => onChangeSurfaceTintMode('static')}
+                      >
+                        Fisso
+                      </button>
+                    </div>
+                  </div>
+
+                  {surfaceTintMode === 'static' && (
+                    <div
+                      className="settings-surface-swatches"
+                      role="radiogroup"
+                      aria-label="Colore fisso interfaccia"
+                    >
+                      <button
+                        type="button"
+                        role="radio"
+                        aria-checked={staticSurfaceColor === 'neutral'}
+                        className={`settings-surface-swatch neutral ${
+                          staticSurfaceColor === 'neutral' ? 'active' : ''
+                        }`}
+                        title="Grigio neutro (classico)"
+                        onClick={() => onChangeStaticSurfaceColor('neutral')}
+                      >
+                        {staticSurfaceColor === 'neutral' && <Check size={12} />}
+                      </button>
+                      {SECTION_COLOR_LIST.map((pal) => {
+                        const isSelected = staticSurfaceColor === pal.key;
+                        return (
+                          <button
+                            key={pal.key}
+                            type="button"
+                            role="radio"
+                            aria-checked={isSelected}
+                            className={`settings-surface-swatch ${isSelected ? 'active' : ''}`}
+                            style={{ background: pal.dot }}
+                            title={pal.label}
+                            onClick={() => onChangeStaticSurfaceColor(pal.key)}
+                          >
+                            {isSelected && <Check size={12} />}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="settings-row">
