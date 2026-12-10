@@ -710,7 +710,7 @@ export function buildInstructionForAction(action: AiActionId, customPrompt?: str
   }
   if (action === 'translate') {
     const targetLang = (customPrompt || '').trim() || 'Inglese';
-    return `Traduci la parola o espressione indicata in ${targetLang}. Restituisci SOLO la traduzione più naturale e appropriata (eventualmente 1-2 alternative principali separate da " / " se ambigua), senza virgolette, premesse o spiegazioni.`;
+    return `Traduci in ${targetLang} in modo naturale, accurato e fedele all'originale, mantenendo eventuale formattazione Markdown (elenchi, checklist, grassetti, titoli). Se si tratta di una singola parola puoi eventualmente indicare 1-2 alternative principali separate da " / ". Restituisci SOLO la traduzione, senza virgolette, premesse o spiegazioni.`;
   }
   const preset =
     AI_ACTIONS.find((a) => a.id === action) || WORD_AI_ACTIONS.find((a) => a.id === action);
@@ -750,6 +750,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   const isWordLookup = action === 'synonyms' || action === 'antonyms';
   const isWordMeaning = action === 'meaning';
   const isTranslate = action === 'translate';
+  const isSingleWordSource = !/\s/.test(cleanSource);
   const systemPrompt = isWordLookup
     ? "Sei un dizionario linguistico integrato nell'app di appunti Giorno. " +
       'Rispondi nella stessa lingua della parola fornita (di default italiano). ' +
@@ -760,7 +761,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
         'Restituisci SOLO la spiegazione (puoi usare **grassetto** o *corsivo* in Markdown), senza saluti o premesse.'
       : isTranslate
         ? "Sei un traduttore preciso integrato nell'app di appunti Giorno. " +
-          'Restituisci SOLO la traduzione nella lingua richiesta, senza saluti, premesse, virgolette o spiegazioni.'
+          'Restituisci SOLO la traduzione nella lingua richiesta (preservando eventuale formattazione Markdown come elenchi, checklist e grassetti), senza saluti, premesse, virgolette o spiegazioni.'
         : "Sei un assistente integrato nell'app di appunti Giorno. " +
           'Rispondi nella stessa lingua del testo (di default italiano). ' +
           'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
@@ -770,7 +771,7 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
     contextTitle ? `Contesto: ${contextTitle}` : '',
     `Richiesta: ${instruction}`,
     cleanSource
-      ? isWordLookup || isWordMeaning || isTranslate
+      ? isWordLookup || isWordMeaning || (isTranslate && isSingleWordSource)
         ? `\nParola: ${cleanSource}`
         : `\nTesto:\n${cleanSource}`
       : '',

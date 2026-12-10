@@ -822,8 +822,8 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                     </div>
                   );
                 })()
-              ) : lockedSelection.mode === 'word' && translatePickerOpen ? (
-                /* Single Word Translate Language Picker (default: Inglese) */
+              ) : translatePickerOpen ? (
+                /* Translate Language Picker (default: Inglese) — works for both word and text selection */
                 (() => {
                   const effectiveLang = customTranslateLang.trim() || translateLang || 'Inglese';
                   return (
@@ -838,7 +838,9 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                           }}
                         >
                           <ArrowLeft size={12} />
-                          Traduci «{lockedSelection.text}»
+                          {lockedSelection.mode === 'word'
+                            ? `Traduci «${lockedSelection.text}»`
+                            : 'Traduci selezione'}
                         </button>
                       </div>
 
@@ -1032,6 +1034,30 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                         </button>
                       );
                     })}
+
+                    <button
+                      type="button"
+                      role="menuitem"
+                      className={`ai-popover-action-item ${
+                        selectedAction === 'translate' ? 'active' : ''
+                      }`}
+                      disabled={!providerReady}
+                      onClick={() => {
+                        setError(null);
+                        setTranslatePickerOpen(true);
+                      }}
+                    >
+                      <span className="ai-popover-action-icon">
+                        <Languages size={14} />
+                      </span>
+                      <span className="ai-popover-action-text">
+                        <span className="ai-popover-action-label">Traduci</span>
+                        <span className="ai-popover-action-desc">
+                          Scegli lingua (predefinito: {translateLang})
+                        </span>
+                      </span>
+                      <ChevronRight size={13} style={{ color: 'var(--text-muted)', flexShrink: 0 }} />
+                    </button>
                   </div>
 
                   <form

@@ -4285,6 +4285,10 @@ body.is-resizing-pane * {
   flex: 1;
 }
 
+.settings-modal-body > * {
+  flex-shrink: 0;
+}
+
 .settings-group {
   display: flex;
   flex-direction: column;
