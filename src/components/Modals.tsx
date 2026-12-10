@@ -65,10 +65,14 @@ import { backend, isTauriRuntime } from '../services/backend';
 import {
   GEMINI_MODELS,
   GEMINI_THINKING_LEVELS,
+  GROQ_AUDIO_MODELS,
   GROQ_MODELS,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
+  getActiveAudioModelName,
+  getActiveModelName,
   getCachedWorkerAiStatus,
+  getProviderDisplayName,
   isAiProviderReady,
   listGeminiModels,
   listGroqModels,
@@ -1927,8 +1931,11 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
     | 'mobileEnv'
     | 'groqModel'
     | 'geminiModel'
+    | 'groqAudioModel'
+    | 'geminiAudioModel'
     | null
   >(null);
+  const [aiSettingsMode, setAiSettingsMode] = useState<'text' | 'audio'>('text');
   const prefSectionRef = useRef<HTMLDivElement | null>(null);
   const [googleClientId, setGoogleClientId] = useState(oauthConfig.googleClientId);
   const googleClientSecret = oauthConfig.googleClientSecret;
@@ -3218,8 +3225,67 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
           </>
         ) : (
           <>
+            {/* Clean 2-mode separation: Testi vs Audio & Video */}
+            <div className="ai-settings-mode-tabs" role="tablist" aria-label="Modalità AI">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={aiSettingsMode === 'text'}
+                className={`ai-settings-mode-tab ${aiSettingsMode === 'text' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenPrefMenu(null);
+                  setAiSettingsMode('text');
+                }}
+              >
+                <Sparkles size={14} />
+                Testi
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={aiSettingsMode === 'audio'}
+                className={`ai-settings-mode-tab ${aiSettingsMode === 'audio' ? 'active' : ''}`}
+                onClick={() => {
+                  setOpenPrefMenu(null);
+                  setAiSettingsMode('audio');
+                }}
+              >
+                <FileAudio size={14} />
+                Audio &amp; Video
+              </button>
+            </div>
+
+            <div className="ai-settings-summary-bar">
+              <span className="ai-settings-summary-pill">
+                <span
+                  className={`ai-status-dot ${
+                    isAiProviderReady(aiConfig, aiConfig.provider, workerAiStatus) ? 'ready' : ''
+                  }`}
+                />
+                <span>
+                  Testi: <strong>{getProviderDisplayName(aiConfig.provider)}</strong> ·{' '}
+                  {getActiveModelName(aiConfig, aiConfig.provider)}
+                </span>
+              </span>
+              <span className="ai-settings-summary-pill">
+                <span
+                  className={`ai-status-dot ${
+                    isAiProviderReady(aiConfig, aiConfig.audioProvider, workerAiStatus)
+                      ? 'ready'
+                      : ''
+                  }`}
+                />
+                <span>
+                  Audio/Video: <strong>{getProviderDisplayName(aiConfig.audioProvider)}</strong> ·{' '}
+                  {getActiveAudioModelName(aiConfig, aiConfig.audioProvider)}
+                </span>
+              </span>
+            </div>
+
+            {aiSettingsMode === 'text' && (
+              <>
             <div className="settings-group">
-              <div className="settings-group-label">AI per Testi</div>
+              <div className="settings-group-label">Motore AI per Testi</div>
               <div className="settings-section-card">
                 <div className="settings-row">
                   <div className="settings-row-lead">
@@ -3234,7 +3300,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                       </div>
                     </div>
                   </div>
-                  <div className="settings-segmented" role="radiogroup" aria-label="Provider AI">
+                  <div className="settings-segmented" role="radiogroup" aria-label="Provider AI Testi">
                     {(
                       [
                         {
@@ -3719,95 +3785,75 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                 </div>
               </div>
             )}
+              </>
+            )}
 
-            <div className="settings-group">
-              <div className="settings-group-label">AI per Audio &amp; Video</div>
-              <div className="settings-section-card padded" style={{ gap: 12 }}>
-                <div className="settings-row" style={{ padding: 0 }}>
-                  <div className="settings-row-lead">
-                    <span className="settings-row-icon">
-                      <FileAudio size={15} />
-                    </span>
-                    <div className="settings-row-info">
-                      <div className="settings-row-title">Motore predefinito per Audio &amp; Video</div>
-                      <div className="settings-row-desc">
-                        Usato di default per trascrivere o riassumere video, file audio e
-                        registrazioni vocali (indipendente dal motore per i testi)
+            {aiSettingsMode === 'audio' && (
+              <>
+                <div className="settings-group">
+                  <div className="settings-group-label">Motore AI per Audio &amp; Video</div>
+                  <div className="settings-section-card">
+                    <div className="settings-row">
+                      <div className="settings-row-lead">
+                        <span className="settings-row-icon">
+                          <FileAudio size={15} />
+                        </span>
+                        <div className="settings-row-info">
+                          <div className="settings-row-title">
+                            Motore predefinito per Audio &amp; Video
+                          </div>
+                          <div className="settings-row-desc">
+                            Usato per trascrivere o riassumere video, file audio e registrazioni
+                            vocali (indipendente dal motore dei testi)
+                          </div>
+                        </div>
+                      </div>
+                      <div
+                        className="settings-segmented"
+                        role="radiogroup"
+                        aria-label="Provider AI per Audio e Video"
+                      >
+                        {(
+                          [
+                            {
+                              id: 'groq',
+                              label: 'Groq · Whisper',
+                              ready: isAiProviderReady(aiConfig, 'groq', workerAiStatus),
+                            },
+                            {
+                              id: 'gemini',
+                              label: 'Gemini · Audio',
+                              ready: isAiProviderReady(aiConfig, 'gemini', workerAiStatus),
+                            },
+                          ] as Array<{ id: AiProvider; label: string; ready: boolean }>
+                        ).map((p) => (
+                          <button
+                            key={p.id}
+                            type="button"
+                            role="radio"
+                            aria-checked={aiConfig.audioProvider === p.id}
+                            className={`settings-seg-btn ${
+                              aiConfig.audioProvider === p.id ? 'active' : ''
+                            }`}
+                            onClick={() => {
+                              setOpenPrefMenu(null);
+                              setAiConfig((prev) => ({ ...prev, audioProvider: p.id }));
+                              setAiTestMsg(null);
+                            }}
+                          >
+                            <span className={`ai-status-dot ${p.ready ? 'ready' : ''}`} />
+                            {p.label}
+                          </button>
+                        ))}
                       </div>
                     </div>
                   </div>
-                  <div
-                    className="settings-segmented"
-                    role="radiogroup"
-                    aria-label="Provider AI per Audio e Video"
-                  >
-                    {(
-                      [
-                        {
-                          id: 'groq',
-                          label: 'Groq · Whisper',
-                          ready: isAiProviderReady(aiConfig, 'groq', workerAiStatus),
-                        },
-                        {
-                          id: 'gemini',
-                          label: 'Gemini · Audio',
-                          ready: isAiProviderReady(aiConfig, 'gemini', workerAiStatus),
-                        },
-                      ] as Array<{ id: AiProvider; label: string; ready: boolean }>
-                    ).map((p) => (
-                      <button
-                        key={p.id}
-                        type="button"
-                        role="radio"
-                        aria-checked={aiConfig.audioProvider === p.id}
-                        className={`settings-seg-btn ${
-                          aiConfig.audioProvider === p.id ? 'active' : ''
-                        }`}
-                        onClick={() => {
-                          setAiConfig((prev) => ({ ...prev, audioProvider: p.id }));
-                          setAiTestMsg(null);
-                        }}
-                      >
-                        <span className={`ai-status-dot ${p.ready ? 'ready' : ''}`} />
-                        {p.label}
-                      </button>
-                    ))}
-                  </div>
                 </div>
 
-                <div
-                  style={{
-                    fontSize: 12,
-                    color: 'var(--text-secondary)',
-                    background: 'var(--surface-container-low)',
-                    border: '1px solid var(--outline-subtle)',
-                    borderRadius: 12,
-                    padding: '9px 11px',
-                    lineHeight: 1.45,
-                  }}
-                >
-                  {aiConfig.audioProvider === 'groq' ? (
-                    <>
-                      Modello trascrizione: <code>whisper-large-v3-turbo</code> (ultra-veloce su
-                      video e registrazioni lunghe).
-                    </>
-                  ) : (
-                    <>
-                      Modello audio attivo: <code>{aiConfig.geminiModel}</code> (trascrizione e
-                      riassunto nativi con Gemini).
-                    </>
-                  )}
-                  {aiConfig.audioProvider === aiConfig.provider && (
-                    <span style={{ display: 'block', marginTop: 4, color: 'var(--text-muted)' }}>
-                      Usa la chiave API configurata nella sezione «AI per Testi» qui sopra.
-                    </span>
-                  )}
-                </div>
-
-                {/* Show contextual API key input when Audio/Video uses a DIFFERENT provider than Text */}
-                {aiConfig.audioProvider !== aiConfig.provider &&
-                  aiConfig.audioProvider === 'groq' && (
-                    <>
+                {aiConfig.audioProvider === 'groq' && (
+                  <div className="settings-group">
+                    <div className="settings-group-label">Configurazione Groq Audio (Whisper)</div>
+                    <div className="settings-section-card padded">
                       {workerAiStatus.groq && !aiConfig.groqApiKey.trim() && (
                         <div className="ai-shared-banner">
                           <span
@@ -3815,9 +3861,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             style={{ marginTop: 4, flexShrink: 0 }}
                           />
                           <span>
-                            <strong>Groq condiviso attivo tramite Cloudflare Worker</strong> — puoi
-                            trascrivere subito senza inserire una chiave, oppure inserire una tua
-                            Groq API Key personale qui sotto.
+                            <strong>Accesso condiviso attivo tramite Cloudflare Worker</strong> —
+                            puoi trascrivere con Groq Whisper senza inserire una chiave, oppure
+                            inserire la tua Groq API Key personale qui sotto.
                           </span>
                         </div>
                       )}
@@ -3848,12 +3894,99 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </button>
                         </div>
                       </div>
-                    </>
-                  )}
 
-                {aiConfig.audioProvider !== aiConfig.provider &&
-                  aiConfig.audioProvider === 'gemini' && (
-                    <>
+                      <div className="field-group">
+                        <label className="field-label">Modello Groq Audio (Trascrizione)</label>
+                        {(() => {
+                          const list = GROQ_AUDIO_MODELS.some(
+                            (m) => m.value === aiConfig.groqAudioModel
+                          )
+                            ? GROQ_AUDIO_MODELS
+                            : [
+                                {
+                                  value: aiConfig.groqAudioModel,
+                                  label: aiConfig.groqAudioModel,
+                                },
+                                ...GROQ_AUDIO_MODELS,
+                              ];
+                          const activeOpt =
+                            list.find((m) => m.value === aiConfig.groqAudioModel) || list[0];
+                          const isOpen = openPrefMenu === 'groqAudioModel';
+                          return (
+                            <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                              <button
+                                type="button"
+                                className={`m3-dropdown-trigger settings-m3-trigger ${
+                                  isOpen ? 'open' : ''
+                                }`}
+                                style={{ width: '100%' }}
+                                aria-haspopup="menu"
+                                aria-expanded={isOpen}
+                                onClick={() =>
+                                  setOpenPrefMenu((m) =>
+                                    m === 'groqAudioModel' ? null : 'groqAudioModel'
+                                  )
+                                }
+                              >
+                                <span
+                                  style={{
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {activeOpt.label}
+                                </span>
+                                <ChevronDown
+                                  size={13}
+                                  className={`m3-dropdown-chevron ${isOpen ? 'open' : ''}`}
+                                />
+                              </button>
+                              {isOpen && (
+                                <div
+                                  className="m3-dropdown-menu"
+                                  role="menu"
+                                  style={{
+                                    width: '100%',
+                                    maxHeight: 220,
+                                    overflowY: 'auto',
+                                  }}
+                                >
+                                  {list.map((m) => {
+                                    const isSelected = m.value === aiConfig.groqAudioModel;
+                                    return (
+                                      <button
+                                        key={m.value}
+                                        type="button"
+                                        role="menuitem"
+                                        className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                        onClick={() => {
+                                          setAiConfig((prev) => ({
+                                            ...prev,
+                                            groqAudioModel: m.value,
+                                          }));
+                                          setOpenPrefMenu(null);
+                                        }}
+                                      >
+                                        <span className="m3-dropdown-item-main">{m.label}</span>
+                                        {isSelected && <Check size={13} />}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                )}
+
+                {aiConfig.audioProvider === 'gemini' && (
+                  <div className="settings-group">
+                    <div className="settings-group-label">Configurazione Gemini Audio</div>
+                    <div className="settings-section-card padded">
                       {workerAiStatus.gemini && !aiConfig.geminiApiKey.trim() && (
                         <div className="ai-shared-banner">
                           <span
@@ -3861,9 +3994,9 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             style={{ marginTop: 4, flexShrink: 0 }}
                           />
                           <span>
-                            <strong>Gemini condiviso attivo tramite Cloudflare Worker</strong> —
-                            puoi trascrivere subito senza inserire una chiave, oppure inserire una
-                            tua Gemini API Key personale qui sotto.
+                            <strong>Accesso condiviso attivo tramite Cloudflare Worker</strong> —
+                            puoi trascrivere con Gemini senza inserire una chiave, oppure inserire
+                            la tua Gemini API Key personale qui sotto.
                           </span>
                         </div>
                       )}
@@ -3898,10 +4031,119 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                           </button>
                         </div>
                       </div>
-                    </>
-                  )}
-              </div>
-            </div>
+
+                      <div className="field-group">
+                        <div
+                          style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            gap: 8,
+                          }}
+                        >
+                          <label className="field-label" style={{ margin: 0 }}>
+                            Modello Gemini per Audio &amp; Video
+                          </label>
+                          <button
+                            type="button"
+                            className="pill-btn"
+                            style={{ height: 26, fontSize: 11, padding: '0 10px' }}
+                            disabled={
+                              loadingGeminiModels ||
+                              (!aiConfig.geminiApiKey.trim() && !workerAiStatus.gemini)
+                            }
+                            onClick={handleLoadGeminiModels}
+                          >
+                            <RefreshCw size={11} className={loadingGeminiModels ? 'spin' : ''} />
+                            {loadingGeminiModels ? 'Caricamento...' : 'Carica modelli disponibili'}
+                          </button>
+                        </div>
+                        {(() => {
+                          const base = geminiModels.length > 0 ? geminiModels : GEMINI_MODELS;
+                          const list = base.some((m) => m.value === aiConfig.geminiAudioModel)
+                            ? base
+                            : [
+                                {
+                                  value: aiConfig.geminiAudioModel,
+                                  label: aiConfig.geminiAudioModel,
+                                },
+                                ...base,
+                              ];
+                          const activeOpt =
+                            list.find((m) => m.value === aiConfig.geminiAudioModel) || list[0];
+                          const isOpen = openPrefMenu === 'geminiAudioModel';
+                          return (
+                            <div className="m3-dropdown-anchor" style={{ width: '100%' }}>
+                              <button
+                                type="button"
+                                className={`m3-dropdown-trigger settings-m3-trigger ${
+                                  isOpen ? 'open' : ''
+                                }`}
+                                style={{ width: '100%' }}
+                                aria-haspopup="menu"
+                                aria-expanded={isOpen}
+                                onClick={() =>
+                                  setOpenPrefMenu((m) =>
+                                    m === 'geminiAudioModel' ? null : 'geminiAudioModel'
+                                  )
+                                }
+                              >
+                                <span
+                                  style={{
+                                    overflow: 'hidden',
+                                    textOverflow: 'ellipsis',
+                                    whiteSpace: 'nowrap',
+                                  }}
+                                >
+                                  {activeOpt.label}
+                                </span>
+                                <ChevronDown
+                                  size={13}
+                                  className={`m3-dropdown-chevron ${isOpen ? 'open' : ''}`}
+                                />
+                              </button>
+                              {isOpen && (
+                                <div
+                                  className="m3-dropdown-menu"
+                                  role="menu"
+                                  style={{
+                                    width: '100%',
+                                    maxHeight: 240,
+                                    overflowY: 'auto',
+                                  }}
+                                >
+                                  {list.map((m) => {
+                                    const isSelected = m.value === aiConfig.geminiAudioModel;
+                                    return (
+                                      <button
+                                        key={m.value}
+                                        type="button"
+                                        role="menuitem"
+                                        className={`m3-dropdown-item ${isSelected ? 'selected' : ''}`}
+                                        onClick={() => {
+                                          setAiConfig((prev) => ({
+                                            ...prev,
+                                            geminiAudioModel: m.value,
+                                          }));
+                                          setOpenPrefMenu(null);
+                                        }}
+                                      >
+                                        <span className="m3-dropdown-item-main">{m.label}</span>
+                                        {isSelected && <Check size={13} />}
+                                      </button>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          );
+                        })()}
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </>
+            )}
 
             {aiTestMsg && (
               <div

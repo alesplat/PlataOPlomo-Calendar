@@ -17,7 +17,7 @@ import {
 } from 'lucide-react';
 import {
   fetchWorkerAiStatus,
-  getActiveModelName,
+  getActiveAudioModelName,
   getCachedWorkerAiStatus,
   getProviderDisplayName,
   isAiProviderReady,
@@ -28,7 +28,6 @@ import {
   type WorkerAiStatus,
 } from '../services/aiService';
 import {
-  GROQ_WHISPER_MODEL,
   transcribeMediaFile,
   type TranscriptionLanguage,
   type TranscriptionOutputMode,
@@ -39,6 +38,7 @@ export interface AudioTranscribeModalProps {
   open: boolean;
   editor?: Editor | null;
   onApplyHtml?: (html: string, mode: 'replace' | 'append') => void;
+  initialProvider?: AiProvider;
   onClose: () => void;
   onInserted?: () => void;
 }
@@ -64,6 +64,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   open,
   editor = null,
   onApplyHtml,
+  initialProvider,
   onClose,
   onInserted,
 }) => {
@@ -156,7 +157,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     setConfig(freshCfg);
 
     const pickDefaultAudioProvider = (status: WorkerAiStatus): AiProvider => {
-      const preferred = freshCfg.audioProvider;
+      const preferred = initialProvider || freshCfg.audioProvider;
       const alt: AiProvider = preferred === 'groq' ? 'gemini' : 'groq';
       if (isAiProviderReady(freshCfg, preferred, status)) return preferred;
       if (isAiProviderReady(freshCfg, alt, status)) return alt;
@@ -177,7 +178,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     return () => {
       window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
     };
-  }, [open]);
+  }, [open, initialProvider]);
 
   // Escape key closes modal when idle
   useEffect(() => {
@@ -202,8 +203,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   if (!open || typeof document === 'undefined') return null;
 
   const providerReady = isAiProviderReady(config, provider, workerAiStatus);
-  const activeModelLabel =
-    provider === 'groq' ? GROQ_WHISPER_MODEL : getActiveModelName(config, 'gemini');
+  const activeModelLabel = getActiveAudioModelName(config, provider);
 
   const isVideoSelected = Boolean(
     selectedFile &&

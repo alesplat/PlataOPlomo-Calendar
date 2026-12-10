@@ -4815,21 +4815,95 @@ body.is-resizing-pane * {
   color: var(--text-primary);
 }
 
+.ai-popover-section-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 2px 2px 4px;
+}
+
 .ai-popover-section-label {
-  font-size: 0.67rem;
-  font-weight: 700;
+  font-size: 0.68rem;
+  font-weight: 750;
   text-transform: uppercase;
   letter-spacing: 0.05em;
   color: var(--text-muted);
-  padding: 2px 6px 0;
+  padding: 0 4px;
 }
 
 .ai-popover-media-section {
   display: flex;
   flex-direction: column;
-  gap: 4px;
-  padding-top: 8px;
+  gap: 6px;
+  padding-top: 9px;
+  margin-top: 2px;
   border-top: 1px solid var(--outline-subtle);
+}
+
+.ai-model-tag-prefix {
+  font-family: var(--font-sans);
+  font-weight: 700;
+  color: var(--text-secondary);
+  margin-right: 4px;
+}
+
+.ai-settings-mode-tabs {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+  padding: 4px;
+  border-radius: 16px;
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+}
+
+.ai-settings-mode-tab {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  height: 36px;
+  border-radius: 12px;
+  font-size: 0.82rem;
+  font-weight: 650;
+  color: var(--text-secondary);
+  background: transparent;
+  transition: background 0.14s ease, color 0.14s ease;
+}
+
+.ai-settings-mode-tab:hover {
+  background: var(--surface-container);
+  color: var(--text-primary);
+}
+
+.ai-settings-mode-tab.active {
+  background: var(--accent-container);
+  color: var(--accent-on-container);
+}
+
+.ai-settings-summary-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.ai-settings-summary-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  color: var(--text-secondary);
+  background: var(--surface-container-low);
+  border: 1px solid var(--outline-subtle);
+}
+
+.ai-settings-summary-pill strong {
+  color: var(--text-primary);
+  font-weight: 650;
 }
 
 .ai-custom-prompt-row {

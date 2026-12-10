@@ -22,6 +22,7 @@ import {
   buildCopilotPrompt,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
+  getActiveAudioModelName,
   getActiveModelName,
   getCachedWorkerAiStatus,
   getGeminiThinkingLabel,
@@ -58,6 +59,9 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   const [transcribeOpen, setTranscribeOpen] = useState(false);
   const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
   const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
+  const [audioProvider, setAudioProvider] = useState<AiProvider>(
+    () => loadAiConfig().audioProvider
+  );
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
@@ -93,6 +97,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
     setProvider(freshCfg.provider);
+    setAudioProvider(freshCfg.audioProvider);
     setSourceText(getSourceText());
     setSelectedAction(null);
     setCustomPrompt('');
@@ -105,6 +110,12 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
         const alt: AiProvider = freshCfg.provider === 'groq' ? 'gemini' : 'groq';
         if (isAiProviderReady(freshCfg, alt, status)) {
           setProvider(alt);
+        }
+      }
+      if (!isAiProviderReady(freshCfg, freshCfg.audioProvider, status)) {
+        const altAudio: AiProvider = freshCfg.audioProvider === 'groq' ? 'gemini' : 'groq';
+        if (isAiProviderReady(freshCfg, altAudio, status)) {
+          setAudioProvider(altAudio);
         }
       }
     });
@@ -357,33 +368,11 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                 <span className="ai-popover-title">Assistente AI</span>
               </div>
               <div className="ai-popover-head-right">
-                <div className="ai-mini-segmented" role="radiogroup" aria-label="Provider AI">
-                  {(['groq', 'gemini'] as AiProvider[]).map((p) => {
-                    const ready = isAiProviderReady(config, p, workerAiStatus);
-                    return (
-                      <button
-                        key={p}
-                        type="button"
-                        role="radio"
-                        aria-checked={provider === p}
-                        className={`ai-mini-seg-btn ${provider === p ? 'active' : ''}`}
-                        title={`${getProviderDisplayName(p)} · ${getActiveModelName(config, p)}`}
-                        onClick={() => {
-                          setProvider(p);
-                          setError(null);
-                        }}
-                      >
-                        <span className={`ai-status-dot ${ready ? 'ready' : ''}`} />
-                        {getProviderDisplayName(p)}
-                      </button>
-                    );
-                  })}
-                </div>
                 <button
                   type="button"
                   className="icon-btn-sm"
                   style={{ width: 24, height: 24 }}
-                  title="Impostazioni AI (Groq / Gemini)"
+                  title="Impostazioni AI (Testi & Audio/Video)"
                   onClick={openAiSettings}
                 >
                   <Settings size={13} />
@@ -392,27 +381,6 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
             </div>
 
             <div className="ai-popover-body">
-              {!providerReady && (
-                <div className="ai-setup-callout">
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
-                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
-                      Inserisci la tua API Key gratuita per{' '}
-                      <strong>{getProviderDisplayName(provider)}</strong> nelle Impostazioni.
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    className="pill-btn primary"
-                    style={{ height: 26, fontSize: 11.5, alignSelf: 'flex-start' }}
-                    onClick={openAiSettings}
-                  >
-                    <Settings size={11} />
-                    Configura {getProviderDisplayName(provider)}
-                  </button>
-                </div>
-              )}
-
               {loading ? (
                 <div className="ai-loading-box">
                   <RefreshCw size={14} className="spin" />
@@ -483,7 +451,54 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                 </div>
               ) : (
                 <>
-                  <div className="ai-popover-section-label">Testo</div>
+                  {/* TEXT SECTION */}
+                  <div className="ai-popover-section-head">
+                    <span className="ai-popover-section-label">Testo</span>
+                    <div className="ai-mini-segmented" role="radiogroup" aria-label="Provider AI per Testo">
+                      {(['groq', 'gemini'] as AiProvider[]).map((p) => {
+                        const ready = isAiProviderReady(config, p, workerAiStatus);
+                        return (
+                          <button
+                            key={p}
+                            type="button"
+                            role="radio"
+                            aria-checked={provider === p}
+                            className={`ai-mini-seg-btn ${provider === p ? 'active' : ''}`}
+                            title={`Testo · ${getProviderDisplayName(p)} (${getActiveModelName(config, p)})`}
+                            onClick={() => {
+                              setProvider(p);
+                              setError(null);
+                            }}
+                          >
+                            <span className={`ai-status-dot ${ready ? 'ready' : ''}`} />
+                            {getProviderDisplayName(p)}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {!providerReady && (
+                    <div className="ai-setup-callout">
+                      <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
+                        <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
+                        <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>
+                          Inserisci la tua API Key gratuita per{' '}
+                          <strong>{getProviderDisplayName(provider)}</strong> nelle Impostazioni.
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        className="pill-btn primary"
+                        style={{ height: 26, fontSize: 11.5, alignSelf: 'flex-start' }}
+                        onClick={openAiSettings}
+                      >
+                        <Settings size={11} />
+                        Configura {getProviderDisplayName(provider)}
+                      </button>
+                    </div>
+                  )}
+
                   {/* Uniform M3 action list — NO option pre-selected */}
                   <div className="ai-popover-actions" role="menu">
                     {AI_ACTIONS.map((act) => {
@@ -544,9 +559,67 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                     </button>
                   </form>
 
-                  {/* Video / Audio section */}
+                  <div className="ai-popover-foot">
+                    {(() => {
+                      const hasThinking = doesModelSupportThinking(provider, activeModel);
+                      const lvl =
+                        provider === 'groq'
+                          ? config.groqThinkingLevel
+                          : config.geminiThinkingLevel;
+                      const lvlLabel = getGeminiThinkingLabel(lvl);
+                      const modelDesc = hasThinking ? `${activeModel} · ${lvlLabel}` : activeModel;
+                      return (
+                        <span
+                          className="ai-model-inline"
+                          style={{ maxWidth: 235 }}
+                          title={`Modello testo: ${getProviderDisplayName(provider)} · ${modelDesc}`}
+                        >
+                          <span className="ai-model-tag-prefix">Testo:</span>
+                          {modelDesc}
+                        </span>
+                      );
+                    })()}
+                    <button
+                      type="button"
+                      className="ai-copilot-copy-btn"
+                      disabled={!sourceText.trim()}
+                      onClick={handleCopyForCopilot}
+                      title="Copia prompt e testo negli appunti"
+                    >
+                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
+                      {copiedPrompt ? 'Copiato!' : 'Copia'}
+                    </button>
+                  </div>
+
+                  {/* VIDEO / AUDIO SECTION */}
                   <div className="ai-popover-media-section">
-                    <div className="ai-popover-section-label">Video / Audio</div>
+                    <div className="ai-popover-section-head">
+                      <span className="ai-popover-section-label">Video / Audio</span>
+                      <div
+                        className="ai-mini-segmented"
+                        role="radiogroup"
+                        aria-label="Provider AI per Video e Audio"
+                      >
+                        {(['groq', 'gemini'] as AiProvider[]).map((p) => {
+                          const ready = isAiProviderReady(config, p, workerAiStatus);
+                          return (
+                            <button
+                              key={p}
+                              type="button"
+                              role="radio"
+                              aria-checked={audioProvider === p}
+                              className={`ai-mini-seg-btn ${audioProvider === p ? 'active' : ''}`}
+                              title={`Audio/Video · ${getProviderDisplayName(p)} (${getActiveAudioModelName(config, p)})`}
+                              onClick={() => setAudioProvider(p)}
+                            >
+                              <span className={`ai-status-dot ${ready ? 'ready' : ''}`} />
+                              {getProviderDisplayName(p)}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    </div>
+
                     <button
                       type="button"
                       role="menuitem"
@@ -566,39 +639,22 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                         </span>
                       </span>
                     </button>
-                  </div>
 
-                  <div className="ai-popover-foot">
-                    {(() => {
-                      const hasThinking = doesModelSupportThinking(provider, activeModel);
-                      const lvl =
-                        provider === 'groq'
-                          ? config.groqThinkingLevel
-                          : config.geminiThinkingLevel;
-                      const lvlLabel = getGeminiThinkingLabel(lvl);
-                      return (
-                        <span
-                          className="ai-model-inline"
-                          title={
-                            hasThinking
-                              ? `Modello attivo: ${activeModel} · Ragionamento: ${lvlLabel}`
-                              : `Modello attivo: ${activeModel}`
-                          }
-                        >
-                          {hasThinking ? `${activeModel} · ${lvlLabel}` : activeModel}
-                        </span>
-                      );
-                    })()}
-                    <button
-                      type="button"
-                      className="ai-copilot-copy-btn"
-                      disabled={!sourceText.trim()}
-                      onClick={handleCopyForCopilot}
-                      title="Copia prompt e testo negli appunti"
-                    >
-                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
-                      {copiedPrompt ? 'Copiato!' : 'Copia'}
-                    </button>
+                    <div className="ai-popover-foot" style={{ paddingTop: 0 }}>
+                      {(() => {
+                        const audioModel = getActiveAudioModelName(config, audioProvider);
+                        return (
+                          <span
+                            className="ai-model-inline"
+                            style={{ maxWidth: '100%' }}
+                            title={`Modello Audio/Video: ${getProviderDisplayName(audioProvider)} · ${audioModel}`}
+                          >
+                            <span className="ai-model-tag-prefix">Audio/Video:</span>
+                            {audioModel}
+                          </span>
+                        );
+                      })()}
+                    </div>
                   </div>
                 </>
               )}
@@ -615,6 +671,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
 
       <AudioTranscribeModal
         open={transcribeOpen}
+        initialProvider={audioProvider}
         onApplyHtml={onApplyHtml}
         onClose={() => setTranscribeOpen(false)}
       />

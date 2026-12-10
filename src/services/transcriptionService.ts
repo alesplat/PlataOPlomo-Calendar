@@ -1,6 +1,7 @@
 import {
   buildGeminiThinkingConfig,
-  getActiveModelName,
+  DEFAULT_GROQ_AUDIO_MODEL,
+  getActiveAudioModelName,
   getProviderDisplayName,
   resolveAiWorkerUrl,
   runAiTransform,
@@ -387,13 +388,14 @@ function buildGeminiTranscriptionPrompt(
 async function transcribeChunkWithGroq(
   chunk: ExtractedAudioChunk,
   apiKey: string,
+  groqAudioModel: string,
   language: TranscriptionLanguage,
   previousTail: string,
   signal?: AbortSignal
 ): Promise<string> {
   const form = new FormData();
   form.append('file', chunk.blob, chunk.filename);
-  form.append('model', GROQ_WHISPER_MODEL);
+  form.append('model', groqAudioModel || DEFAULT_GROQ_AUDIO_MODEL);
   form.append('response_format', 'json');
   form.append('temperature', '0');
   if (language !== 'auto') {
@@ -457,7 +459,7 @@ async function transcribeChunkWithGemini(
   previousTail: string,
   signal?: AbortSignal
 ): Promise<{ text: string; modelUsed: string }> {
-  const targetModel = getActiveModelName(config, 'gemini') || 'gemini-2.5-flash';
+  const targetModel = getActiveAudioModelName(config, 'gemini') || 'gemini-2.5-flash';
   const promptText = buildGeminiTranscriptionPrompt(
     language,
     previousTail,
@@ -588,8 +590,8 @@ export async function transcribeMediaFile(
   const { chunks, totalDurationSec } = extracted;
   const providerLabel = getProviderDisplayName(provider);
   const chunkTexts: string[] = [];
-  let modelUsed =
-    provider === 'groq' ? GROQ_WHISPER_MODEL : getActiveModelName(config, 'gemini');
+  const groqAudioModel = getActiveAudioModelName(config, 'groq');
+  let modelUsed = getActiveAudioModelName(config, provider);
 
   const transcribeSpan = outputMode === 'summary' ? 44 : 62;
 
@@ -620,6 +622,7 @@ export async function transcribeMediaFile(
           transcribeChunkWithGroq(
             chunk,
             config.groqApiKey,
+            groqAudioModel,
             language,
             previousTail,
             signal

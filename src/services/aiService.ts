@@ -12,14 +12,31 @@ export interface AiConfig {
   audioProvider: AiProvider;
   groqApiKey: string;
   groqModel: string;
+  groqAudioModel: string;
   groqThinkingLevel: GeminiThinkingLevel;
   geminiApiKey: string;
   geminiModel: string;
+  geminiAudioModel: string;
   geminiThinkingLevel: GeminiThinkingLevel;
 }
 
 export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
+export const DEFAULT_GEMINI_AUDIO_MODEL = 'gemini-2.5-flash';
+export const DEFAULT_GROQ_AUDIO_MODEL = 'whisper-large-v3-turbo';
 export const DEFAULT_GEMINI_THINKING_LEVEL: GeminiThinkingLevel = 'low';
+
+export const GROQ_AUDIO_MODELS: AiModelOption[] = [
+  {
+    value: 'whisper-large-v3-turbo',
+    label: 'Whisper Large v3 Turbo (Consigliato · Veloce)',
+    supportsThinking: false,
+  },
+  {
+    value: 'whisper-large-v3',
+    label: 'Whisper Large v3 (Massima precisione)',
+    supportsThinking: false,
+  },
+];
 
 export const GEMINI_THINKING_LEVELS: Array<{
   value: GeminiThinkingLevel;
@@ -359,9 +376,11 @@ export function getDefaultAiConfig(): AiConfig {
     audioProvider: 'groq',
     groqApiKey: '',
     groqModel: 'llama-3.3-70b-versatile',
+    groqAudioModel: DEFAULT_GROQ_AUDIO_MODEL,
     groqThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
     geminiApiKey: '',
     geminiModel: DEFAULT_GEMINI_MODEL,
+    geminiAudioModel: DEFAULT_GEMINI_AUDIO_MODEL,
     geminiThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
   };
 }
@@ -381,6 +400,10 @@ export function loadAiConfig(): AiConfig {
       parsed.audioProvider === 'gemini' || parsed.audioProvider === 'groq'
         ? parsed.audioProvider
         : defaults.audioProvider;
+    const geminiModel =
+      typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
+        ? parsed.geminiModel.trim()
+        : defaults.geminiModel;
     return {
       provider,
       audioProvider,
@@ -389,13 +412,18 @@ export function loadAiConfig(): AiConfig {
         typeof parsed.groqModel === 'string' && parsed.groqModel.trim()
           ? parsed.groqModel.trim()
           : defaults.groqModel,
+      groqAudioModel:
+        typeof parsed.groqAudioModel === 'string' && parsed.groqAudioModel.trim()
+          ? parsed.groqAudioModel.trim()
+          : defaults.groqAudioModel,
       groqThinkingLevel: normalizeThinkingLevel(parsed.groqThinkingLevel),
       geminiApiKey:
         typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : defaults.geminiApiKey,
-      geminiModel:
-        typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
-          ? parsed.geminiModel.trim()
-          : defaults.geminiModel,
+      geminiModel,
+      geminiAudioModel:
+        typeof parsed.geminiAudioModel === 'string' && parsed.geminiAudioModel.trim()
+          ? parsed.geminiAudioModel.trim()
+          : geminiModel || defaults.geminiAudioModel,
       geminiThinkingLevel: normalizeThinkingLevel(parsed.geminiThinkingLevel),
     };
   } catch {
@@ -409,9 +437,11 @@ export function saveAiConfig(cfg: AiConfig): AiConfig {
     audioProvider: cfg.audioProvider === 'gemini' ? 'gemini' : 'groq',
     groqApiKey: cfg.groqApiKey.trim(),
     groqModel: cfg.groqModel.trim() || 'llama-3.3-70b-versatile',
+    groqAudioModel: cfg.groqAudioModel.trim() || DEFAULT_GROQ_AUDIO_MODEL,
     groqThinkingLevel: normalizeThinkingLevel(cfg.groqThinkingLevel),
     geminiApiKey: cfg.geminiApiKey.trim(),
     geminiModel: cfg.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
+    geminiAudioModel: cfg.geminiAudioModel.trim() || DEFAULT_GEMINI_AUDIO_MODEL,
     geminiThinkingLevel: normalizeThinkingLevel(cfg.geminiThinkingLevel),
   };
   if (typeof window !== 'undefined') {
@@ -441,6 +471,15 @@ export function getProviderDisplayName(provider: AiProvider): string {
 
 export function getActiveModelName(cfg: AiConfig, provider: AiProvider = cfg.provider): string {
   return provider === 'groq' ? cfg.groqModel : cfg.geminiModel;
+}
+
+export function getActiveAudioModelName(
+  cfg: AiConfig,
+  provider: AiProvider = cfg.audioProvider
+): string {
+  return provider === 'groq'
+    ? cfg.groqAudioModel || DEFAULT_GROQ_AUDIO_MODEL
+    : cfg.geminiAudioModel || cfg.geminiModel || DEFAULT_GEMINI_AUDIO_MODEL;
 }
 
 export function htmlToPlainText(html: string): string {
