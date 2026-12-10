@@ -3865,8 +3865,8 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             Motore predefinito per Audio &amp; Video
                           </div>
                           <div className="settings-row-desc">
-                            Usato per trascrivere o riassumere video, file audio e registrazioni
-                            vocali (indipendente dal motore dei testi)
+                            Usato per trascrivere video, file audio e registrazioni vocali
+                            (indipendente dal motore dei testi)
                           </div>
                         </div>
                       </div>

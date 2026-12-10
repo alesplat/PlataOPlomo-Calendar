@@ -15,13 +15,12 @@ import {
   Send,
   Settings,
   Sparkles,
-  SpellCheck,
+  AlignLeft,
   Wand2,
 } from 'lucide-react';
 import {
   AI_ACTIONS,
   WORD_AI_ACTIONS,
-  buildCopilotPrompt,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
   getActiveModelName,
@@ -145,7 +144,6 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
 
   const [menuCoords, setMenuCoords] = useState<{
@@ -520,18 +518,6 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     setLiveSelection(null);
   };
 
-  const handleCopyPrompt = async () => {
-    if (!lockedSelection) return;
-    const prompt = buildCopilotPrompt(selectedAction, lockedSelection.text, customPrompt);
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopiedPrompt(true);
-      setTimeout(() => setCopiedPrompt(false), 1800);
-    } catch {
-      setError('Impossibile copiare negli appunti.');
-    }
-  };
-
   const handleCopyResult = async () => {
     if (!resultMarkdown) return;
     try {
@@ -889,8 +875,8 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                       const actionIcon =
                         act.id === 'rewrite' ? (
                           <Wand2 size={14} />
-                        ) : act.id === 'grammar' ? (
-                          <SpellCheck size={14} />
+                        ) : act.id === 'summarize_text' ? (
+                          <AlignLeft size={14} />
                         ) : act.id === 'summarize' ? (
                           <List size={14} />
                         ) : (
@@ -963,15 +949,6 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
                         </span>
                       );
                     })()}
-                    <button
-                      type="button"
-                      className="ai-copilot-copy-btn"
-                      onClick={handleCopyPrompt}
-                      title="Copia prompt e testo selezionato"
-                    >
-                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
-                      {copiedPrompt ? 'Copiato!' : 'Copia'}
-                    </button>
                   </div>
                 </>
               )}

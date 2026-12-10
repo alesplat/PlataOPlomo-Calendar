@@ -8,7 +8,7 @@ import {
   Copy,
   CornerDownRight,
   Wand2,
-  SpellCheck,
+  AlignLeft,
   List,
   ListChecks,
   Send,
@@ -19,7 +19,6 @@ import {
 import { AudioTranscribeModal } from './AudioTranscribeModal';
 import {
   AI_ACTIONS,
-  buildCopilotPrompt,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
   getActiveAudioModelName,
@@ -71,7 +70,6 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
-  const [copiedPrompt, setCopiedPrompt] = useState(false);
   const [copiedResult, setCopiedResult] = useState(false);
 
   const [coords, setCoords] = useState<{
@@ -275,17 +273,6 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
       setError(err instanceof Error ? err.message : String(err));
     } finally {
       setLoading(false);
-    }
-  };
-
-  const handleCopyForCopilot = async () => {
-    const prompt = buildCopilotPrompt(selectedAction, sourceText, customPrompt);
-    try {
-      await navigator.clipboard.writeText(prompt);
-      setCopiedPrompt(true);
-      setTimeout(() => setCopiedPrompt(false), 1800);
-    } catch {
-      setError('Impossibile copiare negli appunti.');
     }
   };
 
@@ -505,8 +492,8 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                       const actionIcon =
                         act.id === 'rewrite' ? (
                           <Wand2 size={14} />
-                        ) : act.id === 'grammar' ? (
-                          <SpellCheck size={14} />
+                        ) : act.id === 'summarize_text' ? (
+                          <AlignLeft size={14} />
                         ) : act.id === 'summarize' ? (
                           <List size={14} />
                         ) : (
@@ -571,7 +558,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                       return (
                         <span
                           className="ai-model-inline"
-                          style={{ maxWidth: 235 }}
+                          style={{ maxWidth: '100%' }}
                           title={`Modello testo: ${getProviderDisplayName(provider)} · ${modelDesc}`}
                         >
                           <span className="ai-model-tag-prefix">Testo:</span>
@@ -579,16 +566,6 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                         </span>
                       );
                     })()}
-                    <button
-                      type="button"
-                      className="ai-copilot-copy-btn"
-                      disabled={!sourceText.trim()}
-                      onClick={handleCopyForCopilot}
-                      title="Copia prompt e testo negli appunti"
-                    >
-                      {copiedPrompt ? <Check size={12} /> : <Copy size={12} />}
-                      {copiedPrompt ? 'Copiato!' : 'Copia'}
-                    </button>
                   </div>
 
                   {/* VIDEO / AUDIO SECTION */}
@@ -635,7 +612,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
                       <span className="ai-popover-action-text">
                         <span className="ai-popover-action-label">Aggiungi video/audio</span>
                         <span className="ai-popover-action-desc">
-                          Trascrivi o riassumi un file o il microfono
+                          Trascrivi un file o il microfono
                         </span>
                       </span>
                     </button>

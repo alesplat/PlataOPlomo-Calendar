@@ -30,7 +30,6 @@ import {
 import {
   transcribeMediaFile,
   type TranscriptionLanguage,
-  type TranscriptionOutputMode,
 } from '../services/transcriptionService';
 import { formatDurationSeconds, formatFileSize } from '../utils/audioExtractor';
 
@@ -88,7 +87,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const [isRecording, setIsRecording] = useState(false);
   const [recordingSec, setRecordingSec] = useState(0);
 
-  const [outputMode, setOutputMode] = useState<TranscriptionOutputMode>('transcript');
   const [language, setLanguage] = useState<TranscriptionLanguage>('auto');
 
   const [loading, setLoading] = useState(false);
@@ -96,7 +94,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const [progressPct, setProgressPct] = useState(0);
   const [progressStage, setProgressStage] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [warning, setWarning] = useState<string | null>(null);
 
   const [resultMarkdown, setResultMarkdown] = useState<string | null>(null);
   const [resultMeta, setResultMeta] = useState<{
@@ -145,7 +142,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
       setResultMarkdown(null);
       setResultMeta(null);
       setError(null);
-      setWarning(null);
       setLoading(false);
       setShowInterruptConfirm(false);
       setProgressPct(0);
@@ -317,7 +313,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const handleRunTranscribe = async () => {
     if (!selectedFile || !providerReady || loading) return;
     setError(null);
-    setWarning(null);
     setLoading(true);
     setProgressPct(4);
     setProgressStage('Avvio elaborazione...');
@@ -330,7 +325,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
         file: selectedFile,
         config,
         provider,
-        outputMode,
         language,
         signal: controller.signal,
         onProgress: (pct, label) => {
@@ -339,7 +333,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
         },
       });
       setResultMarkdown(res.markdown);
-      setWarning(res.warning || null);
       setResultMeta({
         durationSec: res.durationSec,
         chunksCount: res.chunksCount,
@@ -348,7 +341,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
       });
     } catch (err) {
       if (err instanceof DOMException && err.name === 'AbortError') {
-        setError('Operazione annullata.');
+        setError('Trascrizione annullata.');
       } else {
         setError(err instanceof Error ? err.message : String(err));
       }
@@ -539,7 +532,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                     onClick={() => {
                       setResultMarkdown(null);
                       setResultMeta(null);
-                      setWarning(null);
                     }}
                   >
                     Nuovo file
@@ -564,15 +556,6 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   </button>
                 </div>
               </div>
-
-              {warning && (
-                <div className="ai-setup-callout" style={{ padding: '8px 10px' }}>
-                  <div style={{ display: 'flex', alignItems: 'flex-start', gap: 7 }}>
-                    <AlertCircle size={14} style={{ flexShrink: 0, marginTop: 1 }} />
-                    <div style={{ fontSize: 11.5, lineHeight: 1.4 }}>{warning}</div>
-                  </div>
-                </div>
-              )}
 
               <div
                 className="ai-result-preview ProseMirror transcribe-result-preview"
@@ -772,51 +755,27 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                 </div>
               )}
 
-              {/* Options row: Output format & Language */}
-              <div className="transcribe-options-grid">
-                <div className="transcribe-option-group">
-                  <span className="transcribe-field-label">Formato risultato</span>
-                  <div className="transcribe-chip-row">
+              {/* Language selector */}
+              <div className="transcribe-option-group">
+                <span className="transcribe-field-label">Lingua parlato</span>
+                <div className="transcribe-chip-row">
+                  {(
+                    [
+                      { id: 'auto', label: 'Auto' },
+                      { id: 'it', label: 'Italiano' },
+                      { id: 'en', label: 'Inglese' },
+                    ] as Array<{ id: TranscriptionLanguage; label: string }>
+                  ).map((lang) => (
                     <button
+                      key={lang.id}
                       type="button"
-                      className={`transcribe-chip ${outputMode === 'transcript' ? 'active' : ''}`}
+                      className={`transcribe-chip ${language === lang.id ? 'active' : ''}`}
                       disabled={loading}
-                      onClick={() => setOutputMode('transcript')}
+                      onClick={() => setLanguage(lang.id)}
                     >
-                      Trascrizione
+                      {lang.label}
                     </button>
-                    <button
-                      type="button"
-                      className={`transcribe-chip ${outputMode === 'summary' ? 'active' : ''}`}
-                      disabled={loading}
-                      onClick={() => setOutputMode('summary')}
-                    >
-                      Riassunto
-                    </button>
-                  </div>
-                </div>
-
-                <div className="transcribe-option-group">
-                  <span className="transcribe-field-label">Lingua parlato</span>
-                  <div className="transcribe-chip-row">
-                    {(
-                      [
-                        { id: 'auto', label: 'Auto' },
-                        { id: 'it', label: 'Italiano' },
-                        { id: 'en', label: 'Inglese' },
-                      ] as Array<{ id: TranscriptionLanguage; label: string }>
-                    ).map((lang) => (
-                      <button
-                        key={lang.id}
-                        type="button"
-                        className={`transcribe-chip ${language === lang.id ? 'active' : ''}`}
-                        disabled={loading}
-                        onClick={() => setLanguage(lang.id)}
-                      >
-                        {lang.label}
-                      </button>
-                    ))}
-                  </div>
+                  ))}
                 </div>
               </div>
 
@@ -826,7 +785,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   <div className="transcribe-progress-head">
                     <span className="transcribe-progress-label">
                       <RefreshCw size={13} className="spin" />
-                      {progressStage || 'Elaborazione in corso...'}
+                      {progressStage || 'Trascrizione in corso...'}
                     </span>
                     <span className="transcribe-progress-pct">{progressPct}%</span>
                   </div>
@@ -867,11 +826,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
                   onClick={handleRunTranscribe}
                 >
                   <Sparkles size={13} />
-                  {loading
-                    ? 'Elaborazione...'
-                    : outputMode === 'summary'
-                      ? 'Genera riassunto'
-                      : 'Genera trascrizione'}
+                  {loading ? 'Trascrizione...' : 'Genera trascrizione'}
                 </button>
               </div>
             </>

@@ -115,7 +115,7 @@ export function buildGeminiThinkingConfig(
 
 export type AiActionId =
   | 'rewrite'
-  | 'grammar'
+  | 'summarize_text'
   | 'summarize'
   | 'todos'
   | 'synonyms'
@@ -138,11 +138,11 @@ export const AI_ACTIONS: AiActionPreset[] = [
       'Riscrivi il testo in modo più chiaro, ordinato e professionale, mantenendo tutte le informazioni, i dettagli e il significato originale.',
   },
   {
-    id: 'grammar',
-    label: 'Correggi grammatica',
-    shortDesc: 'Sistema refusi senza stravolgere',
+    id: 'summarize_text',
+    label: 'Riassumi testo',
+    shortDesc: 'Sintesi discorsiva chiara e concisa',
     instruction:
-      'Correggi esclusivamente ortografia, grammatica, punteggiatura e fluidità delle frasi, mantenendo invariati tono, struttura e contenuti.',
+      'Riassumi il testo in modo chiaro, conciso e ben strutturato in forma discorsiva (brevi paragrafi scorrevoli senza elenchi puntati), conservando tutti i concetti chiave e le informazioni essenziali.',
   },
   {
     id: 'summarize',

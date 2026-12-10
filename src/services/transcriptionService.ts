@@ -4,7 +4,6 @@ import {
   getActiveAudioModelName,
   getProviderDisplayName,
   resolveAiWorkerUrl,
-  runAiTransform,
   type AiConfig,
   type AiProvider,
 } from './aiService';
@@ -15,7 +14,6 @@ import {
   type ExtractedAudioChunk,
 } from '../utils/audioExtractor';
 
-export type TranscriptionOutputMode = 'transcript' | 'summary';
 export type TranscriptionLanguage = 'auto' | 'it' | 'en';
 
 export const GROQ_WHISPER_MODEL = 'whisper-large-v3-turbo';
@@ -24,7 +22,6 @@ export interface TranscribeMediaParams {
   file: File;
   config: AiConfig;
   provider: AiProvider;
-  outputMode: TranscriptionOutputMode;
   language: TranscriptionLanguage;
   signal?: AbortSignal;
   onProgress?: (percent: number, stageLabel: string) => void;
@@ -37,7 +34,6 @@ export interface TranscribeMediaResult {
   chunksCount: number;
   providerUsed: AiProvider;
   modelUsed: string;
-  warning?: string;
 }
 
 const MAX_AUTO_RETRY_WAIT_SEC = 300; // 5 minutes max automatic wait
@@ -189,168 +185,6 @@ async function withRateLimitRetry<T>(params: {
   }
 
   throw new Error(`Limite di richieste ${providerLabel} superato.`);
-}
-
-function splitTextForSummary(text: string, maxChars = 16000): string[] {
-  const clean = text.trim();
-  if (clean.length <= maxChars) return [clean];
-
-  const paragraphs = clean.split(/\n{2,}/);
-  const chunks: string[] = [];
-  let current = '';
-
-  const pushOversized = (block: string) => {
-    let start = 0;
-    while (start < block.length) {
-      let end = Math.min(block.length, start + maxChars);
-      if (end < block.length) {
-        const lastPeriod = block.lastIndexOf('. ', end);
-        const lastSpace = block.lastIndexOf(' ', end);
-        if (lastPeriod > start + maxChars * 0.6) {
-          end = lastPeriod + 1;
-        } else if (lastSpace > start + maxChars * 0.6) {
-          end = lastSpace;
-        }
-      }
-      const part = block.slice(start, end).trim();
-      if (part) chunks.push(part);
-      start = end;
-    }
-  };
-
-  for (const para of paragraphs) {
-    const p = para.trim();
-    if (!p) continue;
-    if (p.length > maxChars) {
-      if (current) {
-        chunks.push(current);
-        current = '';
-      }
-      pushOversized(p);
-      continue;
-    }
-    if (!current) {
-      current = p;
-    } else if (current.length + p.length + 2 <= maxChars) {
-      current = `${current}\n\n${p}`;
-    } else {
-      chunks.push(current);
-      current = p;
-    }
-  }
-  if (current) chunks.push(current);
-  return chunks;
-}
-
-async function summarizeTranscriptInChunks(params: {
-  rawTranscript: string;
-  fileName: string;
-  config: AiConfig;
-  provider: AiProvider;
-  signal?: AbortSignal;
-  onProgress?: (percent: number, stageLabel: string) => void;
-}): Promise<string> {
-  const { rawTranscript, fileName, config, provider, signal, onProgress } = params;
-  const providerLabel = getProviderDisplayName(provider);
-  const segments = splitTextForSummary(rawTranscript, 16000);
-
-  const finalSummaryPrompt = [
-    'Crea un riassunto chiaro, completo e ben strutturato dei contenuti seguenti:',
-    '- Una breve panoramica iniziale (2-4 frasi).',
-    '- Un elenco puntato (- ) con tutti i concetti chiave, gli argomenti trattati e le decisioni emerse.',
-    '- Se ci sono attività, compiti o follow-up da fare, aggiungi una breve sezione finale in formato checklist usando "- [ ] ".',
-    'Scrivi nella stessa lingua del testo originale, senza frasi introduttive generiche.',
-  ].join('\n');
-
-  if (segments.length === 1) {
-    const stageLabel = `Generazione riassunto con ${providerLabel}...`;
-    onProgress?.(86, stageLabel);
-    const out = await withRateLimitRetry({
-      providerLabel,
-      progressPct: 86,
-      stageLabel,
-      signal,
-      onProgress,
-      task: () =>
-        runAiTransform({
-          config,
-          providerOverride: provider,
-          action: 'custom',
-          customPrompt: finalSummaryPrompt,
-          sourceText: segments[0],
-          contextTitle: `Trascrizione: ${fileName}`,
-        }),
-    });
-    return out.trim();
-  }
-
-  // Map-reduce for long recordings (e.g. 1-2h workshops) so every single call stays safely within token/char limits
-  const partialSummaries: string[] = [];
-  for (let i = 0; i < segments.length; i++) {
-    if (signal?.aborted) throw new DOMException('Operazione annullata.', 'AbortError');
-    const pct = 80 + Math.round((i / (segments.length + 1)) * 16);
-    const stageLabel = `Riassunto parte ${i + 1}/${segments.length} con ${providerLabel}...`;
-    onProgress?.(pct, stageLabel);
-    const partPrompt = [
-      `Questa è la parte ${i + 1} di ${segments.length} della trascrizione di "${fileName}".`,
-      'Estrai in modo sintetico ma fedele tutti i concetti chiave, dettagli tecnici, decisioni ed eventuali attività da fare in elenco puntato (- ).',
-      'Scrivi nella stessa lingua della trascrizione, senza introduzioni superflue.',
-    ].join('\n');
-
-    const partSummary = await withRateLimitRetry({
-      providerLabel,
-      progressPct: pct,
-      stageLabel,
-      signal,
-      onProgress,
-      task: () =>
-        runAiTransform({
-          config,
-          providerOverride: provider,
-          action: 'custom',
-          customPrompt: partPrompt,
-          sourceText: segments[i],
-          contextTitle: `Parte ${i + 1}/${segments.length}: ${fileName}`,
-        }),
-    });
-    if (partSummary.trim()) {
-      partialSummaries.push(`### Parte ${i + 1}\n${partSummary.trim()}`);
-    }
-  }
-
-  if (signal?.aborted) throw new DOMException('Operazione annullata.', 'AbortError');
-  const mergeStageLabel = `Unione riassunto finale con ${providerLabel}...`;
-  onProgress?.(96, mergeStageLabel);
-
-  const mergedPartials = partialSummaries.join('\n\n');
-  // Safety cap if there were dozens of partial summaries
-  const mergeInput =
-    mergedPartials.length > 26000 ? mergedPartials.slice(0, 26000) : mergedPartials;
-
-  const finalSummary = await withRateLimitRetry({
-    providerLabel,
-    progressPct: 96,
-    stageLabel: mergeStageLabel,
-    signal,
-    onProgress,
-    task: () =>
-      runAiTransform({
-        config,
-        providerOverride: provider,
-        action: 'custom',
-        customPrompt: [
-          'Unisci i seguenti riassunti parziali in un UNICO riassunto coerente, ordinato e senza ripetizioni:',
-          '- Una breve panoramica iniziale (2-4 frasi).',
-          '- Un elenco puntato (- ) organizzato per temi con tutti i concetti chiave e le decisioni emerse.',
-          '- Se presenti, una breve checklist finale delle azioni/TODO usando "- [ ] ".',
-          'Scrivi nella stessa lingua del contenuto.',
-        ].join('\n'),
-        sourceText: mergeInput,
-        contextTitle: `Riassunto completo: ${fileName}`,
-      }),
-  });
-
-  return finalSummary.trim();
 }
 
 function buildGeminiTranscriptionPrompt(
@@ -580,7 +414,7 @@ async function transcribeChunkWithGemini(
 export async function transcribeMediaFile(
   params: TranscribeMediaParams
 ): Promise<TranscribeMediaResult> {
-  const { file, config, provider, outputMode, language, signal, onProgress } = params;
+  const { file, config, provider, language, signal, onProgress } = params;
 
   const extracted = await extractAudioChunks(file, {
     signal,
@@ -593,7 +427,7 @@ export async function transcribeMediaFile(
   const groqAudioModel = getActiveAudioModelName(config, 'groq');
   let modelUsed = getActiveAudioModelName(config, provider);
 
-  const transcribeSpan = outputMode === 'summary' ? 44 : 62;
+  const transcribeSpan = 62;
 
   for (let i = 0; i < chunks.length; i++) {
     if (signal?.aborted) {
@@ -655,44 +489,6 @@ export async function transcribeMediaFile(
     throw new Error(
       'Nessun parlato rilevato nella traccia audio. Verifica che il file contenga audio udibile.'
     );
-  }
-
-  if (outputMode === 'summary') {
-    try {
-      const summaryMd = await summarizeTranscriptInChunks({
-        rawTranscript,
-        fileName: file.name || 'Audio/Video',
-        config,
-        provider,
-        signal,
-        onProgress,
-      });
-      onProgress?.(100, 'Riassunto completato!');
-      return {
-        markdown: summaryMd,
-        rawTranscript,
-        durationSec: totalDurationSec,
-        chunksCount: chunks.length,
-        providerUsed: provider,
-        modelUsed,
-      };
-    } catch (err) {
-      if (err instanceof DOMException && err.name === 'AbortError') {
-        throw err;
-      }
-      // Never lose a completed transcription if the summary step fails (e.g. rate limit)
-      const errMsg = err instanceof Error ? err.message : String(err);
-      onProgress?.(100, 'Trascrizione completata (riassunto non riuscito)');
-      return {
-        markdown: rawTranscript,
-        rawTranscript,
-        durationSec: totalDurationSec,
-        chunksCount: chunks.length,
-        providerUsed: provider,
-        modelUsed,
-        warning: `Riassunto non riuscito (${errMsg}). Ti mostro comunque la trascrizione completa così non perdi il risultato.`,
-      };
-    }
   }
 
   onProgress?.(100, 'Trascrizione completata!');
