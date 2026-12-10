@@ -8733,3 +8733,65 @@ body.is-resizing-pane * {
   gap: 8px;
   padding-top: 4px;
 }
+
+.modal-card.transcribe-modal-card {
+  position: relative;
+}
+
+.transcribe-confirm-overlay {
+  position: absolute;
+  inset: 0;
+  z-index: 20;
+  background: rgba(15, 22, 18, 0.42);
+  backdrop-filter: blur(3px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 20px;
+}
+
+.transcribe-confirm-dialog {
+  width: min(390px, 100%);
+  background: var(--surface-sheet);
+  border: 1px solid var(--outline);
+  border-radius: 18px;
+  padding: 18px 20px;
+  box-shadow: var(--shadow-modal);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.transcribe-confirm-title {
+  margin: 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  color: var(--text-primary);
+}
+
+.transcribe-confirm-desc {
+  margin: 0;
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--text-secondary);
+}
+
+.transcribe-confirm-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 6px;
+}
+
+.transcribe-danger-btn {
+  background: var(--danger);
+  color: #ffffff;
+  border-color: transparent;
+}
+
+.transcribe-danger-btn:hover {
+  background: var(--danger);
+  color: #ffffff;
+  filter: brightness(0.92);
+}

@@ -92,6 +92,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const [language, setLanguage] = useState<TranscriptionLanguage>('auto');
 
   const [loading, setLoading] = useState(false);
+  const [showInterruptConfirm, setShowInterruptConfirm] = useState(false);
   const [progressPct, setProgressPct] = useState(0);
   const [progressStage, setProgressStage] = useState('');
   const [error, setError] = useState<string | null>(null);
@@ -146,6 +147,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
       setError(null);
       setWarning(null);
       setLoading(false);
+      setShowInterruptConfirm(false);
       setProgressPct(0);
       setProgressStage('');
       setDragActive(false);
@@ -180,18 +182,31 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     };
   }, [open, initialProvider]);
 
-  // Escape key closes modal when idle
+  // If transcription finishes while the interrupt prompt is open, automatically dismiss the prompt
+  useEffect(() => {
+    if (!loading && !isRecording && showInterruptConfirm) {
+      setShowInterruptConfirm(false);
+    }
+  }, [loading, isRecording, showInterruptConfirm]);
+
+  // Escape key closes modal or asks for confirmation while transcribing/recording
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (ev: KeyboardEvent) => {
-      if (ev.key === 'Escape' && !loading && !isRecording) {
+      if (ev.key === 'Escape') {
         ev.stopPropagation();
-        onCloseRef.current();
+        if (showInterruptConfirm) {
+          setShowInterruptConfirm(false);
+        } else if (loading || isRecording) {
+          setShowInterruptConfirm(true);
+        } else {
+          onCloseRef.current();
+        }
       }
     };
     document.addEventListener('keydown', onKeyDown);
     return () => document.removeEventListener('keydown', onKeyDown);
-  }, [open, loading, isRecording]);
+  }, [open, loading, isRecording, showInterruptConfirm]);
 
   useEffect(() => {
     return () => {
@@ -376,14 +391,31 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     window.dispatchEvent(new CustomEvent('giorno:open-ai-settings'));
   };
 
+  const requestClose = () => {
+    if (loading || isRecording) {
+      setShowInterruptConfirm(true);
+      return;
+    }
+    stopRecordingCleanup();
+    onClose();
+  };
+
+  const confirmInterruptAndClose = () => {
+    setShowInterruptConfirm(false);
+    abortRef.current?.abort();
+    abortRef.current = null;
+    stopRecordingCleanup();
+    onClose();
+  };
+
   return createPortal(
     <div
       className="modal-overlay transcribe-modal-backdrop"
       data-toolbar-popover="true"
       onMouseDown={(e) => {
         e.stopPropagation();
-        if (e.target === e.currentTarget && !loading && !isRecording) {
-          onClose();
+        if (e.target === e.currentTarget) {
+          requestClose();
         }
       }}
     >
@@ -413,11 +445,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
             className="icon-btn-sm"
             title="Chiudi"
             aria-label="Chiudi finestra trascrizione"
-            disabled={loading}
-            onClick={() => {
-              stopRecordingCleanup();
-              onClose();
-            }}
+            onClick={requestClose}
           >
             <X size={15} />
           </button>
@@ -858,6 +886,49 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
             </div>
           )}
         </div>
+
+        {/* Non-blocking interrupt confirmation overlay — transcription keeps running underneath */}
+        {showInterruptConfirm && (
+          <div
+            className="transcribe-confirm-overlay"
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Conferma interruzione operazione"
+            onMouseDown={(e) => e.stopPropagation()}
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="transcribe-confirm-dialog">
+              <h4 className="transcribe-confirm-title">
+                {isRecording
+                  ? 'Interrompere la registrazione?'
+                  : 'Interrompere l’elaborazione in corso?'}
+              </h4>
+              <p className="transcribe-confirm-desc">
+                {isRecording
+                  ? 'Se chiudi ora, la registrazione in corso verrà scartata. Nel frattempo la registrazione sta continuando.'
+                  : `L’operazione sta continuando in background (${progressPct}%${
+                      progressStage ? ` · ${progressStage}` : ''
+                    }). Se confermi, l’elaborazione verrà annullata e dovrai riavviarla.`}
+              </p>
+              <div className="transcribe-confirm-actions">
+                <button
+                  type="button"
+                  className="pill-btn"
+                  onClick={() => setShowInterruptConfirm(false)}
+                >
+                  Continua
+                </button>
+                <button
+                  type="button"
+                  className="pill-btn transcribe-danger-btn"
+                  onClick={confirmInterruptAndClose}
+                >
+                  Interrompi e chiudi
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
       </div>
     </div>,
     document.body
