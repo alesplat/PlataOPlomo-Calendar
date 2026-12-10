@@ -786,7 +786,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
 
             <button
               type="button"
-              className="icon-btn-sm"
+              className="icon-btn-sm trash-hover-danger"
               title="Sposta nota nel Cestino"
               onClick={() => {
                 setIsFullscreen(false);

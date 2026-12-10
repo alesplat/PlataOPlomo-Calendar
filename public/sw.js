@@ -1,4 +1,4 @@
-const CACHE_NAME = 'giorno-pwa-v99';
+const CACHE_NAME = 'giorno-pwa-v100';
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

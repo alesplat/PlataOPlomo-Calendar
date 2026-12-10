@@ -123,7 +123,15 @@ export const Sidebar: React.FC<SidebarProps> = ({
       if (showSortMenu && sortMenuRef.current && !sortMenuRef.current.contains(target)) {
         setShowSortMenu(false);
       }
-      if (colorMenuSectionId && colorMenuRef.current && !colorMenuRef.current.contains(target)) {
+      if (
+        colorMenuSectionId &&
+        colorMenuRef.current &&
+        !colorMenuRef.current.contains(target) &&
+        !(
+          target instanceof Element &&
+          target.closest(`[data-section-menu-trigger="${colorMenuSectionId}"]`)
+        )
+      ) {
         setColorMenuSectionId(null);
       }
       if (showExportMenu && exportMenuRef.current && !exportMenuRef.current.contains(target)) {
@@ -285,7 +293,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
                           {environments.length > 1 && (
                             <button
                               type="button"
-                              className="icon-btn-sm"
+                              className="icon-btn-sm trash-hover-danger"
                               title={`Elimina «${env.name}»`}
                               aria-label={`Elimina ambiente ${env.name}`}
                               onClick={(e) => {
@@ -579,9 +587,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               {isPinned ? (
                 <button
                   type="button"
+                  data-section-menu-trigger={section.id}
                   className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
                   title="Cambia colore sezione"
                   aria-label={`Cambia colore per ${section.name}`}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation();
                     setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));
@@ -592,9 +602,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
               ) : (
                 <button
                   type="button"
+                  data-section-menu-trigger={section.id}
                   className={`section-color-btn ${colorMenuSectionId === section.id ? 'open' : ''}`}
                   title="Opzioni sezione (rinomina, colore, cestino)"
                   aria-label={`Opzioni per ${section.name}`}
+                  onMouseDown={(e) => e.preventDefault()}
                   onClick={(e) => {
                     e.stopPropagation();
                     setColorMenuSectionId((cur) => (cur === section.id ? null : section.id));

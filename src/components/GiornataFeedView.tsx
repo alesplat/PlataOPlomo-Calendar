@@ -830,7 +830,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
         {/* 3. Trash */}
         <button
           type="button"
-          className="icon-btn-sm"
+          className="icon-btn-sm trash-hover-danger"
           title="Sposta nel Cestino"
           onClick={() => {
             setMenu(null);

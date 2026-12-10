@@ -668,6 +668,10 @@ body.is-resizing-pane * {
   opacity: 0.8;
 }
 
+.section-item.trash-item:hover svg {
+  color: var(--danger);
+}
+
 .section-item.trash-item.active {
   background: color-mix(in srgb, var(--danger, #c0392b) 14%, var(--surface));
   color: color-mix(in srgb, var(--danger, #c0392b) 85%, var(--text-primary));
@@ -3165,7 +3169,7 @@ body.is-resizing-pane * {
   left: 0;
   right: 0;
   z-index: 60;
-  padding: 10px;
+  padding: 10px 12px;
   border-radius: 14px;
   background: var(--surface-sheet);
   border: 1px solid var(--outline);
@@ -3185,13 +3189,18 @@ body.is-resizing-pane * {
 
 .section-color-grid {
   display: grid;
-  grid-template-columns: repeat(7, 1fr);
-  gap: 6px;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: 5px;
+  padding: 2px;
+  justify-items: center;
+  align-items: center;
 }
 
 .section-color-swatch {
-  width: 20px;
-  height: 20px;
+  width: 100%;
+  max-width: 20px;
+  aspect-ratio: 1 / 1;
+  height: auto;
   border-radius: 999px;
   display: inline-flex;
   align-items: center;
@@ -3228,7 +3237,9 @@ body.is-resizing-pane * {
   opacity: 0.9;
 }
 
-.note-card-delete-btn:hover {
+.note-card-delete-btn:hover,
+.icon-btn-sm.trash-hover-danger:hover,
+.icon-btn-sm:has(svg.lucide-trash-2):hover {
   opacity: 1;
   background: var(--danger-bg);
   color: var(--danger);
