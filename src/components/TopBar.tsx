@@ -12,6 +12,9 @@ interface TopBarProps {
   auth: AuthStatus;
   syncState: 'idle' | 'syncing' | 'synced' | 'error';
   lastSyncedLabel: string | null;
+  needsReconnect: boolean;
+  needsPermission: boolean;
+  pendingSync: boolean;
   onSyncNow: () => void;
   onOpenSearch: () => void;
   onOpenSettings: (tab?: 'preferences' | 'account') => void;
@@ -23,6 +26,9 @@ export const TopBar: React.FC<TopBarProps> = ({
   auth,
   syncState,
   lastSyncedLabel,
+  needsReconnect,
+  needsPermission,
+  pendingSync,
   onSyncNow,
   onOpenSearch,
   onOpenSettings,
@@ -46,15 +52,22 @@ export const TopBar: React.FC<TopBarProps> = ({
         ? 'error'
         : 'online';
 
+  const driveLabel = needsReconnect ? 'Riconnetti Drive'
+    : needsPermission ? 'Autorizza Drive'
+    : pendingSync ? 'Sync in attesa'
+    : syncState === 'error' ? 'Riprova Drive'
+    : 'Drive';
   const driveTitle = !auth.google.connected
     ? 'Accedi a Google Drive'
     : syncState === 'syncing'
       ? 'Sincronizzazione su Google Drive...'
-      : syncState === 'error'
-        ? 'Sincronizzazione sospesa — tocca per riconnettere e sincronizzare ora'
-        : lastSyncedLabel
-          ? `Google Drive sincronizzato (${lastSyncedLabel}) — tocca per sincronizzare ora`
-          : 'Sincronizza ora su Google Drive';
+      : pendingSync
+        ? `Salvato su questo dispositivo · sincronizzazione in attesa. ${driveLabel}`
+        : syncState === 'error'
+          ? driveLabel
+          : lastSyncedLabel
+            ? `Google Drive sincronizzato (${lastSyncedLabel}) — tocca per sincronizzare ora`
+            : 'Sincronizza ora su Google Drive';
 
   return (
     <header className="top-bar">
@@ -110,15 +123,10 @@ export const TopBar: React.FC<TopBarProps> = ({
                 <RefreshCw size={12} className="spin" />
                 <span className="sync-label">Sincronizzazione...</span>
               </>
-            ) : syncState === 'error' ? (
-              <>
-                <Cloud size={13} />
-                <span className="sync-label">Riconnetti Drive</span>
-              </>
             ) : (
               <>
                 <Cloud size={13} />
-                <span className="sync-label">Drive</span>
+                <span className="sync-label">{driveLabel}</span>
               </>
             )}
           </button>

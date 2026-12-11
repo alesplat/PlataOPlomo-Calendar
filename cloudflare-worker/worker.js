@@ -615,18 +615,18 @@ export default {
           readCookie(request, 'giorno_rt');
 
         if (!encryptedToken) {
-          return jsonResponse({ error: 'Nessuna sessione salvata trovata.' }, 401, request, env);
+          return jsonResponse({ code: 'missing_session', error: 'Nessuna sessione salvata trovata.' }, 401, request, env);
         }
 
         let decrypted;
         try {
           decrypted = await decryptPayload(encryptedToken, env.TOKEN_ENCRYPTION_KEY);
         } catch {
-          return jsonResponse({ error: 'Sessione cifrata non valida.' }, 401, request, env);
+          return jsonResponse({ code: 'invalid_session', error: 'Sessione cifrata non valida.' }, 401, request, env);
         }
 
         if (!decrypted?.rt) {
-          return jsonResponse({ error: 'Refresh token mancante.' }, 401, request, env);
+          return jsonResponse({ code: 'missing_session', error: 'Refresh token mancante.' }, 401, request, env);
         }
 
         const params = new URLSearchParams({
@@ -641,15 +641,17 @@ export default {
           headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
           body: params,
         });
-        const tokenData = await tokenRes.json();
+        const tokenData = await tokenRes.json().catch(() => ({}));
         if (!tokenRes.ok || !tokenData.access_token) {
+          const code = tokenData.error;
+          const status = code === 'invalid_grant' ? 401 : tokenRes.ok ? 502 : tokenRes.status;
+          const retryAfter = tokenRes.headers.get('Retry-After');
           return jsonResponse(
-            {
-              error: tokenData.error_description || tokenData.error || 'Rinnovo token scaduto.',
-            },
-            401,
+            { code, error: tokenData.error_description || code || 'Rinnovo token fallito.' },
+            status,
             request,
-            env
+            env,
+            retryAfter ? { 'Retry-After': retryAfter, 'Access-Control-Expose-Headers': 'Retry-After' } : {}
           );
         }
 

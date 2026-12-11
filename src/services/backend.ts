@@ -18,6 +18,7 @@ import type {
 } from '../types';
 import {
   DRIVE_SYNC_FILENAME,
+  DriveSyncError,
   clearStoredWebToken,
   ensureFreshGoogleToken,
   getStoredWebSession,
@@ -39,6 +40,7 @@ import { computeSyncedNotePatches, reconcileSyncedNotes } from '../utils/dateBlo
 
 export {
   DRIVE_SYNC_FILENAME,
+  DriveSyncError,
   isAuthExpiredError,
   isDevWebChannel,
   preloadGoogleIdentityServices,
@@ -613,6 +615,16 @@ function hydrateUiSettingsMirrorIfNeeded(): void {
   }
 }
 
+function updateLocalRevisionFromDirtyStore(): void {
+  // Ensure localRevision starts strictly above any persisted dirty revision
+  let maxPersistedRev = memDirty.uiSettingsRev || 0;
+  for (const r of Object.values(memDirty.sections)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.notes)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.purgedSections)) if (r > maxPersistedRev) maxPersistedRev = r;
+  for (const r of Object.values(memDirty.purgedNotes)) if (r > maxPersistedRev) maxPersistedRev = r;
+  localRevision = Math.max(localRevision, maxPersistedRev + 1);
+}
+
 function hydrateWebStoreIfNeeded(): void {
   hydrateUiSettingsMirrorIfNeeded();
   if (memHydrated || typeof window === 'undefined' || isTauriRuntime()) return;
@@ -621,13 +633,7 @@ function hydrateWebStoreIfNeeded(): void {
   memPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
   memDirty = parseDirtyStore(localStorage.getItem(LS_DIRTY_SYNC));
 
-  // Ensure localRevision starts strictly above any persisted dirty revision
-  let maxPersistedRev = memDirty.uiSettingsRev || 0;
-  for (const r of Object.values(memDirty.sections)) if (r > maxPersistedRev) maxPersistedRev = r;
-  for (const r of Object.values(memDirty.notes)) if (r > maxPersistedRev) maxPersistedRev = r;
-  for (const r of Object.values(memDirty.purgedSections)) if (r > maxPersistedRev) maxPersistedRev = r;
-  for (const r of Object.values(memDirty.purgedNotes)) if (r > maxPersistedRev) maxPersistedRev = r;
-  localRevision = maxPersistedRev + 1;
+  updateLocalRevisionFromDirtyStore();
 
   const storedSections = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
   const storedNotes = parseJsonArray<Note>(localStorage.getItem(LS_NOTES));
@@ -642,12 +648,14 @@ function hydrateWebStoreIfNeeded(): void {
       ev.key !== LS_SECTIONS &&
       ev.key !== LS_NOTES &&
       ev.key !== LS_PURGED &&
+      ev.key !== LS_DIRTY_SYNC &&
       ev.key !== LS_UI_SETTINGS
     ) {
       return;
     }
     memPurged = parsePurgedStore(localStorage.getItem(LS_PURGED));
     memDirty = parseDirtyStore(localStorage.getItem(LS_DIRTY_SYNC));
+    updateLocalRevisionFromDirtyStore();
 
     const extSecs = parseJsonArray<Section>(localStorage.getItem(LS_SECTIONS));
     if (extSecs) {
@@ -1444,12 +1452,20 @@ export const backend = {
     return this.getAuthStatus();
   },
 
-  async reconnectGoogleInteractive(): Promise<AuthStatus> {
+  async reconnectGoogleInteractive(requestConsent = false): Promise<AuthStatus> {
     if (isTauriRuntime()) {
       return invoke<AuthStatus>('login_google');
     }
     const cfg = await this.getOAuthConfig();
-    await webReconnectGoogleInteractive(cfg.googleClientId, cfg.oauthWorkerUrl || '');
+    if (requestConsent) {
+      await webLoginGoogle(cfg.googleClientId, {
+        forceAccountSelect: false,
+        workerUrl: cfg.oauthWorkerUrl || '',
+        requestConsent: true,
+      });
+    } else {
+      await webReconnectGoogleInteractive(cfg.googleClientId, cfg.oauthWorkerUrl || '');
+    }
     return this.getAuthStatus();
   },
 

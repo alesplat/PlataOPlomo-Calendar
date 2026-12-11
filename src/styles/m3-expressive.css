@@ -4200,6 +4200,12 @@ body.is-resizing-pane * {
   flex-shrink: 0;
 }
 
+.sync-waiting-banner {
+  background: var(--surface-container-low);
+  color: var(--text-primary);
+  border-color: var(--outline-subtle);
+}
+
 .sync-reauth-banner-text {
   display: flex;
   align-items: center;

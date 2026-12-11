@@ -34,6 +34,56 @@ export function isAuthExpiredError(err: unknown): boolean {
   return msg.includes(AUTH_EXPIRED_PREFIX);
 }
 
+export class DriveSyncError extends Error {
+  constructor(
+    public readonly kind: 'temporary' | 'permission' | 'request',
+    message: string,
+    public readonly retryAfterMs = 0
+  ) {
+    super(message);
+  }
+}
+
+function temporaryDriveError(response?: Response): DriveSyncError {
+  const retryAfter = response?.headers.get('Retry-After');
+  const delay = retryAfter
+    ? (/^\d+$/.test(retryAfter) ? Number(retryAfter) * 1000 : Date.parse(retryAfter) - Date.now())
+    : 0;
+  return new DriveSyncError(
+    'temporary',
+    'Google Drive è temporaneamente indisponibile. La sincronizzazione riprenderà automaticamente.',
+    Number.isFinite(delay) ? Math.max(0, delay) : 0
+  );
+}
+
+async function fetchForDrive(url: string, init?: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch {
+    throw temporaryDriveError();
+  }
+}
+
+async function checkDriveResponse(response: Response, operation: string): Promise<void> {
+  if (response.ok) return;
+  if (response.status === 401) {
+    throw createAuthExpiredError('Sessione Google non valida. Riconnetti Google Drive.');
+  }
+  if ([408, 429].includes(response.status) || response.status >= 500) {
+    throw temporaryDriveError(response);
+  }
+  const body = await response.text().catch(() => '');
+  if (response.status === 403) {
+    if (/rateLimitExceeded|userRateLimitExceeded|sharingRateLimitExceeded/i.test(body)) {
+      throw temporaryDriveError(response);
+    }
+    if (/ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/i.test(body)) {
+      throw new DriveSyncError('permission', 'Autorizzazione Google Drive mancante. Consenti l’accesso a Drive per sincronizzare.');
+    }
+  }
+  throw new DriveSyncError('request', `${operation} fallito (HTTP ${response.status}).`);
+}
+
 const GOOGLE_SCOPES =
   'openid email profile https://www.googleapis.com/auth/drive.appdata https://www.googleapis.com/auth/calendar.readonly';
 
@@ -77,7 +127,7 @@ declare global {
 }
 
 let gisScriptPromise: Promise<void> | null = null;
-let googleRefreshInFlight: Promise<WebToken | null> | null = null;
+let googleRefreshInFlight: Promise<WebToken> | null = null;
 let msRefreshInFlight: Promise<WebToken | null> | null = null;
 
 function loadGisScript(): Promise<void> {
@@ -281,13 +331,12 @@ async function isWorkerHealthy(workerUrl: string, timeoutMs = 2000): Promise<boo
 async function refreshGoogleTokenViaWorker(
   workerUrl: string,
   session: WebToken
-): Promise<WebToken | null> {
+): Promise<WebToken> {
   const base = normalizeWorkerUrl(workerUrl);
-  if (!base) return null;
   const controller = new AbortController();
   const timer = window.setTimeout(() => controller.abort(), 5000);
   try {
-    const res = await fetch(`${base}/oauth/refresh`, {
+    const res = await fetchForDrive(`${base}/oauth/refresh`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       cache: 'no-store',
@@ -296,13 +345,33 @@ async function refreshGoogleTokenViaWorker(
         encrypted_session: session.encryptedSession || undefined,
       }),
     });
-    if (!res.ok) return null;
-    const data = (await res.json()) as {
+    const data = await res.json().catch(() => null) as {
       access_token?: string;
       expires_in?: number;
       encrypted_session?: string | null;
-    };
-    if (!data.access_token) return null;
+      code?: string;
+      error?: string;
+    } | null;
+    if (!res.ok || !data?.access_token) {
+      // Older workers return a description with HTTP 401 instead of an OAuth error code.
+      const legacyError = data?.error || '';
+      if ([408, 429].includes(res.status) || res.status >= 500 ||
+          /temporarily_unavailable|server_error|rate.limit/i.test(legacyError)) {
+        throw temporaryDriveError(res);
+      }
+      if (['invalid_grant', 'missing_session', 'invalid_session'].includes(data?.code || '') ||
+          (res.status === 401 &&
+            /invalid_grant|expired or revoked|token has been (expired|revoked)|nessuna sessione salvata|sessione cifrata non valida|refresh token mancante/i.test(legacyError))) {
+        throw createAuthExpiredError('Sessione Google non valida. Riconnetti Google Drive.');
+      }
+      if (data?.code === 'invalid_scope') {
+        throw new DriveSyncError('permission', 'Autorizzazione Google Drive mancante. Consenti l’accesso a Drive per sincronizzare.');
+      }
+      if (res.ok || (res.status === 401 && !data?.code && !/invalid.client/i.test(legacyError))) {
+        throw temporaryDriveError(res);
+      }
+      throw new DriveSyncError('request', 'Il servizio di accesso Google Drive ha rifiutato il rinnovo.');
+    }
     const nextToken: WebToken = {
       ...session,
       accessToken: data.access_token,
@@ -311,9 +380,6 @@ async function refreshGoogleTokenViaWorker(
     };
     localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
     return nextToken;
-  } catch {
-    workerHealthCache.set(base, { ok: false, checkedAt: Date.now() });
-    return null;
   } finally {
     window.clearTimeout(timer);
   }
@@ -324,46 +390,30 @@ async function refreshGoogleTokenViaWorker(
  * 1. If a Cloudflare OAuth Worker URL is configured, renews via encrypted refresh_token (permanent login).
  * 2. Otherwise falls back to Google Identity Services (prompt: '') using login_hint.
  */
-export async function ensureFreshGoogleToken(
+async function getGoogleDriveToken(
   clientId: string,
-  forceRefresh = false,
-  workerUrl = ''
-): Promise<WebToken | null> {
+  forceRefresh: boolean,
+  workerUrl: string
+): Promise<WebToken> {
   const session = getStoredWebSession('google');
-  if (!session) return null;
-
-  // Still valid with >= 12 minutes of buffer
-  if (!forceRefresh && Date.now() < session.expiresAt - 12 * 60 * 1000) {
-    return session;
-  }
+  if (!session) throw createAuthExpiredError('Sessione Google mancante. Riconnetti Google Drive.');
+  if (!forceRefresh && Date.now() < session.expiresAt - 12 * 60 * 1000) return session;
 
   const normalizedWorker = normalizeWorkerUrl(workerUrl);
-
   if (!clientId.trim() && !normalizedWorker) {
-    return Date.now() < session.expiresAt ? session : null;
+    if (!forceRefresh && Date.now() < session.expiresAt) return session;
+    throw createAuthExpiredError('Sessione Google non rinnovabile. Riconnetti Google Drive.');
   }
 
-  if (googleRefreshInFlight) {
-    return googleRefreshInFlight;
-  }
+  if (!googleRefreshInFlight) {
+    googleRefreshInFlight = (async () => {
+      if (normalizedWorker) return refreshGoogleTokenViaWorker(normalizedWorker, session);
 
-  googleRefreshInFlight = (async (): Promise<WebToken | null> => {
-    try {
-      // 1. Permanent refresh via Cloudflare Worker (works invisibly via fetch, zero popups)
-      if (normalizedWorker) {
-        const workerToken = await refreshGoogleTokenViaWorker(normalizedWorker, session);
-        if (workerToken) return workerToken;
-        // Never flash a surprise GIS popup when the Cloudflare Worker is configured
-        return Date.now() < session.expiresAt ? session : null;
-      }
-
-      if (!clientId.trim()) {
-        return Date.now() < session.expiresAt ? session : null;
-      }
-
-      await loadGisScript();
+      await loadGisScript().catch(() => {
+        throw temporaryDriveError();
+      });
       const oauth2 = window.google?.accounts?.oauth2;
-      if (!oauth2) return Date.now() < session.expiresAt ? session : null;
+      if (!oauth2) throw temporaryDriveError();
 
       const refreshed = await new Promise<{ accessToken: string; expiresIn: number } | null>(
         (resolve) => {
@@ -408,25 +458,56 @@ export async function ensureFreshGoogleToken(
         }
       );
 
-      if (refreshed) {
-        const nextToken: WebToken = {
-          ...session,
-          accessToken: refreshed.accessToken,
-          expiresAt: Date.now() + Math.max(60, refreshed.expiresIn - 60) * 1000,
-        };
-        localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
-        return nextToken;
-      }
-
-      return Date.now() < session.expiresAt ? session : null;
-    } catch {
-      return Date.now() < session.expiresAt ? session : null;
-    } finally {
+      if (!refreshed) throw temporaryDriveError();
+      const nextToken: WebToken = {
+        ...session,
+        accessToken: refreshed.accessToken,
+        expiresAt: Date.now() + Math.max(60, refreshed.expiresIn - 60) * 1000,
+      };
+      localStorage.setItem(LS_GOOGLE_TOKEN, JSON.stringify(nextToken));
+      return nextToken;
+    })().finally(() => {
       googleRefreshInFlight = null;
-    }
-  })();
+    });
+  }
 
-  return googleRefreshInFlight;
+  try {
+    return await googleRefreshInFlight;
+  } catch (error) {
+    if (!forceRefresh && Date.now() < session.expiresAt) return session;
+    throw error;
+  }
+}
+
+// Calendar and proactive refresh callers can continue without a token after a failed renewal.
+export async function ensureFreshGoogleToken(
+  clientId: string,
+  forceRefresh = false,
+  workerUrl = ''
+): Promise<WebToken | null> {
+  return getGoogleDriveToken(clientId, forceRefresh, workerUrl).catch(() => null);
+}
+
+async function createDriveRequester(clientId: string, workerUrl: string) {
+  let token = await getGoogleDriveToken(clientId, false, workerUrl);
+  return async (url: string, operation: string, init?: RequestInit): Promise<Response> => {
+    const send = () => {
+      const headers = new Headers(init?.headers);
+      headers.set('Authorization', `Bearer ${token.accessToken}`);
+      return fetchForDrive(url, { cache: 'no-store', ...init, headers });
+    };
+    const sentToken = token.accessToken;
+    let response = await send();
+    if (response.status === 401) {
+      const stored = getStoredWebToken('google');
+      token = stored && stored.accessToken !== sentToken
+        ? stored
+        : await getGoogleDriveToken(clientId, true, workerUrl);
+      response = await send();
+    }
+    await checkDriveResponse(response, operation);
+    return response;
+  };
 }
 
 export async function ensureFreshMicrosoftToken(
@@ -484,7 +565,7 @@ export async function ensureFreshMicrosoftToken(
 
 export async function webLoginGoogle(
   clientId: string,
-  opts?: { forceAccountSelect?: boolean; loginHint?: string | null; workerUrl?: string }
+  opts?: { forceAccountSelect?: boolean; loginHint?: string | null; workerUrl?: string; requestConsent?: boolean }
 ): Promise<WebToken> {
   if (!clientId.trim()) {
     throw new Error(
@@ -515,6 +596,8 @@ export async function webLoginGoogle(
     params.set('code_challenge', codeChallenge);
     params.set('code_challenge_method', 'S256');
     params.set('prompt', forceSelect || !hint ? 'consent select_account' : 'consent');
+  } else if (opts?.requestConsent) {
+    params.set('prompt', 'consent');
   } else if (forceSelect || !hint) {
     params.set('prompt', 'select_account');
   }
@@ -631,7 +714,7 @@ export async function webReconnectGoogleInteractive(
   const workerBase = normalizeWorkerUrl(workerUrl);
 
   if (workerBase && session) {
-    const renewed = await refreshGoogleTokenViaWorker(workerBase, session);
+    const renewed = await refreshGoogleTokenViaWorker(workerBase, session).catch(() => null);
     if (renewed) return renewed;
     return webLoginGoogle(clientId, {
       forceAccountSelect: false,
@@ -855,32 +938,10 @@ export async function webCheckRemoteDriveModifiedTime(
   googleClientId = '',
   workerUrl = ''
 ): Promise<{ fileId: string | null; modifiedTime: string | null }> {
-  let token = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
-  if (!token) {
-    throw createAuthExpiredError('Sessione Google scaduta. Riconnetti Google Drive.');
-  }
+  const request = await createDriveRequester(googleClientId, workerUrl);
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
   const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&pageSize=5&fields=files(id,modifiedTime)&q=${q}`;
-  let res = await fetch(listUrl, {
-    headers: { Authorization: `Bearer ${token.accessToken}` },
-    cache: 'no-store',
-  });
-  if (res.status === 401 && (googleClientId || workerUrl)) {
-    const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
-    if (renewed) {
-      token = renewed;
-      res = await fetch(listUrl, {
-        headers: { Authorization: `Bearer ${token.accessToken}` },
-        cache: 'no-store',
-      });
-    }
-  }
-  if (res.status === 401 || res.status === 403) {
-    throw createAuthExpiredError('Sessione Google scaduta o non autorizzata.');
-  }
-  if (!res.ok) {
-    throw new Error(`Controllo Google Drive fallito (${res.status})`);
-  }
+  const res = await request(listUrl, 'Controllo Google Drive');
   const data = (await res.json()) as { files?: { id: string; modifiedTime?: string }[] };
   const primary = data.files?.[0];
   return {
@@ -897,44 +958,12 @@ export async function webSyncGoogleDrive(
   mode: DriveSyncMode = 'normal',
   workerUrl = ''
 ): Promise<WebDriveSyncOutcome> {
-  let token = await ensureFreshGoogleToken(googleClientId, false, workerUrl);
-  if (!token) {
-    throw createAuthExpiredError(
-      'Sessione Google scaduta. Riconnetti Google Drive per caricare e salvare i dati online.'
-    );
-  }
-  let headers = { Authorization: `Bearer ${token.accessToken}` };
+  const request = await createDriveRequester(googleClientId, workerUrl);
 
-  // 1. Find all giorno-sync.json files in appDataFolder (ordered newest first, bypassing HTTP cache)
+  // Find snapshots in appDataFolder, newest first.
   const q = encodeURIComponent(`name = '${DRIVE_SYNC_FILENAME}' and trashed = false`);
   const listUrl = `https://www.googleapis.com/drive/v3/files?spaces=appDataFolder&orderBy=modifiedTime%20desc&fields=files(id,name,modifiedTime)&q=${q}`;
-  let listRes = await fetch(listUrl, { headers, cache: 'no-store' });
-  if (listRes.status === 401 && (googleClientId || workerUrl)) {
-    const renewed = await ensureFreshGoogleToken(googleClientId, true, workerUrl);
-    if (renewed) {
-      token = renewed;
-      headers = { Authorization: `Bearer ${token.accessToken}` };
-      listRes = await fetch(listUrl, { headers, cache: 'no-store' });
-    }
-  }
-  if (listRes.status === 401) {
-    throw createAuthExpiredError(
-      'Sessione Google scaduta. Riconnetti Google Drive per sincronizzare i dati.'
-    );
-  }
-  if (!listRes.ok) {
-    const errText = await listRes.text();
-    if (
-      listRes.status === 403 &&
-      (errText.includes('ACCESS_TOKEN_SCOPE_INSUFFICIENT') ||
-        errText.includes('insufficientPermissions'))
-    ) {
-      throw createAuthExpiredError(
-        'Permessi Google Drive mancanti: riconnetti Google e assicurati di spuntare tutte le caselle dei permessi (Google Drive e Google Calendar) nella schermata di consenso.'
-      );
-    }
-    throw new Error(`Errore Google Drive (${listRes.status}): ${errText}`);
-  }
+  const listRes = await request(listUrl, 'Ricerca file su Google Drive');
   const listData = (await listRes.json()) as { files?: { id: string; modifiedTime?: string }[] };
   const files = listData.files || [];
   let fileId = files[0]?.id;
@@ -950,18 +979,15 @@ export async function webSyncGoogleDrive(
   const remotePurgedNoteSet = new Set<string>();
 
   for (const fileEntry of files) {
-    const dlRes = await fetch(
+    const dlRes = await request(
       `https://www.googleapis.com/drive/v3/files/${fileEntry.id}?alt=media`,
-      { headers, cache: 'no-store' }
+      'Download Google Drive'
     );
-    if (dlRes.status === 401) {
-      throw createAuthExpiredError('Sessione Google scaduta durante il download da Drive.');
-    }
-    if (!dlRes.ok) {
-      throw new Error(`Download Google Drive fallito (${dlRes.status}): ${await dlRes.text()}`);
-    }
+    const remoteText = await dlRes.text().catch(() => {
+      throw temporaryDriveError();
+    });
     try {
-      const remote = (await dlRes.json()) as {
+      const remote = JSON.parse(remoteText) as {
         syncedAt?: string;
         sections?: Section[];
         notes?: Note[];
@@ -1180,39 +1206,28 @@ export async function webSyncGoogleDrive(
     });
 
     if (!fileId) {
-      const createRes = await fetch('https://www.googleapis.com/drive/v3/files', {
+      const createRes = await request('https://www.googleapis.com/drive/v3/files', 'Creazione file su Google Drive', {
         method: 'POST',
-        headers: { ...headers, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           name: DRIVE_SYNC_FILENAME,
           parents: ['appDataFolder'],
           mimeType: 'application/json',
         }),
       });
-      if (createRes.status === 401) {
-        throw createAuthExpiredError('Sessione Google scaduta durante la creazione su Drive.');
-      }
-      if (!createRes.ok) {
-        throw new Error(`Creazione file Drive fallita: ${await createRes.text()}`);
-      }
       const created = (await createRes.json()) as { id: string; modifiedTime?: string };
       fileId = created.id;
     }
 
-    const upRes = await fetch(
+    const upRes = await request(
       `https://www.googleapis.com/upload/drive/v3/files/${fileId}?uploadType=media&fields=id,modifiedTime`,
+      'Caricamento su Google Drive',
       {
         method: 'PATCH',
-        headers: { ...headers, 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json' },
         body: snapshot,
       }
     );
-    if (upRes.status === 401) {
-      throw createAuthExpiredError('Sessione Google scaduta durante il salvataggio su Drive.');
-    }
-    if (!upRes.ok) {
-      throw new Error(`Caricamento Drive fallito: ${await upRes.text()}`);
-    }
     try {
       const upMeta = (await upRes.json()) as { id?: string; modifiedTime?: string };
       if (upMeta.modifiedTime) latestModifiedTime = upMeta.modifiedTime;
@@ -1223,9 +1238,8 @@ export async function webSyncGoogleDrive(
     // Clean up any historical duplicate sync files in appDataFolder
     if (duplicateFileIds.length > 0) {
       for (const dupId of duplicateFileIds) {
-        fetch(`https://www.googleapis.com/drive/v3/files/${dupId}`, {
+        request(`https://www.googleapis.com/drive/v3/files/${dupId}`, 'Pulizia duplicati su Google Drive', {
           method: 'DELETE',
-          headers,
         }).catch(() => {});
       }
     }

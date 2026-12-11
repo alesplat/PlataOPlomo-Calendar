@@ -12,6 +12,7 @@ import {
 import { RefreshCw, AlertTriangle, Cloud, LogOut } from 'lucide-react';
 import {
   backend,
+  DriveSyncError,
   DEFAULT_ENVIRONMENT_ID,
   DEFAULT_ENVIRONMENTS,
   isAuthExpiredError,
@@ -153,6 +154,12 @@ interface ToastBannerState {
 
 type CloudBootStage = 'booting' | 'syncing' | 'reauth' | 'network-error' | 'ready';
 
+interface DriveSyncIssue {
+  kind: 'auth' | 'temporary' | 'permission' | 'request';
+  message: string;
+  retryAt: number | null;
+}
+
 export const App: React.FC = () => {
   const initialUi = useMemo(() => backend.getUiSettings(), []);
 
@@ -175,7 +182,6 @@ export const App: React.FC = () => {
   );
   const [cloudBootStage, setCloudBootStage] = useState<CloudBootStage>('booting');
   const [cloudBootError, setCloudBootError] = useState<string | null>(null);
-  const [googleSessionExpired, setGoogleSessionExpired] = useState<boolean>(false);
   const [offlineBypass, setOfflineBypass] = useState<boolean>(
     () => localStorage.getItem(LS_OFFLINE_OK) === '1'
   );
@@ -219,6 +225,8 @@ export const App: React.FC = () => {
   const [authLoading, setAuthLoading] = useState<'google' | 'microsoft' | null>(null);
   const [authError, setAuthError] = useState<string | null>(null);
   const [syncState, setSyncState] = useState<'idle' | 'syncing' | 'synced' | 'error'>('idle');
+  const [driveSyncIssue, setDriveSyncIssue] = useState<DriveSyncIssue | null>(null);
+  const googleSessionExpired = driveSyncIssue?.kind === 'auth';
   const [lastSyncedLabel, setLastSyncedLabel] = useState<string | null>(null);
   const [syncDiagnostics, setSyncDiagnostics] = useState<{
     driveFileId: string;
@@ -588,6 +596,8 @@ export const App: React.FC = () => {
   }, [searchJumpTarget]);
 
   const driveSyncTimerRef = useRef<number | null>(null);
+  const driveSyncIssueRef = useRef<DriveSyncIssue | null>(null);
+  const driveRetryAttemptRef = useRef(0);
   const toastTimerRef = useRef<number | null>(null);
   const isSyncingRef = useRef<boolean>(false);
   const syncQueuedRef = useRef<boolean>(false);
@@ -818,10 +828,40 @@ export const App: React.FC = () => {
     preloadGoogleIdentityServices();
   }, []);
 
+  const clearDriveSyncIssue = useCallback(() => {
+    driveRetryAttemptRef.current = 0;
+    driveSyncIssueRef.current = null;
+    setDriveSyncIssue(null);
+  }, []);
+
+  const reportDriveSyncIssue = useCallback((error: unknown) => {
+    const kind = isAuthExpiredError(error)
+      ? 'auth'
+      : error instanceof DriveSyncError ? error.kind : 'request';
+    const message = kind === 'auth'
+      ? 'Sessione Google scaduta. Riconnetti Google Drive per sincronizzare i dati.'
+      : error instanceof Error ? error.message : String(error);
+    let retryAt: number | null = null;
+    if (kind === 'temporary') {
+      const delay = Math.min(120_000, 5_000 * 2 ** driveRetryAttemptRef.current);
+      driveRetryAttemptRef.current = Math.min(5, driveRetryAttemptRef.current + 1);
+      retryAt = Date.now() + Math.max(delay, error instanceof DriveSyncError ? error.retryAfterMs : 0);
+    }
+    const issue: DriveSyncIssue = { kind, message, retryAt };
+    driveSyncIssueRef.current = issue;
+    setDriveSyncIssue(issue);
+    setSyncState('error');
+    return issue;
+  }, []);
+
   // Single-flight race-free Google Drive sync (100% online-authoritative)
   const runGoogleDriveSync = useCallback(
     async (opts?: { force?: boolean; mode?: DriveSyncMode }): Promise<boolean> => {
       if (!auth.google.connected && !opts?.force) return false;
+      const issue = driveSyncIssueRef.current;
+      if (!opts?.force && issue && (issue.retryAt === null || Date.now() < issue.retryAt)) {
+        return false;
+      }
       if (isSyncingRef.current) {
         syncQueuedRef.current = true;
         return false;
@@ -833,7 +873,7 @@ export const App: React.FC = () => {
         const res = await backend.syncGoogleDrive(opts?.mode || 'normal');
         lastSyncCompletedMsRef.current = Date.now();
         setSyncState('synced');
-        setGoogleSessionExpired(false);
+        clearDriveSyncIssue();
         setAuthError(null);
         setCloudBootError(null);
         setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
@@ -865,31 +905,27 @@ export const App: React.FC = () => {
         });
         return true;
       } catch (err) {
-        setSyncState('error');
-        const msg = err instanceof Error ? err.message : String(err);
-        if (isAuthExpiredError(err)) {
-          setGoogleSessionExpired(true);
-          setAuthError('Sessione Google scaduta. Riconnetti Google Drive per sincronizzare i dati.');
-        } else {
-          setAuthError(msg);
-        }
+        const issue = reportDriveSyncIssue(err);
+        setAuthError(issue.message);
         throw err;
       } finally {
         isSyncingRef.current = false;
         if (syncQueuedRef.current) {
           syncQueuedRef.current = false;
-          driveSyncTimerRef.current = window.setTimeout(() => {
-            runGoogleDriveSync().catch(() => {});
-          }, 400);
+          if (!driveSyncIssueRef.current) {
+            driveSyncTimerRef.current = window.setTimeout(() => {
+              runGoogleDriveSync().catch(() => {});
+            }, 400);
+          }
         }
       }
     },
-    [auth.google.connected, applyUiSettingsToState]
+    [auth.google.connected, applyUiSettingsToState, clearDriveSyncIssue, reportDriveSyncIssue]
   );
 
   const scheduleDriveSync = useCallback(
     (delayMs = 400) => {
-      if (!auth.google.connected) return;
+      if (!auth.google.connected || driveSyncIssueRef.current) return;
       if (driveSyncTimerRef.current) window.clearTimeout(driveSyncTimerRef.current);
       if (isSyncingRef.current) {
         syncQueuedRef.current = true;
@@ -901,6 +937,22 @@ export const App: React.FC = () => {
     },
     [auth.google.connected, runGoogleDriveSync]
   );
+
+  useEffect(() => {
+    const retryAt = driveSyncIssue?.retryAt;
+    if (cloudBootStage !== 'ready' || !auth.google.connected || retryAt == null) return;
+    let timer: number | undefined;
+    const retry = () => {
+      const remaining = retryAt - Date.now();
+      if (remaining > 0) {
+        timer = window.setTimeout(retry, Math.min(remaining, 2_147_483_647));
+      } else {
+        void runGoogleDriveSync().catch(() => {});
+      }
+    };
+    timer = window.setTimeout(retry, Math.min(Math.max(0, retryAt - Date.now()), 2_147_483_647));
+    return () => window.clearTimeout(timer);
+  }, [auth.google.connected, cloudBootStage, driveSyncIssue, runGoogleDriveSync]);
 
   const handleToggleTheme = useCallback(
     (nextTheme: ThemeMode) => {
@@ -1093,7 +1145,7 @@ export const App: React.FC = () => {
             if (cancelled) return;
             lastSyncCompletedMsRef.current = Date.now();
             setSyncState('synced');
-            setGoogleSessionExpired(false);
+            clearDriveSyncIssue();
             setLastSyncedLabel(format(parseISO(res.syncedAt), 'HH:mm:ss'));
             setSyncDiagnostics({
               driveFileId: res.driveFileId,
@@ -1119,11 +1171,14 @@ export const App: React.FC = () => {
             setCloudBootStage('ready');
           } catch (err) {
             if (cancelled) return;
-            if (isAuthExpiredError(err)) {
-              setGoogleSessionExpired(true);
+            const issue = reportDriveSyncIssue(err);
+            if (issue.kind === 'auth') {
               setCloudBootStage('reauth');
+            } else if (issue.kind === 'temporary' || issue.kind === 'permission') {
+              await reloadLocalData();
+              if (!cancelled) setCloudBootStage('ready');
             } else {
-              setCloudBootError(err instanceof Error ? err.message : String(err));
+              setCloudBootError(issue.message);
               setCloudBootStage('network-error');
             }
           }
@@ -1143,7 +1198,7 @@ export const App: React.FC = () => {
     return () => {
       cancelled = true;
     };
-  }, [applyUiSettingsToState, reloadLocalData]);
+  }, [applyUiSettingsToState, clearDriveSyncIssue, reloadLocalData, reportDriveSyncIssue]);
 
   // Cross-tab storage synchronization so multiple open windows never diverge
   useEffect(() => {
@@ -1716,42 +1771,43 @@ export const App: React.FC = () => {
     };
 
     const onUserGestureKeepAlive = () => {
-      backend.proactiveRefreshOnUserGesture();
+      if (!driveSyncIssueRef.current) backend.proactiveRefreshOnUserGesture();
     };
 
-    // Lightweight 15-second watcher: checks remote modifiedTime (no-store) and pulls immediately if changed on another device
-    const pollInterval = window.setInterval(() => {
-      if (document.visibilityState !== 'visible' || isSyncingRef.current || googleSessionExpired) {
-        return;
-      }
+    let stopped = false;
+    let checkingDrive = false;
+    // Check remote metadata only when a sync or a scheduled retry is not already handling Drive.
+    const pollInterval = window.setInterval(async () => {
+      if (stopped || checkingDrive || document.visibilityState !== 'visible' ||
+          isSyncingRef.current || driveSyncIssueRef.current) return;
       if (backend.hasDirtyChanges()) {
-        runGoogleDriveSync().catch(() => {});
+        void runGoogleDriveSync().catch(() => {});
         return;
       }
-      backend
-        .hasRemoteDriveChanged()
-        .then((changed) => {
-          if (changed) {
-            runGoogleDriveSync().catch(() => {});
-          }
-        })
-        .catch((err) => {
-          if (isAuthExpiredError(err)) {
-            setGoogleSessionExpired(true);
-            setSyncState('error');
-          }
-        });
+      const lastSync = lastSyncCompletedMsRef.current;
+      checkingDrive = true;
+      try {
+        const changed = await backend.hasRemoteDriveChanged();
+        if (changed && !stopped) void runGoogleDriveSync().catch(() => {});
+      } catch (err) {
+        if (!stopped && !isSyncingRef.current && !driveSyncIssueRef.current &&
+            lastSync === lastSyncCompletedMsRef.current) {
+          reportDriveSyncIssue(err);
+        }
+      } finally {
+        checkingDrive = false;
+      }
     }, 15000);
 
     // Periodic calendar refresh every 5 minutes while app stays open in foreground
     const calendarPollInterval = window.setInterval(() => {
-      if (document.visibilityState !== 'visible' || googleSessionExpired) return;
+      if (document.visibilityState !== 'visible' || driveSyncIssueRef.current) return;
       refreshCalendarIfStale(4 * 60 * 1000);
     }, 5 * 60 * 1000);
 
     // Background token renewal every 25 minutes
     const tokenInterval = window.setInterval(() => {
-      backend.refreshGoogleSessionIfNeeded().catch(() => {});
+      if (!driveSyncIssueRef.current) backend.refreshGoogleSessionIfNeeded().catch(() => {});
     }, 25 * 60 * 1000);
 
     window.addEventListener('focus', syncImmediatelyOnReturn);
@@ -1765,6 +1821,7 @@ export const App: React.FC = () => {
     document.addEventListener('visibilitychange', flushOnHide);
 
     return () => {
+      stopped = true;
       window.clearInterval(pollInterval);
       window.clearInterval(calendarPollInterval);
       window.clearInterval(tokenInterval);
@@ -1778,7 +1835,7 @@ export const App: React.FC = () => {
       document.removeEventListener('visibilitychange', syncImmediatelyOnReturn);
       document.removeEventListener('visibilitychange', flushOnHide);
     };
-  }, [cloudBootStage, auth.google.connected, googleSessionExpired, runGoogleDriveSync]);
+  }, [cloudBootStage, auth.google.connected, reportDriveSyncIssue, runGoogleDriveSync]);
 
   // Global keyboard shortcuts (Ctrl+K for search)
   useEffect(() => {
@@ -3501,14 +3558,13 @@ export const App: React.FC = () => {
     }
   }, [runGoogleDriveSync]);
 
-  const handleReconnectGoogle = useCallback(async () => {
+  const handleReconnectGoogle = useCallback(async (requestConsent = false) => {
     setAuthError(null);
     setCloudBootError(null);
     setAuthLoading('google');
     try {
-      const st = await backend.reconnectGoogleInteractive();
+      const st = await backend.reconnectGoogleInteractive(requestConsent);
       setAuth(st);
-      setGoogleSessionExpired(false);
       await runGoogleDriveSync({ force: true });
       setCloudBootStage('ready');
     } catch (err) {
@@ -3525,15 +3581,28 @@ export const App: React.FC = () => {
       await runGoogleDriveSync({ force: true });
       setCloudBootStage('ready');
     } catch (err) {
+      const issue = driveSyncIssueRef.current;
       if (isAuthExpiredError(err)) {
-        setGoogleSessionExpired(true);
         setCloudBootStage('reauth');
+      } else if (issue?.kind === 'temporary' || issue?.kind === 'permission') {
+        await reloadLocalData();
+        setCloudBootStage('ready');
       } else {
         setCloudBootError(err instanceof Error ? err.message : String(err));
         setCloudBootStage('network-error');
       }
     }
-  }, [runGoogleDriveSync]);
+  }, [reloadLocalData, runGoogleDriveSync]);
+
+  const handleSyncNow = useCallback(async () => {
+    const kind = driveSyncIssueRef.current?.kind;
+    if (kind === 'auth' || kind === 'permission') {
+      await handleReconnectGoogle(kind === 'permission');
+    } else {
+      setCalendarRefreshTick((t) => t + 1);
+      await runGoogleDriveSync({ force: true }).catch(() => {});
+    }
+  }, [handleReconnectGoogle, runGoogleDriveSync]);
 
   const handleUpdateEventTitleOverrides = useCallback(
     (next: Record<string, string>) => {
@@ -3601,13 +3670,13 @@ export const App: React.FC = () => {
       setIsTrashView(false);
       setShowSettings(false);
       setOfflineBypass(false);
-      setGoogleSessionExpired(false);
+      clearDriveSyncIssue();
       setCloudBootError(null);
       setCloudBootStage('ready');
       setSyncState('idle');
       setLastSyncedLabel(null);
     }
-  }, []);
+  }, [clearDriveSyncIssue]);
 
   if (cloudBootStage === 'booting' || cloudBootStage === 'syncing') {
     return (
@@ -3619,8 +3688,10 @@ export const App: React.FC = () => {
     );
   }
 
+  const hasPendingDriveChanges = auth.google.connected && backend.hasDirtyChanges();
+  const pendingDriveMessage = 'Salvato su questo dispositivo · sincronizzazione in attesa.';
+
   if (cloudBootStage === 'reauth') {
-    const hasPendingLocal = backend.hasDirtyChanges();
     return (
       <div className="cloud-gate-screen" style={accentVars}>
         <div className="cloud-gate-card">
@@ -3632,19 +3703,14 @@ export const App: React.FC = () => {
             Per garantirti sempre la versione online aggiornata (senza mostrare copie in cache
             obsolete), riconnetti il tuo account Google{auth.google.email ? ` (${auth.google.email})` : ''}.
           </p>
-          {hasPendingLocal && (
-            <div className="cloud-gate-notice">
-              Hai modifiche recenti su questo dispositivo pronte per essere salvate online appena
-              riconnetti.
-            </div>
-          )}
+          {hasPendingDriveChanges && <div className="cloud-gate-notice">{pendingDriveMessage}</div>}
           {authError && <div className="cloud-gate-error">{authError}</div>}
           <div className="cloud-gate-actions">
             <button
               type="button"
               className="pill-btn primary cloud-gate-primary-btn"
               disabled={authLoading === 'google'}
-              onClick={handleReconnectGoogle}
+              onClick={() => handleReconnectGoogle()}
             >
               {authLoading === 'google' ? (
                 <>
@@ -3682,6 +3748,7 @@ export const App: React.FC = () => {
             dati.
           </p>
           {cloudBootError && <div className="cloud-gate-error">{cloudBootError}</div>}
+          {hasPendingDriveChanges && <div className="cloud-gate-notice">{pendingDriveMessage}</div>}
           <div className="cloud-gate-actions">
             <button
               type="button"
@@ -3698,7 +3765,7 @@ export const App: React.FC = () => {
                 setSyncState('error');
                 setCloudBootStage('ready');
                 showToast(
-                  'Modalità offline attiva — le modifiche si sincronizzeranno appena torna la connessione'
+                  'Modalità offline attiva · puoi riprovare la sincronizzazione dal pulsante Drive'
                 );
               }}
             >
@@ -3741,19 +3808,10 @@ export const App: React.FC = () => {
         auth={auth}
         syncState={syncState}
         lastSyncedLabel={lastSyncedLabel}
-        onSyncNow={async () => {
-          if (googleSessionExpired) {
-            await handleReconnectGoogle();
-            return;
-          }
-          const ok = await backend.refreshGoogleSessionIfNeeded();
-          if (!ok) {
-            await handleReconnectGoogle();
-          } else {
-            setCalendarRefreshTick((t) => t + 1);
-            await runGoogleDriveSync().catch(() => {});
-          }
-        }}
+        needsReconnect={googleSessionExpired}
+        needsPermission={driveSyncIssue?.kind === 'permission'}
+        pendingSync={hasPendingDriveChanges}
+        onSyncNow={handleSyncNow}
         onOpenSearch={() => setShowSearch(true)}
         onOpenSettings={(tab = 'preferences') => {
           setAuthError(null);
@@ -3765,22 +3823,27 @@ export const App: React.FC = () => {
         onToggleMobileMenu={() => setMobileNavOpen((v) => !v)}
       />
 
-      {auth.google.connected && googleSessionExpired && (
-        <div className="sync-reauth-banner" role="alert">
+      {auth.google.connected && driveSyncIssue && (
+        <div
+          className={`sync-reauth-banner ${driveSyncIssue.kind === 'temporary' ? 'sync-waiting-banner' : ''}`}
+          role="status"
+        >
           <div className="sync-reauth-banner-text">
             <AlertTriangle size={14} style={{ flexShrink: 0 }} />
             <span>
-              Sessione Google Drive scaduta — riconnetti ora per salvare e sincronizzare tutte le
-              modifiche online.
+              {driveSyncIssue.message}
+              {hasPendingDriveChanges && ` ${pendingDriveMessage}`}
             </span>
           </div>
           <button
             type="button"
             className="pill-btn primary"
-            disabled={authLoading === 'google'}
-            onClick={handleReconnectGoogle}
+            disabled={authLoading === 'google' || syncState === 'syncing'}
+            onClick={handleSyncNow}
           >
-            {authLoading === 'google' ? 'Connessione...' : 'Riconnetti ora'}
+            {authLoading === 'google' ? 'Connessione...' :
+              driveSyncIssue.kind === 'auth' ? 'Riconnetti ora' :
+              driveSyncIssue.kind === 'permission' ? 'Autorizza Drive' : 'Riprova ora'}
           </button>
         </div>
       )}
@@ -4076,14 +4139,7 @@ export const App: React.FC = () => {
           onLoginGoogle={handleLoginGoogle}
           onLoginMicrosoft={handleLoginMicrosoft}
           onLogout={handleLogout}
-          onSyncNow={async () => {
-            if (googleSessionExpired) {
-              await handleReconnectGoogle();
-            } else {
-              setCalendarRefreshTick((t) => t + 1);
-              await runGoogleDriveSync().catch(() => {});
-            }
-          }}
+          onSyncNow={handleSyncNow}
           onForcePushToDrive={async () => {
             if (googleSessionExpired) {
               await handleReconnectGoogle();
