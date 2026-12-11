@@ -52,6 +52,28 @@ export function isTauriRuntime(): boolean {
   return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
 }
 
+let desktopDrivePending = false;
+
+async function invokeDrive<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+  try {
+    return await invoke<T>(command, args);
+  } catch (error) {
+    const message = String(error);
+    const temporary = /^MYLIFE_DRIVE_TEMPORARY:(\d+)$/.exec(message);
+    if (temporary) {
+      throw new DriveSyncError(
+        'temporary',
+        'Google Drive è temporaneamente indisponibile. La sincronizzazione riprenderà automaticamente.',
+        Number(temporary[1])
+      );
+    }
+    if (message === 'MYLIFE_DRIVE_PERMISSION') {
+      throw new DriveSyncError('permission', 'Autorizzazione Google Drive mancante. Consenti l’accesso a Drive per sincronizzare.');
+    }
+    throw error;
+  }
+}
+
 let tauriWriteQueue: Promise<unknown> = Promise.resolve();
 
 function enqueueTauriWrite<T>(task: () => Promise<T>): Promise<T> {
@@ -735,8 +757,12 @@ export const backend = {
     };
   },
 
+  markDesktopDrivePending(): void {
+    if (isTauriRuntime()) desktopDrivePending = true;
+  },
+
   hasDirtyChanges(): boolean {
-    if (isTauriRuntime()) return false;
+    if (isTauriRuntime()) return desktopDrivePending;
     hydrateWebStoreIfNeeded();
     return (
       memDirty.uiSettingsRev > 0 ||
@@ -1367,7 +1393,10 @@ export const backend = {
 
   async getAuthStatus(): Promise<AuthStatus> {
     if (isTauriRuntime()) {
-      return invoke<AuthStatus>('get_auth_status');
+      const status = await invoke<AuthStatus>('get_auth_status');
+      desktopDrivePending = status.google.connected &&
+        await invoke<boolean>('has_pending_drive_changes').catch(() => desktopDrivePending);
+      return status;
     }
     const gTok = getStoredWebSession('google');
     const mTok = getStoredWebSession('microsoft');
@@ -1398,14 +1427,9 @@ export const backend = {
 
   async hasRemoteDriveChanged(): Promise<boolean> {
     if (isTauriRuntime()) {
-      try {
-        const mod = await invoke<string | null>('check_remote_drive_modified_time');
-        if (!mod) return false;
-        if (!lastKnownDriveModifiedTime) return true;
-        return mod !== lastKnownDriveModifiedTime;
-      } catch {
-        return false;
-      }
+      const mod = await invokeDrive<string | null>('check_remote_drive_modified_time');
+      if (!mod) return false;
+      return mod !== lastKnownDriveModifiedTime;
     }
     const cfg = await this.getOAuthConfig();
     const meta = await webCheckRemoteDriveModifiedTime(
@@ -1505,7 +1529,10 @@ export const backend = {
   async syncGoogleDrive(mode: DriveSyncMode = 'normal'): Promise<ExtendedSyncResult> {
     if (isTauriRuntime()) {
       return enqueueTauriWrite(async () => {
-        const res = await invoke<SyncResult>('sync_google_drive', { mode });
+        const res = await invokeDrive<SyncResult>('sync_google_drive', { mode }).catch(async (error) => {
+          desktopDrivePending = await invoke<boolean>('has_pending_drive_changes').catch(() => desktopDrivePending);
+          throw error;
+        });
         try {
           const allNotes = await invoke<Note[]>('list_all_notes');
           const { notes: reconciled, changedIds } = reconcileSyncedNotes(allNotes);
@@ -1535,7 +1562,8 @@ export const backend = {
         } catch {
           // ignore
         }
-        return { ...res, uiSettings: memUiSettings };
+        desktopDrivePending = await invoke<boolean>('has_pending_drive_changes').catch(() => desktopDrivePending);
+        return { ...res, dirtyDuringUpload: desktopDrivePending, uiSettings: memUiSettings };
       });
     }
 
@@ -1637,26 +1665,12 @@ export const backend = {
     const includeTeams = activeEnv ? activeEnv.includeTeams !== false : true;
 
     if (isTauriRuntime()) {
-      const [list, authSt] = await Promise.all([
-        invoke<CalendarEvent[]>('fetch_calendar_events', {
-          startIso,
-          endIso,
-          selectedGoogleCalendars: effectiveGoogleCals,
-          includeTeams,
-        }),
-        invoke<AuthStatus>('get_auth_status').catch(() => null),
-      ]);
-      const filtered = includeTeams ? list : list.filter((e) => !e.id.startsWith('teams_'));
-      const gcalIds =
-        authSt?.google.connected && Array.isArray(effectiveGoogleCals)
-          ? effectiveGoogleCals.map((c) => c.id)
-          : [];
-      const teamsOk = Boolean(includeTeams && authSt?.microsoft.connected);
-      return {
-        events: filtered,
-        succeededGoogleCalendarIds: gcalIds,
-        succeededTeams: teamsOk,
-      };
+      return invoke<CalendarFetchResult>('fetch_calendar_events', {
+        startIso,
+        endIso,
+        selectedGoogleCalendars: effectiveGoogleCals,
+        includeTeams,
+      });
     }
     const cfg = await this.getOAuthConfig();
     const res = await webFetchCalendarEventsWithMeta(

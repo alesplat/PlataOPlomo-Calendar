@@ -925,6 +925,7 @@ export const App: React.FC = () => {
 
   const scheduleDriveSync = useCallback(
     (delayMs = 400) => {
+      backend.markDesktopDrivePending();
       if (!auth.google.connected || driveSyncIssueRef.current) return;
       if (driveSyncTimerRef.current) window.clearTimeout(driveSyncTimerRef.current);
       if (isSyncingRef.current) {

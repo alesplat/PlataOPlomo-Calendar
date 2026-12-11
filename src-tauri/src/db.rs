@@ -4,6 +4,7 @@ use crate::models::{
 };
 use chrono::Utc;
 use rusqlite::{params, Connection, OptionalExtension};
+use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -694,6 +695,46 @@ impl Database {
             purged_note_ids,
             ui_settings,
         })
+    }
+
+    pub fn snapshot_fingerprint(snapshot: &SyncSnapshot) -> Result<String, String> {
+        let mut stable = snapshot.clone();
+        stable.synced_at.clear();
+        stable.notes.sort_by(|a, b| a.id.cmp(&b.id));
+        stable.sections.sort_by(|a, b| a.id.cmp(&b.id));
+        stable.purged_note_ids.sort();
+        stable.purged_section_ids.sort();
+        let data = serde_json::to_vec(&stable).map_err(|e| e.to_string())?;
+        Ok(format!("{:x}", Sha256::digest(data)))
+    }
+
+    pub fn remember_drive_snapshot(&self, snapshot: &SyncSnapshot) -> Result<(), String> {
+        let hash = Self::snapshot_fingerprint(snapshot)?;
+        let conn = self.conn.lock().map_err(|e| e.to_string())?;
+        conn.execute(
+            "INSERT INTO oauth_config (key, value) VALUES ('drive_snapshot_hash', ?1)
+             ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+            params![hash],
+        ).map_err(|e| e.to_string())?;
+        Ok(())
+    }
+
+    pub fn has_pending_drive_changes(&self) -> Result<bool, String> {
+        let stored_hash: Option<String> = {
+            let conn = self.conn.lock().map_err(|e| e.to_string())?;
+            conn.query_row(
+                "SELECT value FROM oauth_config WHERE key = 'drive_snapshot_hash'",
+                [],
+                |row| row.get(0),
+            ).optional().map_err(|e| e.to_string())?
+        };
+        let snapshot = self.build_snapshot()?;
+        match stored_hash {
+            Some(hash) => Ok(Self::snapshot_fingerprint(&snapshot)? != hash),
+            None => Ok(!snapshot.notes.is_empty() || snapshot.sections.iter().any(|s| !s.is_default)
+                || snapshot.ui_settings.is_some() || !snapshot.purged_note_ids.is_empty()
+                || !snapshot.purged_section_ids.is_empty()),
+        }
     }
 
     /// Merges remote Google Drive snapshot(s) into local SQLite using last-write-wins by updated_at

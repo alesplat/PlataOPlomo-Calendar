@@ -5,7 +5,7 @@ mod sync;
 
 use db::Database;
 use models::{
-    AuthStatus, CalendarEvent, GoogleCalendarInfo, Note, OAuthConfig, Section,
+    AuthStatus, CalendarFetchResult, GoogleCalendarInfo, Note, OAuthConfig, Section,
     SelectedGoogleCalendar, SyncResult,
 };
 use std::sync::Arc;
@@ -136,6 +136,11 @@ async fn check_remote_drive_modified_time(
 }
 
 #[tauri::command]
+fn has_pending_drive_changes(state: State<'_, AppState>) -> Result<bool, String> {
+    state.db.has_pending_drive_changes()
+}
+
+#[tauri::command]
 async fn sync_google_drive(
     state: State<'_, AppState>,
     mode: Option<String>,
@@ -158,22 +163,22 @@ async fn fetch_calendar_events(
     end_iso: String,
     selected_google_calendars: Option<Vec<SelectedGoogleCalendar>>,
     include_teams: Option<bool>,
-) -> Result<Vec<CalendarEvent>, String> {
-    let mut all_events = Vec::new();
-    let g_events =
+) -> Result<CalendarFetchResult, String> {
+    let (mut all_events, succeeded_google_calendar_ids) =
         sync::fetch_google_calendar_events(&state.db, &start_iso, &end_iso, selected_google_calendars)
             .await?;
-    all_events.extend(g_events);
-    if include_teams.unwrap_or(true) {
-        let m_events = sync::fetch_microsoft_teams_events(&state.db, &start_iso, &end_iso).await?;
-        all_events.extend(m_events);
-    }
+    let (teams_events, succeeded_teams) = if include_teams.unwrap_or(true) {
+        sync::fetch_microsoft_teams_events(&state.db, &start_iso, &end_iso).await?
+    } else {
+        (Vec::new(), false)
+    };
+    all_events.extend(teams_events);
     all_events.sort_by(|a, b| {
         a.date_iso
             .cmp(&b.date_iso)
             .then_with(|| a.start_time.cmp(&b.start_time))
     });
-    Ok(all_events)
+    Ok(CalendarFetchResult { events: all_events, succeeded_google_calendar_ids, succeeded_teams })
 }
 
 #[tauri::command]
@@ -223,6 +228,7 @@ pub fn run() {
             logout_provider,
             check_remote_drive_modified_time,
             sync_google_drive,
+            has_pending_drive_changes,
             list_google_calendars,
             fetch_calendar_events,
             open_external_url

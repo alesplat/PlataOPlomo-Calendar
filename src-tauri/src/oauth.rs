@@ -377,21 +377,29 @@ pub async fn login_microsoft(db: &Database) -> Result<StoredToken, String> {
 }
 
 pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<String, String> {
+    access_token(db, provider, false).await
+}
+
+pub async fn refresh_google_access_token(db: &Database) -> Result<String, String> {
+    access_token(db, "google", true).await
+}
+
+async fn access_token(db: &Database, provider: &str, force: bool) -> Result<String, String> {
     let token = db
         .get_token(provider)?
-        .ok_or_else(|| format!("Account {provider} non connesso."))?;
+        .ok_or_else(|| format!("GIORNO_AUTH_EXPIRED: Account {provider} non connesso."))?;
 
-    if Utc::now().timestamp() < token.expires_at {
+    if !force && Utc::now().timestamp() < token.expires_at {
         return Ok(token.access_token);
     }
 
     let refresh_token = token
         .refresh_token
         .clone()
-        .ok_or_else(|| format!("Sessione {provider} scaduta. Effettua nuovamente l'accesso."))?;
+        .ok_or_else(|| format!("GIORNO_AUTH_EXPIRED: Sessione {provider} scaduta."))?;
 
     let cfg = db.load_oauth_config()?;
-    let client = Client::new();
+    let client = Client::builder().timeout(std::time::Duration::from_secs(20)).build().map_err(|e| e.to_string())?;
 
     if provider == "google" {
         if let Some(encrypted_session) = refresh_token.strip_prefix(WORKER_SESSION_PREFIX) {
@@ -403,12 +411,8 @@ pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<
                 }))
                 .send()
                 .await
-                .map_err(|e| format!("Errore rinnovo token google tramite Worker: {e}"))?;
-
-            if !res.status().is_success() {
-                let text = res.text().await.unwrap_or_default();
-                return Err(format!("Rinnovo token google fallito: {text}"));
-            }
+                .map_err(|_| drive_temporary_error(None))?;
+            let res = check_google_refresh_response(res).await?;
 
             let parsed: WorkerTokenResponse = res.json().await.map_err(|e| e.to_string())?;
             let next_refresh = parsed
@@ -429,7 +433,7 @@ pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<
         }
     }
 
-    let (token_url, mut form) = match provider {
+    let (token_url, form) = match provider {
         "google" => {
             let mut f = vec![
                 ("client_id", resolve_google_client_id(&cfg.google_client_id)),
@@ -458,12 +462,12 @@ pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<
         .form(&form)
         .send()
         .await
-        .map_err(|e| format!("Errore rinnovo token {provider}: {e}"))?;
-
-    if !res.status().is_success() {
-        let text = res.text().await.unwrap_or_default();
-        return Err(format!("Rinnovo token {provider} fallito: {text}"));
-    }
+        .map_err(|_| drive_temporary_error(None))?;
+    let res = if provider == "google" {
+        check_google_refresh_response(res).await?
+    } else {
+        res.error_for_status().map_err(|e| e.to_string())?
+    };
 
     let parsed: OAuthTokenResponse = res.json().await.map_err(|e| e.to_string())?;
     let updated = StoredToken {
@@ -476,6 +480,47 @@ pub async fn ensure_valid_access_token(db: &Database, provider: &str) -> Result<
         user_avatar: token.user_avatar,
     };
     db.save_token(&updated)?;
-    let _ = &mut form;
     Ok(parsed.access_token)
+}
+
+pub(crate) fn drive_temporary_error(response: Option<&reqwest::Response>) -> String {
+    let retry_after_ms = response
+        .and_then(|res| res.headers().get("retry-after"))
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| {
+            value.parse::<u64>().ok().map(|seconds| seconds.saturating_mul(1000)).or_else(|| {
+                chrono::DateTime::parse_from_rfc2822(value).ok().map(|date| {
+                    (date.timestamp_millis() - Utc::now().timestamp_millis()).max(0) as u64
+                })
+            })
+        })
+        .unwrap_or(0);
+    format!("MYLIFE_DRIVE_TEMPORARY:{retry_after_ms}")
+}
+
+async fn check_google_refresh_response(res: reqwest::Response) -> Result<reqwest::Response, String> {
+    let status = res.status().as_u16();
+    if res.status().is_success() {
+        return Ok(res);
+    }
+    let temporary = drive_temporary_error(Some(&res));
+    let body = res.text().await.unwrap_or_default().to_lowercase();
+    if matches!(status, 408 | 429 | 500..=599)
+        || ["temporarily_unavailable", "server_error", "rate limit"].iter().any(|code| body.contains(*code))
+    {
+        return Err(temporary);
+    }
+    if ["invalid_grant", "missing_session", "invalid_session", "expired or revoked",
+        "nessuna sessione salvata", "sessione cifrata non valida", "refresh token mancante"]
+        .iter().any(|code| body.contains(*code))
+    {
+        return Err("GIORNO_AUTH_EXPIRED: Sessione Google non valida.".into());
+    }
+    if body.contains("invalid_scope") {
+        return Err("MYLIFE_DRIVE_PERMISSION".into());
+    }
+    if status == 401 && !body.contains("invalid_client") {
+        return Err(temporary);
+    }
+    Err(format!("Il servizio di accesso Google Drive ha rifiutato il rinnovo (HTTP {status})."))
 }

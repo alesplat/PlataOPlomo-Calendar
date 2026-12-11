@@ -2,7 +2,7 @@ use crate::db::Database;
 use crate::models::{
     CalendarEvent, GoogleCalendarInfo, SelectedGoogleCalendar, SyncResult, SyncSnapshot,
 };
-use crate::oauth::ensure_valid_access_token;
+use crate::oauth::{drive_temporary_error, ensure_valid_access_token, refresh_google_access_token};
 use chrono::{DateTime, Local};
 use reqwest::Client;
 use serde::Deserialize;
@@ -24,192 +24,155 @@ struct DriveFileEntry {
     modified_time: Option<String>,
 }
 
-pub async fn check_remote_drive_modified_time(db: &Database) -> Result<Option<String>, String> {
-    let access_token = match ensure_valid_access_token(db, "google").await {
-        Ok(t) => t,
-        Err(_) => return Ok(None),
-    };
-    let client = Client::new();
-    let list_res = client
-        .get("https://www.googleapis.com/drive/v3/files")
-        .bearer_auth(&access_token)
-        .query(&[
-            ("spaces", "appDataFolder"),
-            ("orderBy", "modifiedTime desc"),
-            ("pageSize", "5"),
-            ("fields", "files(id, modifiedTime)"),
-            ("q", &format!("name = '{DRIVE_SYNC_FILENAME}' and trashed = false")),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Errore controllo modifiche Google Drive: {e}"))?;
+fn drive_client() -> Result<Client, String> {
+    Client::builder()
+        .timeout(std::time::Duration::from_secs(60))
+        .build()
+        .map_err(|e| e.to_string())
+}
 
-    if !list_res.status().is_success() {
-        return Ok(None);
+async fn send_drive(
+    db: &Database,
+    access_token: &mut String,
+    request: reqwest::RequestBuilder,
+) -> Result<reqwest::Response, String> {
+    let retry = request.try_clone().ok_or("Richiesta Drive non ripetibile")?;
+    let mut res = request
+        .bearer_auth(access_token.as_str())
+        .send().await.map_err(|_| drive_temporary_error(None))?;
+    if res.status().as_u16() == 401 {
+        *access_token = refresh_google_access_token(db).await?;
+        res = retry.bearer_auth(access_token.as_str())
+            .send().await.map_err(|_| drive_temporary_error(None))?;
     }
+    let status = res.status().as_u16();
+    match status {
+        200..=299 => Ok(res),
+        401 => Err("GIORNO_AUTH_EXPIRED: Sessione Google non valida.".into()),
+        408 | 429 | 500..=599 => Err(drive_temporary_error(Some(&res))),
+        403 => {
+            let temporary = drive_temporary_error(Some(&res));
+            let body = res.text().await.map_err(|_| temporary.clone())?.to_lowercase();
+            if body.contains("ratelimitexceeded") {
+                Err(temporary)
+            } else if body.contains("access_token_scope_insufficient") || body.contains("insufficientpermissions") {
+                Err("MYLIFE_DRIVE_PERMISSION".into())
+            } else {
+                Err("Google Drive ha negato la richiesta (HTTP 403).".into())
+            }
+        }
+        _ => Err(format!("Richiesta Google Drive fallita (HTTP {status}).")),
+    }
+}
 
-    let list: DriveFileList = list_res.json().await.map_err(|e| e.to_string())?;
+fn list_drive_files(client: &Client) -> reqwest::RequestBuilder {
+    client.get("https://www.googleapis.com/drive/v3/files").query(&[
+        ("spaces", "appDataFolder"),
+        ("orderBy", "modifiedTime desc"),
+        ("fields", "files(id,modifiedTime)"),
+        ("q", &format!("name = '{DRIVE_SYNC_FILENAME}' and trashed = false")),
+    ])
+}
+
+pub async fn check_remote_drive_modified_time(db: &Database) -> Result<Option<String>, String> {
+    let mut token = ensure_valid_access_token(db, "google").await?;
+    let client = drive_client()?;
+    let res = send_drive(db, &mut token, list_drive_files(&client)).await?;
+    let list: DriveFileList = res.json().await.map_err(|e| e.to_string())?;
     Ok(list.files.first().and_then(|f| f.modified_time.clone()))
 }
 
-/// Syncs local SQLite sections & notes with Google Drive (`appDataFolder/giorno-sync.json`).
-/// Supports `mode`: `"normal"` (merge), `"force-push"` (local wins), `"force-pull"` (remote wins).
-pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncResult, String> {
-    let access_token = ensure_valid_access_token(db, "google").await?;
-    let client = Client::new();
-
-    // 1. Search for existing sync file(s) in appDataFolder ordered newest first
-    let list_res = client
-        .get("https://www.googleapis.com/drive/v3/files")
-        .bearer_auth(&access_token)
-        .query(&[
-            ("spaces", "appDataFolder"),
-            ("orderBy", "modifiedTime desc"),
-            ("fields", "files(id, name, modifiedTime)"),
-            ("q", &format!("name = '{DRIVE_SYNC_FILENAME}' and trashed = false")),
-        ])
-        .send()
-        .await
-        .map_err(|e| format!("Errore connessione Google Drive: {e}"))?;
-
-    if !list_res.status().is_success() {
-        let status = list_res.status();
-        let err = list_res.text().await.unwrap_or_default();
-        if status.as_u16() == 403
-            && (err.contains("ACCESS_TOKEN_SCOPE_INSUFFICIENT")
-                || err.contains("insufficientPermissions"))
-        {
-            return Err("GIORNO_AUTH_EXPIRED: Permessi Google Drive mancanti: riconnetti Google e assicurati di spuntare tutte le caselle dei permessi (Google Drive e Google Calendar) nella schermata di consenso.".to_string());
-        }
-        return Err(format!("Errore ricerca file su Google Drive: {err}"));
+async fn download_snapshot(
+    db: &Database,
+    client: &Client,
+    token: &mut String,
+    file_id: &str,
+) -> Result<Option<SyncSnapshot>, String> {
+    let res = send_drive(db, token, client.get(format!(
+        "https://www.googleapis.com/drive/v3/files/{file_id}?alt=media"
+    ))).await?;
+    let bytes = res.bytes().await.map_err(|_| drive_temporary_error(None))?;
+    // A previous create may have succeeded before its content upload completed.
+    if bytes.is_empty() {
+        return Ok(None);
     }
+    serde_json::from_slice(&bytes).map(Some).map_err(|_| "Il file di sincronizzazione Drive non è leggibile.".into())
+}
 
-    let list: DriveFileList = list_res.json().await.map_err(|e| e.to_string())?;
-    let existing_id = list.files.first().map(|f| f.id.clone());
-    let duplicate_ids: Vec<String> = list.files.iter().skip(1).map(|f| f.id.clone()).collect();
+pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncResult, String> {
+    let mut token = ensure_valid_access_token(db, "google").await?;
+    let client = drive_client()?;
+    let res = send_drive(db, &mut token, list_drive_files(&client)).await?;
+    let list: DriveFileList = res.json().await.map_err(|e| e.to_string())?;
+    let primary = list.files.first();
 
     if mode == "force-pull" {
-        if let Some(ref primary_id) = existing_id {
-            let dl_res = client
-                .get(format!(
-                    "https://www.googleapis.com/drive/v3/files/{primary_id}?alt=media"
-                ))
-                .bearer_auth(&access_token)
-                .send()
-                .await
-                .map_err(|e| format!("Errore download snapshot Google Drive: {e}"))?;
-            if dl_res.status().is_success() {
-                if let Ok(remote_snapshot) = dl_res.json::<SyncSnapshot>().await {
-                    db.replace_with_remote_snapshot(&remote_snapshot)?;
-                }
-            }
-        }
+        let file = primary.ok_or("Nessuna copia Google Drive da scaricare.")?;
+        let remote = download_snapshot(db, &client, &mut token, &file.id).await?
+            .ok_or("La copia Google Drive è vuota.")?;
+        db.replace_with_remote_snapshot(&remote)?;
         let current = db.build_snapshot()?;
-        return Ok(SyncResult {
-            synced_at: current.synced_at,
-            sections_count: current.sections.iter().filter(|s| !s.deleted).count(),
-            notes_count: current.notes.iter().filter(|n| !n.deleted).count(),
-            drive_file_id: existing_id.unwrap_or_default(),
-        });
+        db.remember_drive_snapshot(&current)?;
+        return Ok(sync_result(&current, file.id.clone()));
     }
 
-    // 2. Download and merge all existing remote sync files into local SQLite (unless force-push)
+    let mut primary_fingerprint = None;
     if mode != "force-push" {
-        for entry in &list.files {
-            let dl_res = client
-                .get(format!(
-                    "https://www.googleapis.com/drive/v3/files/{}?alt=media",
-                    entry.id
-                ))
-                .bearer_auth(&access_token)
-                .send()
-                .await;
-
-            if let Ok(resp) = dl_res {
-                if resp.status().is_success() {
-                    if let Ok(remote_snapshot) = resp.json::<SyncSnapshot>().await {
-                        let _ = db.merge_remote_snapshot(&remote_snapshot);
-                    }
+        // Obtain every remote snapshot before modifying local data or uploading a replacement.
+        let mut snapshots = Vec::new();
+        for (index, entry) in list.files.iter().enumerate() {
+            if let Some(remote) = download_snapshot(db, &client, &mut token, &entry.id).await? {
+                if index == 0 {
+                    primary_fingerprint = Some(Database::snapshot_fingerprint(&remote)?);
                 }
+                snapshots.push(remote);
             }
         }
+        for remote in snapshots {
+            db.merge_remote_snapshot(&remote)?;
+        }
     }
 
-    let merged_snapshot = db.build_snapshot()?;
-    let payload_bytes = serde_json::to_vec(&merged_snapshot).map_err(|e| e.to_string())?;
-
-    // 3. Upload merged snapshot back to Google Drive
-    let drive_file_id = if let Some(file_id) = existing_id {
-        let up_res = client
-            .patch(format!(
-                "https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media"
-            ))
-            .bearer_auth(&access_token)
-            .header("Content-Type", "application/json")
-            .body(payload_bytes)
-            .send()
-            .await
-            .map_err(|e| format!("Errore aggiornamento file su Google Drive: {e}"))?;
-
-        if !up_res.status().is_success() {
-            let err = up_res.text().await.unwrap_or_default();
-            return Err(format!("Aggiornamento Google Drive fallito: {err}"));
+    let snapshot = db.build_snapshot()?;
+    let file_id = match primary {
+        Some(file) => file.id.clone(),
+        None => {
+            let res = send_drive(db, &mut token, client.post("https://www.googleapis.com/drive/v3/files")
+                .json(&json!({
+                    "name": DRIVE_SYNC_FILENAME,
+                    "parents": ["appDataFolder"],
+                    "mimeType": "application/json"
+                }))
+            ).await?;
+            res.json::<DriveFileEntry>().await.map_err(|e| e.to_string())?.id
         }
-        file_id
-    } else {
-        // Create file metadata in appDataFolder, then upload content
-        let meta_res = client
-            .post("https://www.googleapis.com/drive/v3/files")
-            .bearer_auth(&access_token)
-            .json(&json!({
-                "name": DRIVE_SYNC_FILENAME,
-                "parents": ["appDataFolder"],
-                "mimeType": "application/json"
-            }))
-            .send()
-            .await
-            .map_err(|e| format!("Errore creazione file su Google Drive: {e}"))?;
-
-        if !meta_res.status().is_success() {
-            let err = meta_res.text().await.unwrap_or_default();
-            return Err(format!("Creazione file Google Drive fallita: {err}"));
-        }
-        let created: DriveFileEntry = meta_res.json().await.map_err(|e| e.to_string())?;
-
-        let up_res = client
-            .patch(format!(
-                "https://www.googleapis.com/upload/drive/v3/files/{}?uploadType=media",
-                created.id
-            ))
-            .bearer_auth(&access_token)
-            .header("Content-Type", "application/json")
-            .body(payload_bytes)
-            .send()
-            .await
-            .map_err(|e| format!("Errore caricamento dati su Google Drive: {e}"))?;
-
-        if !up_res.status().is_success() {
-            let err = up_res.text().await.unwrap_or_default();
-            return Err(format!("Caricamento dati Google Drive fallito: {err}"));
-        }
-        created.id
     };
 
-    // Best-effort cleanup of any historical duplicate sync files
-    for dup_id in duplicate_ids {
-        let _ = client
-            .delete(format!("https://www.googleapis.com/drive/v3/files/{dup_id}"))
-            .bearer_auth(&access_token)
-            .send()
-            .await;
+    let fingerprint = Database::snapshot_fingerprint(&snapshot)?;
+    if primary_fingerprint.as_deref() != Some(fingerprint.as_str()) || list.files.len() > 1 {
+        let payload = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
+        send_drive(db, &mut token, client.patch(format!(
+            "https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media"
+        )).header("Content-Type", "application/json").body(payload)).await?;
+
+        for duplicate in list.files.iter().skip(1) {
+            let _ = send_drive(db, &mut token, client.delete(format!(
+                "https://www.googleapis.com/drive/v3/files/{}", duplicate.id
+            ))).await;
+        }
     }
 
-    Ok(SyncResult {
-        synced_at: merged_snapshot.synced_at,
-        sections_count: merged_snapshot.sections.iter().filter(|s| !s.deleted).count(),
-        notes_count: merged_snapshot.notes.iter().filter(|n| !n.deleted).count(),
-        drive_file_id,
-    })
+    db.remember_drive_snapshot(&snapshot)?;
+    Ok(sync_result(&snapshot, file_id))
+}
+
+fn sync_result(snapshot: &SyncSnapshot, file_id: String) -> SyncResult {
+    SyncResult {
+        synced_at: snapshot.synced_at.clone(),
+        sections_count: snapshot.sections.iter().filter(|s| !s.deleted).count(),
+        notes_count: snapshot.notes.iter().filter(|n| !n.deleted).count(),
+        drive_file_id: file_id,
+    }
 }
 
 #[derive(Deserialize)]
@@ -348,7 +311,7 @@ pub async fn fetch_google_calendar_events(
     start_iso: &str,
     end_iso: &str,
     selected_calendars: Option<Vec<SelectedGoogleCalendar>>,
-) -> Result<Vec<CalendarEvent>, String> {
+) -> Result<(Vec<CalendarEvent>, Vec<String>), String> {
     let calendars_to_fetch: Vec<SelectedGoogleCalendar> = match selected_calendars {
         Some(list) => list,
         None => vec![SelectedGoogleCalendar {
@@ -357,12 +320,12 @@ pub async fn fetch_google_calendar_events(
         }],
     };
     if calendars_to_fetch.is_empty() {
-        return Ok(Vec::new());
+        return Ok((Vec::new(), Vec::new()));
     }
 
     let access_token = match ensure_valid_access_token(db, "google").await {
         Ok(t) => t,
-        Err(_) => return Ok(Vec::new()),
+        Err(_) => return Ok((Vec::new(), Vec::new())),
     };
 
     let cal_meta_list = list_google_calendars(db).await.unwrap_or_default();
@@ -375,6 +338,7 @@ pub async fn fetch_google_calendar_events(
     let time_min = format!("{start_iso}T00:00:00Z");
     let time_max = format!("{end_iso}T23:59:59Z");
     let mut events = Vec::new();
+    let mut succeeded_ids = Vec::new();
 
     for cal in calendars_to_fetch {
         let cal_meta = cal_meta_map.get(&cal.id);
@@ -404,8 +368,8 @@ pub async fn fetch_google_calendar_events(
                 .bearer_auth(&access_token)
                 .query(&query_params)
                 .send()
-                .await
-                .map_err(|e| format!("Errore lettura Google Calendar: {e}"))?;
+                .await;
+            let Ok(res) = res else { break };
 
             if !res.status().is_success() {
                 break;
@@ -548,13 +512,17 @@ pub async fn fetch_google_calendar_events(
 
             page_token = parsed.next_page_token.filter(|s| !s.is_empty());
             page_count += 1;
-            if page_token.is_none() || page_count >= 20 {
+            if page_token.is_none() {
+                succeeded_ids.push(cal.id.clone());
+                break;
+            }
+            if page_count >= 20 {
                 break;
             }
         }
     }
 
-    Ok(events)
+    Ok((events, succeeded_ids))
 }
 
 #[derive(Deserialize)]
@@ -608,10 +576,10 @@ pub async fn fetch_microsoft_teams_events(
     db: &Database,
     start_iso: &str,
     end_iso: &str,
-) -> Result<Vec<CalendarEvent>, String> {
+) -> Result<(Vec<CalendarEvent>, bool), String> {
     let access_token = match ensure_valid_access_token(db, "microsoft").await {
         Ok(t) => t,
-        Err(_) => return Ok(Vec::new()),
+        Err(_) => return Ok((Vec::new(), false)),
     };
 
     let client = Client::new();
@@ -627,22 +595,22 @@ pub async fn fetch_microsoft_teams_events(
     let mut next_url: Option<String> = Some(initial_url);
     let mut page_count: u8 = 0;
 
-    while let Some(url) = next_url {
+    while let Some(url) = next_url.take() {
         let res = client
             .get(&url)
             .bearer_auth(&access_token)
             .header("Prefer", "outlook.timezone=\"Europe/Rome\"")
             .send()
-            .await
-            .map_err(|e| format!("Errore lettura Microsoft Teams Calendar: {e}"))?;
+            .await;
+        let Ok(res) = res else { return Ok((events, false)) };
 
         if !res.status().is_success() {
-            break;
+            return Ok((events, false));
         }
 
         let parsed: MsCalendarResponse = match res.json().await {
             Ok(p) => p,
-            Err(_) => break,
+            Err(_) => return Ok((events, false)),
         };
         for item in parsed.value.unwrap_or_default() {
             if item.is_cancelled == Some(true) {
@@ -705,5 +673,5 @@ pub async fn fetch_microsoft_teams_events(
         }
     }
 
-    Ok(events)
+    Ok((events, next_url.is_none()))
 }

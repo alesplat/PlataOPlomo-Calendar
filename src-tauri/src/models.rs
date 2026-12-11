@@ -148,6 +148,14 @@ pub struct SyncSnapshot {
     pub ui_settings: Option<serde_json::Value>,
 }
 
+#[derive(Debug, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CalendarFetchResult {
+    pub events: Vec<CalendarEvent>,
+    pub succeeded_google_calendar_ids: Vec<String>,
+    pub succeeded_teams: bool,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncResult {
