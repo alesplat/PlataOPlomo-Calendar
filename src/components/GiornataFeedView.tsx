@@ -77,6 +77,7 @@ import { AiAssistButton } from './AiAssistButton';
 import { SelectionAiBubble } from './SelectionAiBubble';
 import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock, normalizeHtmlForEditorCompare } from '../utils/dateBlockSync';
+import { createId } from '../utils/createId';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
@@ -93,6 +94,10 @@ function isHtmlEmpty(html: string | undefined | null): boolean {
     .replace(/&nbsp;/gi, ' ')
     .trim();
   return text.length === 0;
+}
+
+function hasUnwrittenEventComment(note: Note | null | undefined): boolean {
+  return Boolean(note?.linkedEvent && !note.syncGroupId && isHtmlEmpty(note.contentHtml));
 }
 
 function timeSortKey(raw: string | undefined | null): number {
@@ -135,17 +140,18 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   const lockedNoteId = note.id;
   const noteRef = useRef<Note>(note);
   noteRef.current = note;
+  const typographyNote = hasUnwrittenEventComment(note) ? null : note;
   const noteTypographyVars = useMemo(
     () =>
       buildNoteTypographyVars(
-        note.defaultFontSize ?? defaultNoteFontSize,
-        note.defaultFontFamily ?? defaultNoteFontFamily,
-        note.defaultLineHeight ?? defaultNoteLineHeight
+        typographyNote?.defaultFontSize ?? defaultNoteFontSize,
+        typographyNote?.defaultFontFamily ?? defaultNoteFontFamily,
+        typographyNote?.defaultLineHeight ?? defaultNoteLineHeight
       ) as React.CSSProperties,
     [
-      note.defaultFontSize,
-      note.defaultFontFamily,
-      note.defaultLineHeight,
+      typographyNote?.defaultFontSize,
+      typographyNote?.defaultFontFamily,
+      typographyNote?.defaultLineHeight,
       defaultNoteFontSize,
       defaultNoteFontFamily,
       defaultNoteLineHeight,
@@ -888,10 +894,13 @@ interface GiornataFeedViewProps {
   notesInSection: Note[];
   allEvents: CalendarEvent[];
   availableGoogleCalendars?: GoogleCalendarInfo[];
-  activeNoteId: string | null;
   onSelectNote: (noteId: string) => void;
   onPatchNote: (noteId: string, patch: NotePatch) => void;
-  onCreateNoteForDate: (dateIso: string, linkedEvent?: CalendarEvent) => Promise<void>;
+  onCreateNoteForDate: (
+    dateIso: string,
+    linkedEvent?: CalendarEvent,
+    initialComment?: Pick<Note, 'id' | 'contentHtml'>
+  ) => Promise<void>;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onMoveNoteIntoNote: (sourceNoteId: string, targetNoteId: string) => void;
   onMoveNoteIntoNewNoteInSection: (sourceNoteId: string, targetSectionId: string) => void;
@@ -949,7 +958,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   notesInSection,
   allEvents,
   availableGoogleCalendars = [],
-  activeNoteId,
   onSelectNote,
   onPatchNote,
   onCreateNoteForDate,
@@ -999,6 +1007,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [activeEditor, setActiveEditor] = useState<Editor | null>(null);
   const [focusedNoteId, setFocusedNoteId] = useState<string | null>(null);
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
+  const [eventCommentDraft, setEventCommentDraft] = useState<Note | null>(null);
+  const eventCommentDraftRef = useRef<Note | null>(null);
+  const discardEventCommentDraft = useCallback((noteId: string) => {
+    if (eventCommentDraftRef.current?.id !== noteId) return;
+    eventCommentDraftRef.current = null;
+    setEventCommentDraft(null);
+  }, []);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
   const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
@@ -1146,6 +1161,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         const evNote = notesInSection.find((n) => n.id === editingEventNoteId);
         if (!evNote || isHtmlEmpty(evNote.contentHtml)) {
           setEditingEventNoteId(null);
+          discardEventCommentDraft(editingEventNoteId);
         }
       }
 
@@ -1164,7 +1180,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     };
     document.addEventListener('mousedown', handleDocMouseDown);
     return () => document.removeEventListener('mousedown', handleDocMouseDown);
-  }, [fullscreenNoteId, focusedNoteId, editingEventNoteId, notesInSection, onDiscardEmptyNote]);
+  }, [
+    fullscreenNoteId,
+    focusedNoteId,
+    editingEventNoteId,
+    notesInSection,
+    onDiscardEmptyNote,
+    discardEventCommentDraft,
+  ]);
 
   // Close fullscreen overlay on Escape
   useEffect(() => {
@@ -1459,7 +1482,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const activeBaseTypography = useMemo(() => {
     const targetId = fullscreenNoteId || focusedNoteId;
-    const target = targetId ? notesInSection.find((n) => n.id === targetId) : null;
+    const targetNote = targetId ? notesInSection.find((n) => n.id === targetId) : null;
+    const target = hasUnwrittenEventComment(targetNote) ? null : targetNote;
     return {
       fontSize: target?.defaultFontSize ?? defaultNoteFontSize,
       fontFamily: target?.defaultFontFamily ?? defaultNoteFontFamily,
@@ -1532,7 +1556,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
         setEditingEventNoteId(null);
       }
       onSelectDate(note.dateIso);
-      onSelectNote(note.id);
+      if (eventCommentDraftRef.current?.id !== note.id) onSelectNote(note.id);
     },
     [onSelectDate, onSelectNote]
   );
@@ -1635,14 +1659,63 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setToolbarTick((t) => t + 1);
   };
 
-  const handleCreateAndFocus = async (dateIso: string, linkedEvent?: CalendarEvent) => {
+  const handleCreateAndFocus = (dateIso: string) => {
     if (window.innerWidth <= 768) {
       mobileKbdBridgeRef.current?.focus({ preventScroll: true });
     }
     onSelectDate(dateIso);
-    await onCreateNoteForDate(dateIso, linkedEvent);
-    if (linkedEvent) {
-      setAutoFocusNoteId('__next__');
+    void onCreateNoteForDate(dateIso);
+  };
+
+  const openEventComment = (dateIso: string, event: CalendarEvent, existingNote?: Note) => {
+    if (window.innerWidth <= 768) {
+      mobileKbdBridgeRef.current?.focus({ preventScroll: true });
+    }
+    onSelectDate(dateIso);
+
+    let note = existingNote;
+    if (note) {
+      onSelectNote(note.id);
+    } else {
+      const now = new Date().toISOString();
+      note = {
+        id: createId('note'),
+        sectionId: section.id,
+        dateIso,
+        title: event.title,
+        linkedEvent: event,
+        contentHtml: '',
+        createdAt: now,
+        updatedAt: now,
+      };
+      eventCommentDraftRef.current = note;
+      setEventCommentDraft(note);
+    }
+    setFocusedNoteId(note.id);
+    setEditingEventNoteId(note.id);
+    setAutoFocusNoteId(note.id);
+  };
+
+  const patchEventComment = (note: Note, patch: NotePatch) => {
+    if (eventCommentDraftRef.current?.id === note.id && note.linkedEvent) {
+      if (patch.contentHtml === undefined || isHtmlEmpty(patch.contentHtml)) return;
+      discardEventCommentDraft(note.id);
+      const event = note.linkedEvent;
+      const title = eventTitleOverrides[event.id]?.trim() || event.title;
+      void onCreateNoteForDate(note.dateIso, { ...event, title }, {
+        id: note.id,
+        contentHtml: patch.contentHtml,
+      });
+    } else if (hasUnwrittenEventComment(note) && patch.contentHtml !== undefined) {
+      if (isHtmlEmpty(patch.contentHtml)) return;
+      onPatchNote(note.id, {
+        ...patch,
+        defaultFontSize: defaultNoteFontSize,
+        defaultFontFamily: defaultNoteFontFamily,
+        defaultLineHeight: defaultNoteLineHeight,
+      });
+    } else {
+      onPatchNote(note.id, patch);
     }
   };
 
@@ -1655,17 +1728,6 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       onConsumeFocusTitle?.();
     }
   }, [focusTitleNoteId, notesInSection, onConsumeFocusTitle]);
-
-  useEffect(() => {
-    if (autoFocusNoteId === '__next__' && activeNoteId) {
-      setAutoFocusNoteId(activeNoteId);
-      setFocusedNoteId(activeNoteId);
-      const created = notesInSection.find((n) => n.id === activeNoteId);
-      if (created?.linkedEvent) {
-        setEditingEventNoteId(activeNoteId);
-      }
-    }
-  }, [autoFocusNoteId, activeNoteId, notesInSection]);
 
   const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
 
@@ -2098,7 +2160,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 {dayEvents.length > 0 && (
                   <div className="giornata-events-list">
                     {dayEvents.map((ev) => {
-                      const linkedNote = eventNoteMap.get(ev.id);
+                      const savedNote = eventNoteMap.get(ev.id);
+                      const draft =
+                        eventCommentDraft?.linkedEvent?.id === ev.id ? eventCommentDraft : null;
+                      const linkedNote = savedNote ?? draft;
                       const hasContent = Boolean(linkedNote && !isHtmlEmpty(linkedNote.contentHtml));
                       const isEditingEmpty = Boolean(
                         linkedNote && editingEventNoteId === linkedNote.id
@@ -2115,6 +2180,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           : ev.title || linkedNote?.title?.trim() || '';
                       const effectiveStart = ev.startTime || linkedNote?.linkedEvent?.startTime || '';
                       const effectiveEnd = ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '';
+                      const openComments = () =>
+                        openEventComment(dayIso, {
+                          ...ev,
+                          title: displayEventTitle.trim() || ev.title,
+                          startTime: effectiveStart,
+                          endTime: effectiveEnd,
+                        }, savedNote);
                       return (
                         <div
                           key={ev.id}
@@ -2163,13 +2235,14 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             if (isHtmlEmpty(linkedNote.contentHtml)) {
                               setEditingEventNoteId((cur) => (cur === linkedNote.id ? null : cur));
                               setAutoFocusNoteId((cur) => (cur === linkedNote.id ? null : cur));
+                              discardEventCommentDraft(linkedNote.id);
                             }
                           }}
                           onClick={() => {
                             onSelectDate(dayIso);
                             if (linkedNote && showEventEditor) {
                               setFocusedNoteId(linkedNote.id);
-                              onSelectNote(linkedNote.id);
+                              if (savedNote) onSelectNote(savedNote.id);
                             }
                           }}
                         >
@@ -2234,11 +2307,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   onSelectDate(dayIso);
                                   if (linkedNote && showEventEditor) {
                                     setFocusedNoteId(linkedNote.id);
-                                    onSelectNote(linkedNote.id);
+                                    if (savedNote) onSelectNote(savedNote.id);
                                   }
                                 }}
                                 onChange={(e) =>
-                                  handleEventTitleChange(ev, e.target.value, linkedNote)
+                                  handleEventTitleChange(ev, e.target.value, savedNote)
                                 }
                                 onKeyDown={(e) => {
                                   if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
@@ -2248,16 +2321,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                         .get(linkedNote.id)
                                         ?.querySelector('.ProseMirror') as HTMLElement | null;
                                       bodyEl?.focus();
-                                    } else if (linkedNote) {
-                                      setEditingEventNoteId(linkedNote.id);
-                                      setAutoFocusNoteId(linkedNote.id);
                                     } else {
-                                      handleCreateAndFocus(dayIso, ev);
+                                      openComments();
                                     }
                                   }
                                 }}
                                 onBlur={(e) =>
-                                  handleEventTitleBlur(ev, e.target.value, linkedNote)
+                                  handleEventTitleBlur(ev, e.target.value, savedNote)
                                 }
                               />
                               {linkedNote && showEventEditor && (
@@ -2272,9 +2342,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               )}
                             </div>
 
-                            {linkedNote && showEventEditor && (
+                            {savedNote && showEventEditor && (
                               <NoteQuickActions
-                                note={linkedNote}
+                                note={savedNote}
                                 section={section}
                                 sections={sections}
                                 allNotes={allNotes}
@@ -2311,7 +2381,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   : ''
                               }
                               searchHighlightToken={searchJumpTarget?.token || 0}
-                              onPatchNote={onPatchNote}
+                              onPatchNote={(_id, patch) => patchEventComment(linkedNote, patch)}
                               onEditorFocus={handleEditorFocus}
                               onEditorBlur={handleEditorBlur}
                               onSelectionStateChange={syncSelectionState}
@@ -2322,23 +2392,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               className="giornata-event-prompt"
                               onClick={(e) => {
                                 e.stopPropagation();
-                                // Synchronously focus hidden bridge within user gesture so iOS raises the keyboard immediately
-                                mobileKbdBridgeRef.current?.focus({ preventScroll: true });
-                                const effectiveEvent: CalendarEvent = {
-                                  ...ev,
-                                  title: displayEventTitle.trim() || ev.title,
-                                  startTime: effectiveStart,
-                                  endTime: effectiveEnd,
-                                };
-                                if (linkedNote) {
-                                  onSelectDate(dayIso);
-                                  onSelectNote(linkedNote.id);
-                                  setFocusedNoteId(linkedNote.id);
-                                  setEditingEventNoteId(linkedNote.id);
-                                  setAutoFocusNoteId(linkedNote.id);
-                                } else {
-                                  handleCreateAndFocus(dayIso, effectiveEvent);
-                                }
+                                openComments();
                               }}
                             >
                               <Plus size={12} /> Aggiungi commenti
@@ -2791,7 +2845,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                   defaultNoteFontFamily={defaultNoteFontFamily}
                   defaultNoteLineHeight={defaultNoteLineHeight}
                   autoFocus
-                  onPatchNote={onPatchNote}
+                  onPatchNote={(_id, patch) => patchEventComment(fsNote, patch)}
                   onEditorFocus={handleEditorFocus}
                   onSelectionStateChange={syncSelectionState}
                 />

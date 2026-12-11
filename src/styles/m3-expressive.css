@@ -2366,7 +2366,6 @@ body.is-resizing-pane * {
 .giornata-event-card {
   background: var(--surface-sheet);
   border: 1px solid var(--outline-subtle);
-  border-left: 3px solid var(--accent);
   border-radius: 16px;
   padding: 10px 14px;
   display: flex;
@@ -2379,7 +2378,6 @@ body.is-resizing-pane * {
 .giornata-event-card.focused {
   background: var(--surface-sheet);
   border: 2px solid var(--accent);
-  border-left-width: 4px;
   box-shadow: 0 0 0 3px var(--accent-container), var(--shadow-toolbar);
 }
 
@@ -3432,7 +3430,6 @@ body.is-resizing-pane * {
   border-radius: 16px;
   background: var(--surface-sheet);
   border: 1px solid var(--outline-subtle);
-  border-left: 3px solid var(--accent);
   padding: 10px 14px 12px;
   box-shadow: 0 1px 3px rgba(15, 18, 22, 0.03);
   transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
@@ -3441,7 +3438,6 @@ body.is-resizing-pane * {
 .note-date-block.is-today {
   background: color-mix(in srgb, var(--accent-subtle) 50%, var(--surface-sheet));
   border-color: var(--outline);
-  border-left-color: var(--accent);
 }
 
 .note-date-block:focus-within {
@@ -3703,11 +3699,22 @@ body.is-resizing-pane * {
   inset: 0;
   background: rgba(15, 18, 22, 0.45);
   backdrop-filter: blur(4px);
-  z-index: 190;
+  z-index: -1;
+}
+
+/* Keep the ProseMirror node view's bounds aligned with the editable content. */
+.node-dateSectionBlock:has(> .note-date-block.is-fullscreen) {
+  position: fixed;
+  top: 24px;
+  inset-inline: 0;
+  width: min(920px, calc(100vw - 32px));
+  height: calc(100dvh - 48px);
+  margin: 0 auto;
+  z-index: 200;
 }
 
 .note-date-block.is-fullscreen {
-  position: static;
+  height: 100%;
   margin: 0;
   padding: 0;
   border: none;
@@ -3716,13 +3723,6 @@ body.is-resizing-pane * {
 }
 
 .note-date-block.is-fullscreen > .note-date-block-inner {
-  position: fixed;
-  top: 24px;
-  left: 50%;
-  transform: translateX(-50%);
-  width: min(920px, calc(100vw - 32px));
-  height: calc(100dvh - 48px);
-  z-index: 200;
   background: var(--surface-sheet);
   border: 1px solid var(--outline);
   border-radius: 22px;
@@ -3744,12 +3744,13 @@ body.is-resizing-pane * {
 }
 
 @media (max-width: 768px) {
-  .note-date-block.is-fullscreen > .note-date-block-inner {
+  .node-dateSectionBlock:has(> .note-date-block.is-fullscreen) {
     top: 0;
-    left: 0;
-    transform: none;
     width: 100%;
     height: 100dvh;
+  }
+
+  .note-date-block.is-fullscreen > .note-date-block-inner {
     border-radius: 0;
     padding: calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));
   }

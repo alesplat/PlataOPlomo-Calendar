@@ -429,7 +429,7 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
             <div>
               <h3 className="transcribe-modal-title">Trascrivi Video / Audio</h3>
               <p className="transcribe-modal-subtitle">
-                Il file resta solo in memoria: nella nota viene salvata solo la trascrizione.
+                Il file non viene salvato: nella nota viene salvata solo la trascrizione
               </p>
             </div>
           </div>

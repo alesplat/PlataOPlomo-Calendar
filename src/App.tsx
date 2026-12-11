@@ -34,6 +34,7 @@ import {
   parseTrashedDateBlockContent,
   updateDateBlockAtIndexInHtml,
 } from './utils/dateBlockSync';
+import { createId } from './utils/createId';
 import { publishDateBlockContext } from './utils/dateBlockContext';
 import type {
   DateBlockActionEventDetail,
@@ -81,13 +82,6 @@ import type {
 
 function isPinnedSection(section: Section): boolean {
   return section.isDefault || section.id === 'giornata';
-}
-
-function createId(prefix: string): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `${prefix}_${crypto.randomUUID()}`;
-  }
-  return `${prefix}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
 }
 
 function sortNotesDeterministic(list: Note[]): Note[] {
@@ -1954,7 +1948,11 @@ export const App: React.FC = () => {
 
   // Handlers
   const handleCreateNote = useCallback(
-    async (linkedEvent?: CalendarEvent, overrideDateIso?: string) => {
+    async (
+      linkedEvent?: CalendarEvent,
+      overrideDateIso?: string,
+      initialComment?: Pick<Note, 'id' | 'contentHtml'>
+    ) => {
       const targetDateIso = overrideDateIso || linkedEvent?.dateIso || selectedDateIso;
       const now = nextUpdatedAt();
       const existingInSec = allNotesRef.current.filter(
@@ -1965,12 +1963,12 @@ export const App: React.FC = () => {
         1
       );
       const newNote: Note = {
-        id: createId('note'),
+        id: initialComment?.id ?? createId('note'),
         sectionId: activeSection.id,
         environmentId: activeEnvironment.id,
         dateIso: targetDateIso,
         title: linkedEvent ? linkedEvent.title : '',
-        contentHtml: '',
+        contentHtml: initialComment?.contentHtml ?? '',
         linkedEvent: linkedEvent || null,
         sortOrder: isPinnedSection(activeSection) ? undefined : minOrder - 1,
         defaultFontSize: defaultNoteFontSize,
@@ -1981,7 +1979,14 @@ export const App: React.FC = () => {
         deleted: false,
         deletedAt: null,
       };
-      setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
+      if (initialComment) {
+        // Subsequent editor updates can arrive before React renders the committed draft.
+        const nextNotes = sortNotesDeterministic([newNote, ...allNotesRef.current]);
+        allNotesRef.current = nextNotes;
+        setAllNotes(nextNotes);
+      } else {
+        setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
+      }
       setSelectedDateIso(targetDateIso);
       setActiveNoteId(newNote.id);
       setMobileEditorOpen(true);
@@ -3880,10 +3885,11 @@ export const App: React.FC = () => {
             notesInSection={notesInActiveSection}
             allEvents={visibleEvents}
             availableGoogleCalendars={availableGoogleCalendars}
-            activeNoteId={resolvedActiveNoteId}
             onSelectNote={setActiveNoteId}
             onPatchNote={handlePatchNote}
-            onCreateNoteForDate={(dateIso, linkedEvent) => handleCreateNote(linkedEvent, dateIso)}
+            onCreateNoteForDate={(dateIso, linkedEvent, initialComment) =>
+              handleCreateNote(linkedEvent, dateIso, initialComment)
+            }
             onMoveNoteToSection={handleMoveNoteToSection}
             onMoveNoteIntoNote={handleMoveNoteIntoNote}
             onMoveNoteIntoNewNoteInSection={handleMoveNoteIntoNewNoteInSection}

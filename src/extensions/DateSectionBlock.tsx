@@ -1644,51 +1644,38 @@ export const DateSectionBlock = Node.create({
     return {
       insertDateSection:
         (dateIso?: string, title = '', syncGroupId: string | null = null) =>
-        ({ editor, state }) => {
-          const targetIso = dateIso || todayIsoString();
-          const doc = state.doc;
-          const content = [
-            {
-              type: this.name,
-              attrs: { dateIso: targetIso, title, syncGroupId },
-              content: [{ type: 'paragraph' }],
-            },
-            { type: 'paragraph' },
-          ];
+        ({ tr, dispatch, commands }) => {
+          if (!dispatch) return true;
+          const block = tr.doc.type.schema.nodes[this.name].createAndFill({
+            dateIso: dateIso || todayIsoString(),
+            title,
+            syncGroupId,
+          });
+          if (!block) return false;
 
-          // If the note is completely empty, replace the single empty paragraph cleanly
-          const isDocEmpty =
-            doc.childCount === 1 &&
-            doc.firstChild?.type.name === 'paragraph' &&
-            doc.firstChild.content.size === 0;
-
-          if (isDocEmpty) {
-            return editor
-              .chain()
-              .focus()
-              .insertContentAt({ from: 0, to: doc.content.size }, content)
-              .setTextSelection(2)
-              .run();
+          const { $head } = tr.selection;
+          let position = $head.pos;
+          // Keep date boxes siblings when inserting from inside an existing box.
+          for (let depth = $head.depth; depth > 0; depth--) {
+            if ($head.node(depth).type === block.type) position = $head.after(depth);
           }
 
-          // Always append after existing text/content; replace a trailing empty paragraph if present
-          const lastChild = doc.lastChild;
-          const hasTrailingEmptyP =
-            doc.childCount > 1 &&
-            lastChild?.type.name === 'paragraph' &&
-            lastChild.content.size === 0;
+          const stepCount = tr.steps.length;
+          if ($head.parent.isTextblock && !$head.parent.content.size && position === $head.pos) {
+            tr.replaceRangeWith($head.before(), $head.after(), block);
+          } else {
+            tr.replaceRangeWith(position, position, block);
+          }
+          if (tr.steps.length === stepCount) return false;
 
-          const insertFrom = hasTrailingEmptyP
-            ? doc.content.size - lastChild.nodeSize
-            : doc.content.size;
-          const insertTo = doc.content.size;
-
-          return editor
-            .chain()
-            .focus()
-            .insertContentAt({ from: insertFrom, to: insertTo }, content)
-            .setTextSelection(insertFrom + 2)
-            .run();
+          tr.mapping.maps[stepCount].forEach((_oldStart, _oldEnd, newStart, newEnd) => {
+            tr.doc.nodesBetween(newStart, newEnd, (node, pos) => {
+              if (node !== block) return true;
+              tr.setSelection(TextSelection.create(tr.doc, pos + 2));
+              return false;
+            });
+          });
+          return commands.focus();
         },
     };
   },

@@ -79,7 +79,9 @@ import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types'
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
-export type NotePatch = Partial<Pick<Note, 'title' | 'contentHtml' | 'linkedEvent'>>;
+export type NotePatch = Partial<Pick<
+  Note, 'title' | 'contentHtml' | 'linkedEvent' | 'defaultFontSize' | 'defaultFontFamily' | 'defaultLineHeight'
+>>;
 
 interface NoteEditorProps {
   note: Note | null;
