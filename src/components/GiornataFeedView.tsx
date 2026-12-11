@@ -2292,7 +2292,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 className="giornata-event-title-input"
                                 value={displayEventTitle}
                                 placeholder={ev.title}
-                                title="Clicca per rinominare questa riunione solo in Giorno (non modifica Google Calendar / Teams)"
+                                title="Clicca per rinominare questa riunione solo in myLife (non modifica Google Calendar / Teams)"
                                 onClick={(e) => e.stopPropagation()}
                                 onFocus={() => {
                                   setActiveEditor(null);
@@ -2714,7 +2714,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       style={{ flex: 1, minWidth: 180, fontSize: 21 }}
                       value={fsEventTitle}
                       placeholder={originalFsEvent.title}
-                      title="Modifica il titolo solo in Giorno (non modifica Google Calendar / Teams)"
+                      title="Modifica il titolo solo in myLife (non modifica Google Calendar / Teams)"
                       onChange={(e) =>
                         handleEventTitleChange(originalFsEvent, e.target.value, fsNote)
                       }

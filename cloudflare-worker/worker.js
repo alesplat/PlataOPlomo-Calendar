@@ -1,10 +1,10 @@
 /**
- * Giorno OAuth Refresh & Shared AI Worker (Cloudflare Workers — Free Tier)
+ * myLife OAuth Refresh & Shared AI Worker (Cloudflare Workers — Free Tier)
  *
  * 1) Keeps users permanently signed in to Google Drive & Calendar on the static GitHub Pages PWA
  *    and Desktop app without ever exposing GOOGLE_CLIENT_SECRET or raw refresh_token.
  * 2) Optionally proxies AI requests (Groq / Gemini) using developer-managed Secrets so users
- *    can use Giorno AI out of the box without creating their own API keys.
+ *    can use myLife AI out of the box without creating their own API keys.
  *
  * Required Cloudflare Secrets for Google OAuth (Settings -> Variables and Secrets):
  *   - GOOGLE_CLIENT_ID      : Your Google Web OAuth Client ID

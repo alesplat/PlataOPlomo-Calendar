@@ -3680,9 +3680,9 @@ export const App: React.FC = () => {
 
   if (cloudBootStage === 'booting' || cloudBootStage === 'syncing') {
     return (
-      <div className="splash-screen" style={accentVars} aria-label="Caricamento Giorno">
+      <div className="splash-screen" style={accentVars} aria-label="Caricamento myLife">
         <div className="splash-logo-wrap">
-          <img src="./icon-192.png" alt="Giorno" className="splash-logo" />
+          <img src="./icon-192.png" alt="myLife" className="splash-logo" />
         </div>
       </div>
     );

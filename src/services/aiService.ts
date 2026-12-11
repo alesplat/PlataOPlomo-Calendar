@@ -752,17 +752,17 @@ export async function runAiTransform(params: RunAiTransformParams): Promise<stri
   const isTranslate = action === 'translate';
   const isSingleWordSource = !/\s/.test(cleanSource);
   const systemPrompt = isWordLookup
-    ? "Sei un dizionario linguistico integrato nell'app di appunti Giorno. " +
+    ? "Sei un dizionario linguistico integrato nell'app di appunti myLife. " +
       'Rispondi nella stessa lingua della parola fornita (di default italiano). ' +
       'Restituisci SOLO una lista di 6-10 parole separate da virgola, senza alcuna premessa, spiegazione, numerazione o punteggiatura finale.'
     : isWordMeaning
-      ? "Sei un dizionario integrato nell'app di appunti Giorno. " +
+      ? "Sei un dizionario integrato nell'app di appunti myLife. " +
         'Spiega in italiano in modo chiaro, preciso e conciso il significato della parola richiesta, includendo una breve frase di esempio se utile. ' +
         'Restituisci SOLO la spiegazione (puoi usare **grassetto** o *corsivo* in Markdown), senza saluti o premesse.'
       : isTranslate
-        ? "Sei un traduttore preciso integrato nell'app di appunti Giorno. " +
+        ? "Sei un traduttore preciso integrato nell'app di appunti myLife. " +
           'Restituisci SOLO la traduzione nella lingua richiesta (preservando eventuale formattazione Markdown come elenchi, checklist e grassetti), senza saluti, premesse, virgolette o spiegazioni.'
-        : "Sei un assistente integrato nell'app di appunti Giorno. " +
+        : "Sei un assistente integrato nell'app di appunti myLife. " +
           'Rispondi nella stessa lingua del testo (di default italiano). ' +
           'Restituisci SOLO il testo finale pronto da inserire nella nota, senza saluti, premesse o spiegazioni (niente "Ecco il testo riscritto:"). ' +
           'Puoi usare Markdown pulito (**grassetto**, elenchi "- ", checklist "- [ ] " per TODO, titoli "## ").';

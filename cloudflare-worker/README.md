@@ -1,6 +1,6 @@
-# Giorno OAuth Cloudflare Worker (Login Google Permanente — Gratis)
+# myLife OAuth Cloudflare Worker (Login Google Permanente — Gratis)
 
-Questo micro-worker (piano gratuito Cloudflare: 100.000 richieste/giorno, nessuna carta di credito) gestisce in modo sicuro lo scambio e il rinnovo automatico del `refresh_token` Google, così la web-app **Giorno** resta connessa a Google Drive e Calendar senza chiedere di riconnettersi ogni ora.
+Questo micro-worker (piano gratuito Cloudflare: 100.000 richieste/giorno, nessuna carta di credito) gestisce in modo sicuro lo scambio e il rinnovo automatico del `refresh_token` Google, così la web-app **myLife** resta connessa a Google Drive e Calendar senza chiedere di riconnettersi ogni ora.
 
 ## Come pubblicarlo in 3 minuti (dal browser, senza terminale)
 
@@ -12,6 +12,6 @@ Questo micro-worker (piano gratuito Cloudflare: 100.000 richieste/giorno, nessun
    - `GOOGLE_CLIENT_SECRET`: il tuo Client Secret (lo trovi nella Google Cloud Console → Credenziali → il tuo Client ID Web)
    - `TOKEN_ENCRYPTION_KEY`: una password lunga casuale qualsiasi (almeno 32 caratteri)
 5. Copia l'URL del tuo Worker (es. `https://giorno-oauth-worker.<tuo-subdominio>.workers.dev`).
-6. In **Giorno** → **Impostazioni → Account & Sync → Configurazione Client ID OAuth**, incolla l'URL nel campo **Cloudflare Worker URL**, clicca **Salva**, poi **Disconnetti** e rifai **Accedi Google** una sola volta.
+6. In **myLife** → **Impostazioni → Account & Sync → Configurazione Client ID OAuth**, incolla l'URL nel campo **Cloudflare Worker URL**, clicca **Salva**, poi **Disconnetti** e rifai **Accedi Google** una sola volta.
 
 > **Suggerimento**: una volta che hai l'URL del tuo Worker, puoi anche darmelo così lo imposto come predefinito nel codice per tutti i tuoi dispositivi e i tuoi tester!

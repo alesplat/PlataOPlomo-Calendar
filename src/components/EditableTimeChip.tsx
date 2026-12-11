@@ -33,7 +33,7 @@ export const EditableTimeChip: React.FC<EditableTimeChipProps> = ({
   startTime,
   endTime = '',
   onChangeTime,
-  title = 'Clicca per modificare l’orario solo in Giorno',
+  title = 'Clicca per modificare l’orario solo in myLife',
   readOnly = false,
 }) => {
   const [editing, setEditing] = useState(false);

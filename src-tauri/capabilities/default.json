@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "default",
-  "description": "Default capability for Giorno desktop window",
+  "description": "Default capability for myLife desktop window",
   "windows": ["main"],
   "permissions": [
     "core:default"

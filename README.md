@@ -1,8 +1,8 @@
-# Giorno — App Desktop & PWA per la Giornata Lavorativa
+# myLife — App Desktop & PWA per la Giornata Lavorativa
 
 Applicazione leggera in stile **Google Material 3 Expressive** utilizzabile in **due modalità**:
 1. **PWA installabile da Edge / Chrome (consigliata per PC aziendali — zero `.exe`, zero avvisi antivirus):** pubblicabile gratis su **GitHub Pages** con un clic.
-2. **App Desktop nativa Windows (Tauri v2 + Rust + SQLite):** installer `.msi` o eseguibile `giorno.exe`.
+2. **App Desktop nativa Windows (Tauri v2 + Rust + SQLite):** installer `.msi` o eseguibile `mylife.exe`.
 
 ## Funzionalità principali
 
@@ -17,12 +17,12 @@ Applicazione leggera in stile **Google Material 3 Expressive** utilizzabile in *
 
 ## Pubblicazione PWA su GitHub Pages (zero `.exe`)
 
-Il workflow `.github/workflows/deploy-pwa.yml` pubblica automaticamente l'app su GitHub Pages a ogni push su `main`:
+Il workflow `.github/workflows/deploy-pwa.yml` pubblica automaticamente l'app su GitHub Pages a ogni push su `main` o `dev`. Quando il repository GitHub avrà il nome `myLife`, GitHub Pages servirà la versione principale su `https://alesplat.github.io/myLife/` e la versione di test su `https://alesplat.github.io/myLife/dev/`.
 
 1. Su GitHub vai su **Settings → Pages**.
 2. Sotto **Build and deployment → Source**, scegli **GitHub Actions**.
-3. Al termine del workflow **Deploy Giorno PWA to GitHub Pages**, apri l'URL generato (es. `https://alesplat.github.io/PlataOPlomo-Calendar/`) in **Microsoft Edge** o **Chrome**.
-4. Clicca sull'icona **"Installa Giorno"** nella barra degli indirizzi: verrà aggiunta come app desktop autonoma su Windows (senza barra del browser e senza alcun `.exe`).
+3. Al termine del workflow **Deploy myLife PWA to GitHub Pages**, apri l'URL indicato nella pagina del deploy in **Microsoft Edge** o **Chrome**.
+4. Clicca sull'icona **"Installa myLife"** nella barra degli indirizzi: verrà aggiunta come app desktop autonoma su Windows (senza barra del browser e senza alcun `.exe`).
 
 ---
 
@@ -31,11 +31,11 @@ Il workflow `.github/workflows/deploy-pwa.yml` pubblica automaticamente l'app su
 ### 1. Google (Drive + Calendar)
 1. Su [Google Cloud Console](https://console.cloud.google.com/) abilita **Google Drive API** e **Google Calendar API**.
 2. In **Credenziali → Crea credenziali → ID client OAuth**, scegli **Applicazione Web**.
-3. Aggiungi l'URL della tua PWA (mostrato dentro l'app, es. `https://alesplat.github.io/PlataOPlomo-Calendar/`) sia in **Origini JavaScript autorizzate** (solo `https://alesplat.github.io`) sia in **URI di reindirizzamento autorizzati**.
-4. Incolla il **Client ID** in Giorno (non serve Client Secret in modalità PWA).
+3. In **Origini JavaScript autorizzate**, aggiungi `https://alesplat.github.io`. In **URI di reindirizzamento autorizzati**, aggiungi l’URL esatto di ciascuna versione usata, con la barra finale. Per il sito myLife gli URL sono `https://alesplat.github.io/myLife/` e `https://alesplat.github.io/myLife/dev/`.
+4. Incolla il **Client ID** in myLife (non serve Client Secret in modalità PWA).
 
 ### 2. Microsoft Teams (Graph API)
 1. Su [Azure Portal](https://portal.azure.com/) → **Registrazioni app → Nuova registrazione**.
-2. Piattaforma: **Applicazione a pagina singola (SPA)** con URI di reindirizzamento uguale all'URL della tua PWA.
+2. Piattaforma **Applicazione a pagina singola (SPA)**. Usa gli stessi URI di reindirizzamento della PWA, con la barra finale.
 3. Autorizzazioni API (delegate Microsoft Graph): `User.Read`, `Calendars.Read`.
-4. Incolla l'**ID applicazione (client)** nelle Impostazioni di Giorno e clicca **Collega Teams**.
+4. Incolla l'**ID applicazione (client)** nelle Impostazioni di myLife e clicca **Collega Teams**.

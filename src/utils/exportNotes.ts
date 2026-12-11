@@ -311,7 +311,7 @@ function renderNoteContentHtml(html: string, accentColor: string, accentSubtle: 
     ul.replaceWith(table);
   });
 
-  // Transform embedded DateSectionBlocks into styled cards matching the Giorno UI
+  // Transform embedded DateSectionBlocks into styled cards matching the myLife UI
   doc.querySelectorAll<HTMLElement>('div[data-type="date-section"]').forEach((block) => {
     const dateIso = block.getAttribute('data-date') || '';
     const title = (block.getAttribute('data-title') || '').trim();
@@ -538,7 +538,7 @@ export function exportSectionMarkdown(section: Section, notes: Note[]): void {
 
   const chunks: string[] = [
     `# ${section.name}`,
-    `_Esportato da Giorno il ${format(new Date(), 'd MMMM yyyy, HH:mm', { locale: it })} · ${sorted.length} note_`,
+    `_Esportato da myLife il ${format(new Date(), 'd MMMM yyyy, HH:mm', { locale: it })} · ${sorted.length} note_`,
     '',
   ];
 

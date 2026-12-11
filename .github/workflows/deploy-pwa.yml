@@ -1,4 +1,4 @@
-name: Deploy Giorno PWA to GitHub Pages
+name: Deploy myLife PWA to GitHub Pages
 
 on:
   push:
@@ -73,25 +73,15 @@ jobs:
               const mPath = "site/dev/manifest.webmanifest";
               if (fs.existsSync(mPath)) {
                 const m = JSON.parse(fs.readFileSync(mPath, "utf8"));
-                m.name = "Giorno Dev — Test";
-                m.short_name = "Giorno Dev";
+                m.name = "myLife Dev — Test";
+                m.short_name = "myLife Dev";
                 fs.writeFileSync(mPath, JSON.stringify(m, null, 2));
               }
               const hPath = "site/dev/index.html";
               if (fs.existsSync(hPath)) {
                 let html = fs.readFileSync(hPath, "utf8");
-                html = html.replace(/<title>[^<]*<\/title>/, "<title>Giorno Dev — Test</title>");
+                html = html.replace(/<title>[^<]*<\/title>/, "<title>myLife Dev — Test</title>");
                 fs.writeFileSync(hPath, html);
-              }
-              const swPath = "site/dev/sw.js";
-              if (fs.existsSync(swPath)) {
-                let sw = fs.readFileSync(swPath, "utf8");
-                sw = sw.replace(/giorno-pwa-/g, "giorno-dev-");
-                sw = sw.replace(
-                  "keys.filter((k) => k !== CACHE_NAME)",
-                  "keys.filter((k) => k.startsWith(\x27giorno-dev-\x27) && k !== CACHE_NAME)"
-                );
-                fs.writeFileSync(swPath, sw);
               }
             '
           fi

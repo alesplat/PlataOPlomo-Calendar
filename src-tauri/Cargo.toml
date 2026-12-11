@@ -1,12 +1,12 @@
 [package]
-name = "giorno"
+name = "mylife"
 version = "1.4.0"
-description = "Giorno — App desktop Windows per gestire la giornata lavorativa e gli appunti"
-authors = ["Giorno"]
+description = "myLife — App desktop Windows per gestire la giornata lavorativa e gli appunti"
+authors = ["myLife"]
 edition = "2021"
 
 [lib]
-name = "giorno_lib"
+name = "mylife_lib"
 crate-type = ["staticlib", "cdylib", "rlib"]
 
 [build-dependencies]

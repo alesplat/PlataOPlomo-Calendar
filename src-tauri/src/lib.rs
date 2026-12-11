@@ -228,5 +228,5 @@ pub fn run() {
             open_external_url
         ])
         .run(tauri::generate_context!())
-        .expect("Errore durante l'avvio di Giorno");
+        .expect("Errore durante l'avvio di myLife");
 }

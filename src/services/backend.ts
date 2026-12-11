@@ -168,9 +168,9 @@ function getDefaultBrowserSeed(): { sections: Section[]; notes: Note[] } {
       id: 'note-welcome-teams',
       sectionId: 'giornata',
       dateIso: today,
-      title: 'Benvenuto in Giorno',
+      title: 'Benvenuto in myLife',
       contentHtml:
-        '<p><strong>La tua giornata lavorativa in ordine</strong></p><p>Usa la barra qui sopra per formattare il testo in <strong>grassetto</strong>, <em>corsivo</em>, <u>sottolineato</u> o <s>barrato</s>.</p><p><strong>Primi passi</strong></p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Installa Giorno come app desktop da Edge o Chrome</p></div></li><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Collega Google Drive &amp; Calendar dalle Impostazioni</p></div></li><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Crea la tua prima sezione personalizzata</p></div></li></ul>',
+        '<p><strong>La tua giornata lavorativa in ordine</strong></p><p>Usa la barra qui sopra per formattare il testo in <strong>grassetto</strong>, <em>corsivo</em>, <u>sottolineato</u> o <s>barrato</s>.</p><p><strong>Primi passi</strong></p><ul data-type="taskList"><li data-type="taskItem" data-checked="true"><label><input type="checkbox" checked="checked"><span></span></label><div><p>Installa myLife come app desktop da Edge o Chrome</p></div></li><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Collega Google Drive &amp; Calendar dalle Impostazioni</p></div></li><li data-type="taskItem" data-checked="false"><label><input type="checkbox"><span></span></label><div><p>Crea la tua prima sezione personalizzata</p></div></li></ul>',
       linkedEvent: null,
       createdAt: now,
       updatedAt: now,

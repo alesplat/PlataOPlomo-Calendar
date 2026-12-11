@@ -1,8 +1,8 @@
 {
-  "name": "giorno",
+  "name": "mylife",
   "private": true,
   "version": "1.4.0",
-  "description": "Giorno - App desktop leggera per gestire la giornata lavorativa in stile Material 3 Expressive",
+  "description": "myLife - App desktop leggera per gestire la giornata lavorativa in stile Material 3 Expressive",
   "type": "module",
   "scripts": {
     "dev": "vite",

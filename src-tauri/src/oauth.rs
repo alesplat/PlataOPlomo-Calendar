@@ -108,7 +108,7 @@ async fn wait_for_oauth_callback(
     } else if state.as_deref() != Some(expected_state) {
         return Err("Verifica di sicurezza (state OAuth) non corrispondente.".to_string());
     } else if let Some(c) = code {
-        let html = "<!doctype html><html lang='it'><body style='font-family:Segoe UI,sans-serif;background:#F2F5F1;color:#1E2320;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='background:#fff;padding:32px 40px;border-radius:24px;box-shadow:0 4px 24px rgba(0,0,0,.06);text-align:center'><h2 style='color:#3E6A58;margin-top:0'>Accesso completato</h2><p>Puoi chiudere questa finestra del browser e tornare all'app <strong>Giorno</strong>.</p></div></body></html>";
+        let html = "<!doctype html><html lang='it'><body style='font-family:Segoe UI,sans-serif;background:#F2F5F1;color:#1E2320;display:flex;align-items:center;justify-content:center;height:100vh;margin:0'><div style='background:#fff;padding:32px 40px;border-radius:24px;box-shadow:0 4px 24px rgba(0,0,0,.06);text-align:center'><h2 style='color:#3E6A58;margin-top:0'>Accesso completato</h2><p>Puoi chiudere questa finestra del browser e tornare all'app <strong>myLife</strong>.</p></div></body></html>";
         (
             "HTTP/1.1 200 OK",
             (html.to_string(), c),

@@ -2051,7 +2051,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                   </h2>
                   <span
                     className={`settings-version-pill ${runtimeChannel === 'Dev' ? 'dev' : ''}`}
-                    title={`Giorno ${APP_VERSION_LABEL} (${APP_VERSION}) · ${runtimeChannel}`}
+                    title={`myLife ${APP_VERSION_LABEL} (${APP_VERSION}) · ${runtimeChannel}`}
                   >
                     {APP_VERSION_LABEL} · {runtimeChannel}
                   </span>
@@ -2691,7 +2691,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                     <div className="settings-row-info">
                       <div className="settings-row-title">Versione dell&apos;applicazione</div>
                       <div className="settings-row-desc">
-                        Giorno <strong>{APP_VERSION_LABEL}</strong> ({APP_VERSION}) ·{' '}
+                        myLife <strong>{APP_VERSION_LABEL}</strong> ({APP_VERSION}) ·{' '}
                         {runtimeChannel === 'Desktop'
                           ? 'App Desktop Windows'
                           : runtimeChannel === 'Dev'
@@ -2730,7 +2730,7 @@ export const SettingsModal: React.FC<SettingsModalProps> = ({
                             : ''}
                         </div>
                         <div style={{ fontSize: 12, color: 'var(--text-secondary)' }}>
-                          Scarica l&apos;installer aggiornato e avvialo per aggiornare Giorno Desktop
+                          Scarica l&apos;installer aggiornato e avvialo per aggiornare myLife Desktop
                           mantenendo tutte le note e impostazioni locali.
                         </div>
                         <div className="settings-update-actions">

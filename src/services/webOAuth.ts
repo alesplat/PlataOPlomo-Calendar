@@ -608,7 +608,7 @@ export async function webLoginGoogle(
 
   const popup = openCenteredPopup(
     `https://accounts.google.com/o/oauth2/v2/auth?${params.toString()}`,
-    'Accedi con Google — Giorno'
+    'Accedi con Google — myLife'
   );
 
   const callbackData = await new Promise<{
@@ -806,7 +806,7 @@ export async function webLoginMicrosoft(clientId: string): Promise<WebToken> {
 
   const popup = openCenteredPopup(
     `https://login.microsoftonline.com/common/oauth2/v2.0/authorize?${params.toString()}`,
-    'Accedi con Microsoft Teams — Giorno'
+    'Accedi con Microsoft Teams — myLife'
   );
 
   const code = await new Promise<string>((resolve, reject) => {
