@@ -5,7 +5,7 @@ declare const __APP_VERSION__: string;
 export const APP_VERSION: string =
   typeof __APP_VERSION__ === 'string' && __APP_VERSION__.trim() ? __APP_VERSION__.trim() : '1.4.0';
 
-export const APP_GITHUB_REPO = 'alesplat/PlataOPlomo-Calendar';
+export const APP_GITHUB_REPO = 'alesplat/myLife';
 export const APP_RELEASES_URL = `https://github.com/${APP_GITHUB_REPO}/releases/latest`;
 export const APP_ALL_RELEASES_URL = `https://github.com/${APP_GITHUB_REPO}/releases`;
 

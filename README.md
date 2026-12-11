@@ -17,7 +17,7 @@ Applicazione leggera in stile **Google Material 3 Expressive** utilizzabile in *
 
 ## Pubblicazione PWA su GitHub Pages (zero `.exe`)
 
-Il workflow `.github/workflows/deploy-pwa.yml` pubblica automaticamente l'app su GitHub Pages a ogni push su `main` o `dev`. Quando il repository GitHub avrà il nome `myLife`, GitHub Pages servirà la versione principale su `https://alesplat.github.io/myLife/` e la versione di test su `https://alesplat.github.io/myLife/dev/`.
+Il workflow `.github/workflows/deploy-pwa.yml` pubblica automaticamente l'app su GitHub Pages a ogni push su `main` o `dev`. GitHub Pages serve la versione principale su `https://alesplat.github.io/myLife/` e la versione di test su `https://alesplat.github.io/myLife/dev/`.
 
 1. Su GitHub vai su **Settings → Pages**.
 2. Sotto **Build and deployment → Source**, scegli **GitHub Actions**.
