@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react';
+import React, { useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { Node, mergeAttributes } from '@tiptap/core';
 import {
   NodeViewContent,
@@ -53,7 +53,7 @@ import {
   exportSingleNoteWord,
   exportSingleNotePdf,
 } from '../utils/exportNotes';
-import { useDateBlockContext } from '../utils/dateBlockContext';
+import { NoteTypographyContext, useDateBlockContext } from '../utils/dateBlockContext';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
 import { EditableTimeChip } from '../components/EditableTimeChip';
 import { AiAssistButton } from '../components/AiAssistButton';
@@ -63,7 +63,7 @@ import { TextAlignButton } from '../components/TextAlignButton';
 import { BulletListButton } from '../components/BulletListButton';
 import { SymbolPickerButton } from '../components/SymbolPickerButton';
 import { InsertMenuButton } from '../components/InsertMenuButton';
-import { DEFAULT_LINE_HEIGHT } from './LineHeight';
+import { getSelectionFontSize } from './FontSize';
 import { insertImageFileIntoEditor } from './ResizableImage';
 import { INCONSOLATA_FONT_FAMILY } from './ResizableTextBox';
 import {
@@ -193,13 +193,11 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   const [copySectionId, setCopySectionId] = useState<string | null>(null);
   const imageInputRef = useRef<HTMLInputElement | null>(null);
 
-  const parentNote = useMemo(
-    () => (activeNoteId ? allNotes.find((n) => n.id === activeNoteId) || null : null),
-    [allNotes, activeNoteId]
-  );
-  const baseFontSize = parentNote?.defaultFontSize ?? 13;
-  const baseFontFamily = parentNote?.defaultFontFamily ?? 'default';
-  const baseLineHeight = parentNote?.defaultLineHeight ?? DEFAULT_LINE_HEIGHT;
+  const {
+    fontSize: baseFontSize,
+    fontFamily: baseFontFamily,
+    lineHeight: baseLineHeight,
+  } = useContext(NoteTypographyContext);
 
   const [selectionFontSize, setSelectionFontSize] = useState<number>(baseFontSize);
   const [selectionFontFamily, setSelectionFontFamily] = useState<string>(baseFontFamily);
@@ -209,9 +207,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
   useEffect(() => {
     if (!isFullscreen || !editor || editor.isDestroyed) return;
     const syncToolbar = () => {
-      const attrs = editor.getAttributes('fontSize');
-      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : baseFontSize;
-      setSelectionFontSize(Number.isNaN(parsed) ? baseFontSize : parsed);
+      setSelectionFontSize(getSelectionFontSize(editor, baseFontSize));
 
       const ffAttrs = editor.getAttributes('fontFamily');
       if (ffAttrs?.family) {

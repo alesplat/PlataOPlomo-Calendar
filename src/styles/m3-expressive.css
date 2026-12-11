@@ -6819,14 +6819,10 @@ body.is-resizing-pane * {
   input,
   textarea,
   select,
-  .ProseMirror,
-  .editor-body-scroll .ProseMirror,
-  .giornata-note-body .ProseMirror,
-  .note-date-block-body .ProseMirror,
   .note-date-title-input,
   .giornata-event-title-input,
   .giornata-note-title-input {
-    font-size: max(16px, var(--note-font-size, 16px)) !important;
+    font-size: 16px !important;
   }
 
   .editor-title-input {
@@ -7152,10 +7148,6 @@ body.is-resizing-pane * {
   input,
   textarea,
   select,
-  .ProseMirror,
-  .editor-body-scroll .ProseMirror,
-  .giornata-note-body .ProseMirror,
-  .note-date-block-body .ProseMirror,
   .note-date-title-input,
   .giornata-event-title-input,
   .giornata-note-title-input {

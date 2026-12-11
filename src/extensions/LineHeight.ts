@@ -1,4 +1,6 @@
 import { Extension } from '@tiptap/core';
+import { Slice } from '@tiptap/pm/model';
+import { Plugin } from '@tiptap/pm/state';
 
 export const DEFAULT_LINE_HEIGHT = '1.2';
 
@@ -42,6 +44,26 @@ export const LineHeight = Extension.create({
           },
         },
       },
+    ];
+  },
+
+  addProseMirrorPlugins() {
+    return [
+      new Plugin({
+        props: {
+          transformPasted(slice) {
+            // Keep styled paragraphs intact so paste does not merge away their line height.
+            const { content, openStart, openEnd } = slice;
+            const start = content.firstChild?.type.name === 'paragraph' && content.firstChild.attrs.lineHeight
+              ? 0
+              : openStart;
+            const end = content.lastChild?.type.name === 'paragraph' && content.lastChild.attrs.lineHeight
+              ? 0
+              : openEnd;
+            return start === openStart && end === openEnd ? slice : new Slice(content, start, end);
+          },
+        },
+      }),
     ];
   },
 

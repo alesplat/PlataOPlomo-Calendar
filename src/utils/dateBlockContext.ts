@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { createContext, useEffect, useState } from 'react';
 import type { Note, Section } from '../types';
 
 export interface DateBlockAppSnapshot {
@@ -34,3 +34,9 @@ export function useDateBlockContext(): DateBlockAppSnapshot {
   }, []);
   return snap;
 }
+
+export const NoteTypographyContext = createContext({
+  fontSize: 13,
+  fontFamily: 'default',
+  lineHeight: '1.2',
+});

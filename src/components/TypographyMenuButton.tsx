@@ -7,6 +7,10 @@ import {
 } from '../extensions/editorExtensions';
 import { ToolbarPopover } from './ToolbarPopover';
 
+function normalizeFontFamily(family: string): string {
+  return family.toLowerCase().replace(/["']/g, '').replace(/\s*,\s*/g, ',').trim();
+}
+
 interface TypographyMenuButtonProps {
   selectionFontFamily: string;
   selectionFontSize: number;
@@ -43,10 +47,14 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
     }
   }, [disabled, openMenu]);
 
-  const activeFontOpt =
-    FONT_FAMILY_OPTIONS.find((o) => o.value === selectionFontFamily) || FONT_FAMILY_OPTIONS[0];
-  const activeLhOpt =
-    LINE_HEIGHT_OPTIONS.find((o) => o.value === selectionLineHeight) || LINE_HEIGHT_OPTIONS[0];
+  const selectedFamily = normalizeFontFamily(selectionFontFamily);
+  const activeFontOpt = FONT_FAMILY_OPTIONS.find(
+    (option) => [option.value, option.cssFamily].some((family) => normalizeFontFamily(family) === selectedFamily)
+  );
+  const fontLabel = activeFontOpt?.label ?? selectionFontFamily.split(',')[0].replace(/["']/g, '').trim();
+  const activeLhOpt = LINE_HEIGHT_OPTIONS.find((option) => option.value === selectionLineHeight);
+  const lineHeightLabel = activeLhOpt?.label ?? selectionLineHeight;
+  const lineHeightTitle = activeLhOpt ? `${lineHeightLabel} (${selectionLineHeight})` : lineHeightLabel;
 
   return (
     <>
@@ -55,20 +63,20 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
         <button
           type="button"
           className={`m3-dropdown-trigger ${openMenu === 'fontFamily' ? 'open' : ''} ${
-            !disabled && selectionFontFamily !== baseFontFamily ? 'tonal' : ''
+            !disabled && (activeFontOpt?.value ?? selectionFontFamily) !== baseFontFamily ? 'tonal' : ''
           }`}
           disabled={disabled}
           aria-label="Carattere testo selezionato"
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'fontFamily'}
-          title={`Carattere: ${activeFontOpt.label}`}
+          title={`Carattere: ${fontLabel}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (disabled) return;
             setOpenMenu((m) => (m === 'fontFamily' ? null : 'fontFamily'));
           }}
         >
-          <span className="tb-font-label">{activeFontOpt.label}</span>
+          <span className="tb-font-label">{fontLabel}</span>
           <ChevronDown
             size={12}
             className={`m3-dropdown-chevron ${openMenu === 'fontFamily' ? 'open' : ''}`}
@@ -87,7 +95,7 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
           <div className="m3-dropdown-header">Carattere</div>
           <div className="m3-dropdown-scroll">
             {FONT_FAMILY_OPTIONS.map((opt) => {
-              const isSelected = selectionFontFamily === opt.value;
+              const isSelected = activeFontOpt?.value === opt.value;
               return (
                 <button
                   key={opt.value}
@@ -218,7 +226,7 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
           aria-label="Interlinea righe selezionate"
           aria-haspopup="listbox"
           aria-expanded={openMenu === 'lineHeight'}
-          title={`Interlinea: ${activeLhOpt.label} (${activeLhOpt.value})`}
+          title={`Interlinea: ${lineHeightTitle}`}
           onMouseDown={(e) => e.preventDefault()}
           onClick={() => {
             if (disabled) return;
@@ -226,7 +234,7 @@ export const TypographyMenuButton: React.FC<TypographyMenuButtonProps> = ({
           }}
         >
           <ArrowUpDown size={12} style={{ opacity: 0.8 }} />
-          <span>{activeLhOpt.label}</span>
+          <span>{lineHeightLabel}</span>
           <ChevronDown
             size={12}
             className={`m3-dropdown-chevron ${openMenu === 'lineHeight' ? 'open' : ''}`}

@@ -1,3 +1,4 @@
+import { createDocument, type Editor } from '@tiptap/core';
 import StarterKit from '@tiptap/starter-kit';
 import Underline from '@tiptap/extension-underline';
 import TaskList from '@tiptap/extension-task-list';
@@ -121,6 +122,26 @@ export function buildNoteTypographyVars(
     '--note-default-line-height': lineHeight,
     '--note-default-p-gap': PARAGRAPH_GAP_BY_LINE_HEIGHT[lineHeight] || '4px',
   };
+}
+
+export function applyExternalEditorContent(editor: Editor, html: string): void {
+  const { doc, schema } = editor.state;
+  const next = createDocument(html, schema, editor.options.parseOptions);
+  const start = doc.content.findDiffStart(next.content);
+  const end = doc.content.findDiffEnd(next.content);
+  if (start === null || !end) return;
+
+  // Map local undo entries and the current selection across the remote change.
+  const overlap = Math.max(0, start - Math.min(end.a, end.b));
+  let transaction = editor.state.tr.replace(
+    start,
+    end.a + overlap,
+    next.slice(start, end.b + overlap)
+  );
+  if (!transaction.doc.eq(next)) {
+    transaction = editor.state.tr.replaceWith(0, doc.content.size, next.content);
+  }
+  editor.view.dispatch(transaction.setMeta('addToHistory', false).setMeta('preventUpdate', true));
 }
 
 const SmartTaskItem = TaskItem.extend({

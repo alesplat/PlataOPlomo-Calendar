@@ -16,7 +16,6 @@ export const FontFamily = Mark.create({
     return {
       family: {
         default: null,
-        parseHTML: (element) => element.style.fontFamily || null,
         renderHTML: (attributes) => {
           if (!attributes.family) return {};
           return { style: `font-family: ${attributes.family}` };
@@ -26,15 +25,10 @@ export const FontFamily = Mark.create({
   },
 
   parseHTML() {
-    return [
-      {
-        tag: 'span',
-        getAttrs: (element) => {
-          const el = element as HTMLElement;
-          return el.style?.fontFamily ? { family: el.style.fontFamily } : false;
-        },
-      },
-    ];
+    return [{
+      style: 'font-family',
+      getAttrs: (value) => ({ family: value }),
+    }];
   },
 
   renderHTML({ HTMLAttributes }) {

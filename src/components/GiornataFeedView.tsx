@@ -48,6 +48,7 @@ import {
   EDITOR_EXTENSIONS,
   INCONSOLATA_FONT_FAMILY,
   buildNoteTypographyVars,
+  applyExternalEditorContent,
   insertImageFileIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
@@ -56,6 +57,8 @@ import {
   setLineHeightAcrossSelections,
   setSearchHighlight,
 } from '../extensions/editorExtensions';
+import { getSelectionFontSize } from '../extensions/FontSize';
+import { NoteTypographyContext } from '../utils/dateBlockContext';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import {
   exportSingleNoteMarkdown,
@@ -141,21 +144,16 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
   const noteRef = useRef<Note>(note);
   noteRef.current = note;
   const typographyNote = hasUnwrittenEventComment(note) ? null : note;
+  const fontSize = typographyNote?.defaultFontSize ?? defaultNoteFontSize;
+  const fontFamily = typographyNote?.defaultFontFamily ?? defaultNoteFontFamily;
+  const lineHeight = typographyNote?.defaultLineHeight ?? defaultNoteLineHeight;
+  const noteTypography = useMemo(
+    () => ({ fontSize, fontFamily, lineHeight }),
+    [fontSize, fontFamily, lineHeight]
+  );
   const noteTypographyVars = useMemo(
-    () =>
-      buildNoteTypographyVars(
-        typographyNote?.defaultFontSize ?? defaultNoteFontSize,
-        typographyNote?.defaultFontFamily ?? defaultNoteFontFamily,
-        typographyNote?.defaultLineHeight ?? defaultNoteLineHeight
-      ) as React.CSSProperties,
-    [
-      typographyNote?.defaultFontSize,
-      typographyNote?.defaultFontFamily,
-      typographyNote?.defaultLineHeight,
-      defaultNoteFontSize,
-      defaultNoteFontFamily,
-      defaultNoteLineHeight,
-    ]
+    () => buildNoteTypographyVars(fontSize, fontFamily, lineHeight) as React.CSSProperties,
+    [fontSize, fontFamily, lineHeight]
   );
   const initialContentRef = useRef<string>(note.contentHtml || '');
   const lastKnownHtmlRef = useRef<string>(note.contentHtml || '');
@@ -222,18 +220,12 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
     }
 
     isApplyingRemoteRef.current = true;
-    const wasFocused = editor.isFocused;
-    const { from, to } = editor.state.selection;
-    editor.commands.setContent(incomingHtml, false);
-    lastKnownHtmlRef.current = editor.getHTML();
-    if (wasFocused) {
-      const maxPos = editor.state.doc.content.size;
-      editor.commands.setTextSelection({
-        from: Math.min(from, maxPos),
-        to: Math.min(to, maxPos),
-      });
+    try {
+      applyExternalEditorContent(editor, incomingHtml);
+      lastKnownHtmlRef.current = editor.getHTML();
+    } finally {
+      isApplyingRemoteRef.current = false;
     }
-    isApplyingRemoteRef.current = false;
   }, [note.contentHtml, editor]);
 
   // Apply temporary yellow search match highlights inside this note body
@@ -244,7 +236,9 @@ const FeedNoteBody: React.FC<FeedNoteBodyProps> = ({
 
   return (
     <div className="giornata-note-body" style={noteTypographyVars}>
-      <EditorContent editor={editor} />
+      <NoteTypographyContext.Provider value={noteTypography}>
+        <EditorContent editor={editor} />
+      </NoteTypographyContext.Provider>
     </div>
   );
 };
@@ -1503,9 +1497,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const syncSelectionState = useCallback(
     (ed: Editor) => {
-      const attrs = ed.getAttributes('fontSize');
-      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : activeBaseFontSize;
-      setSelectionFontSize(Number.isNaN(parsed) ? activeBaseFontSize : parsed);
+      setSelectionFontSize(getSelectionFontSize(ed, activeBaseFontSize));
 
       const ffAttrs = ed.getAttributes('fontFamily');
       if (ffAttrs?.family) {

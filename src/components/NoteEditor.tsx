@@ -39,6 +39,8 @@ import {
   Minimize2,
 } from 'lucide-react';
 import { SECTION_PALETTES } from '../theme';
+import { getSelectionFontSize } from '../extensions/FontSize';
+import { NoteTypographyContext } from '../utils/dateBlockContext';
 import { DEFAULT_LINE_HEIGHT } from '../extensions/LineHeight';
 import {
   DEFAULT_FONT_FAMILY,
@@ -46,6 +48,7 @@ import {
   EDITOR_EXTENSIONS,
   INCONSOLATA_FONT_FAMILY,
   buildNoteTypographyVars,
+  applyExternalEditorContent,
   insertImageFileIntoEditor,
   hasMultiSelection,
   toggleMarkAcrossSelections,
@@ -168,6 +171,11 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
   const defaultNoteFontSize = note.defaultFontSize ?? globalDefaultFontSize;
   const defaultNoteFontFamily = note.defaultFontFamily ?? globalDefaultFontFamily;
   const defaultNoteLineHeight = note.defaultLineHeight ?? globalDefaultLineHeight;
+  const noteTypography = useMemo(() => ({
+    fontSize: defaultNoteFontSize,
+    fontFamily: defaultNoteFontFamily,
+    lineHeight: defaultNoteLineHeight,
+  }), [defaultNoteFontSize, defaultNoteFontFamily, defaultNoteLineHeight]);
 
   // Locked note ID for the entire lifecycle of this keyed instance
   const lockedNoteId = note.id;
@@ -267,10 +275,7 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     extensions: EDITOR_EXTENSIONS,
     content: initialContentRef.current,
     onSelectionUpdate: ({ editor: ed }) => {
-      const attrs = ed.getAttributes('fontSize');
-      const fallbackSize = defaultFontSizeRef.current;
-      const parsed = attrs?.size ? parseInt(String(attrs.size), 10) : fallbackSize;
-      setSelectionFontSize(Number.isNaN(parsed) ? fallbackSize : parsed);
+      setSelectionFontSize(getSelectionFontSize(ed, defaultFontSizeRef.current));
 
       const ffAttrs = ed.getAttributes('fontFamily');
       if (ffAttrs?.family) {
@@ -338,18 +343,12 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
     }
 
     isApplyingRemoteRef.current = true;
-    const wasFocused = editor.isFocused;
-    const { from, to } = editor.state.selection;
-    editor.commands.setContent(incomingHtml, false);
-    lastKnownHtmlRef.current = editor.getHTML();
-    if (wasFocused) {
-      const maxPos = editor.state.doc.content.size;
-      editor.commands.setTextSelection({
-        from: Math.min(from, maxPos),
-        to: Math.min(to, maxPos),
-      });
+    try {
+      applyExternalEditorContent(editor, incomingHtml);
+      lastKnownHtmlRef.current = editor.getHTML();
+    } finally {
+      isApplyingRemoteRef.current = false;
     }
-    isApplyingRemoteRef.current = false;
   }, [note.contentHtml, editor]);
 
   // Apply yellow search highlight & scroll directly to the matched text or synced DateSectionBlock
@@ -1195,7 +1194,9 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
           ) as React.CSSProperties
         }
       >
-        <EditorContent editor={editor} />
+        <NoteTypographyContext.Provider value={noteTypography}>
+          <EditorContent editor={editor} />
+        </NoteTypographyContext.Provider>
         <SelectionAiBubble
           editor={editor}
           contextLabel={`Nota: ${note.title.trim() || 'Senza titolo'}`}
