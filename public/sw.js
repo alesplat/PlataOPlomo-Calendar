@@ -1,5 +1,5 @@
 const CACHE_PREFIX = `mylife-pwa:${self.registration.scope}:`;
-const CACHE_NAME = `${CACHE_PREFIX}1`;
+const CACHE_NAME = `${CACHE_PREFIX}2`;
 
 self.addEventListener('install', (event) => {
   self.skipWaiting();

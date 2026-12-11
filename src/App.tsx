@@ -3682,7 +3682,7 @@ export const App: React.FC = () => {
     return (
       <div className="splash-screen" style={accentVars} aria-label="Caricamento myLife">
         <div className="splash-logo-wrap">
-          <img src="./icon-192.png" alt="myLife" className="splash-logo" />
+          <img src="./icon-192.png?v=5" alt="myLife" className="splash-logo" />
         </div>
       </div>
     );
