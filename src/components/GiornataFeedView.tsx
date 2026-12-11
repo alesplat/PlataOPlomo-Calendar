@@ -61,6 +61,7 @@ import {
   exportSingleNoteMarkdown,
   exportSingleNoteTxt,
   exportSingleNoteWord,
+  exportSingleNotePdf,
 } from '../utils/exportNotes';
 import { NOTE_DRAG_MIME } from './CalendarColumn';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
@@ -760,6 +761,21 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                 </span>
               </button>
               <div className="sync-copies-divider" />
+              <button
+                type="button"
+                role="menuitem"
+                className="m3-dropdown-item"
+                onClick={() => {
+                  setMenu(null);
+                  setMobileActionsOpen(false);
+                  exportSingleNotePdf(note, section);
+                }}
+              >
+                <span className="m3-dropdown-item-main">
+                  <span>PDF</span>
+                  <span className="m3-dropdown-badge">.pdf</span>
+                </span>
+              </button>
               <button
                 type="button"
                 role="menuitem"

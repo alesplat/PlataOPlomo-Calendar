@@ -265,7 +265,7 @@ export function htmlToMarkdown(html: string): string {
     .trim();
 }
 
-function renderContentHtmlForWord(html: string, accentColor: string, accentSubtle: string): string {
+function renderNoteContentHtml(html: string, accentColor: string, accentSubtle: string): string {
   const doc = new DOMParser().parseFromString(html || '', 'text/html');
 
   // Transform TipTap task lists into Word-friendly clean checklists
@@ -422,13 +422,13 @@ export function exportSingleNoteMarkdown(note: Note, section: Section): void {
   triggerDownload(fname, chunks.join('\n'), 'text/markdown;charset=utf-8');
 }
 
-export function exportSingleNoteWord(note: Note, section: Section): void {
+function renderNoteDocument(note: Note, section: Section, format: 'word' | 'pdf'): string {
   const pal = SECTION_PALETTES[section.color] || SECTION_PALETTES.slate;
   const accent = pal.light.primary;
   const accentSubtle = pal.light.subtle;
   const dateLabel = formatDateHeadingIt(note.dateIso);
   const titleText = note.title.trim() || 'Nota senza titolo';
-  const bodyHtml = renderContentHtmlForWord(note.contentHtml || '<p></p>', accent, accentSubtle);
+  const bodyHtml = renderNoteContentHtml(note.contentHtml || '<p></p>', accent, accentSubtle);
 
   let eventHtml = '';
   if (note.linkedEvent) {
@@ -441,13 +441,11 @@ export function exportSingleNoteWord(note: Note, section: Section): void {
     )} · ${escapeHtml(note.linkedEvent.title)} (${escapeHtml(timeStr)})</p>`;
   }
 
-  const wordDoc = `\ufeff<html xmlns:o="urn:schemas-microsoft-com:office:office"
-xmlns:w="urn:schemas-microsoft-com:office:word"
-xmlns="http://www.w3.org/TR/REC-html40">
-<head>
-<meta charset="utf-8" />
-<title>${escapeHtml(titleText)}</title>
-<!--[if gte mso 9]>
+  const isPdf = format === 'pdf';
+  const root = isPdf
+    ? '<!doctype html><html lang="it">'
+    : '<html xmlns:o="urn:schemas-microsoft-com:office:office" xmlns:w="urn:schemas-microsoft-com:office:word" xmlns="http://www.w3.org/TR/REC-html40">';
+  const wordSettings = `<!--[if gte mso 9]>
 <xml>
   <w:WordDocument>
     <w:View>Print</w:View>
@@ -455,7 +453,25 @@ xmlns="http://www.w3.org/TR/REC-html40">
     <w:DoNotOptimizeForBrowser/>
   </w:WordDocument>
 </xml>
-<![endif]-->
+<![endif]-->`;
+  const pdfPolicy = `<meta http-equiv="Content-Security-Policy"
+    content="default-src 'none'; img-src data: blob: https: http:; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">`;
+  const pdfStyles = `
+  @page { size: A4; }
+  body { overflow-wrap: anywhere; print-color-adjust: exact; }
+  h1, h2, h3, header { break-after: avoid; }
+  p { orphans: 3; widows: 3; }
+  img { max-height: 245mm; object-fit: contain; break-inside: avoid; }
+  table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+  th, td { border: 1px solid #d9dce1; padding: 4px; vertical-align: top; }
+  pre { white-space: pre-wrap; }
+`;
+
+  return `${root}
+<head>
+<meta charset="utf-8" />
+${isPdf ? pdfPolicy : wordSettings}
+<title>${escapeHtml(titleText)}</title>
 <style>
   @page { margin: 2cm; }
   body {
@@ -471,6 +487,7 @@ xmlns="http://www.w3.org/TR/REC-html40">
   h1 { font-size: 18pt; margin: 0 0 8pt 0; }
   h2 { font-size: 14pt; margin: 12pt 0 6pt 0; }
   h3 { font-size: 11.5pt; margin: 10pt 0 4pt 0; }
+${isPdf ? pdfStyles : ''}
 </style>
 </head>
 <body>
@@ -485,9 +502,33 @@ xmlns="http://www.w3.org/TR/REC-html40">
   <div>${bodyHtml}</div>
 </body>
 </html>`;
+}
 
+export function exportSingleNoteWord(note: Note, section: Section): void {
   const fname = `${note.dateIso}_${sanitizeFilename(note.title || 'nota')}.doc`;
-  triggerDownload(fname, wordDoc, 'application/msword;charset=utf-8');
+  triggerDownload(fname, `\ufeff${renderNoteDocument(note, section, 'word')}`, 'application/msword;charset=utf-8');
+}
+
+export function exportSingleNotePdf(note: Note, section: Section): void {
+  // Print only the note. The sandbox lets the parent invoke printing without running note scripts.
+  const frame = document.createElement('iframe');
+  frame.title = 'Esporta nota in PDF';
+  frame.tabIndex = -1;
+  frame.setAttribute('aria-hidden', 'true');
+  frame.setAttribute('sandbox', 'allow-same-origin allow-modals');
+  frame.style.cssText = 'position:fixed;left:-10000px;top:0;width:210mm;height:297mm;border:0';
+  frame.srcdoc = renderNoteDocument(note, section, 'pdf');
+  frame.addEventListener('load', () => {
+    const printWindow = frame.contentWindow;
+    if (!printWindow) {
+      frame.remove();
+      return;
+    }
+
+    printWindow.addEventListener('afterprint', () => frame.remove(), { once: true });
+    printWindow.print();
+  }, { once: true });
+  document.body.appendChild(frame);
 }
 
 export function exportSectionMarkdown(section: Section, notes: Note[]): void {

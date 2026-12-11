@@ -51,6 +51,7 @@ import {
   exportSingleNoteMarkdown,
   exportSingleNoteTxt,
   exportSingleNoteWord,
+  exportSingleNotePdf,
 } from '../utils/exportNotes';
 import { useDateBlockContext } from '../utils/dateBlockContext';
 import { hasSyncedDateBlock } from '../utils/dateBlockSync';
@@ -491,7 +492,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
     );
   };
 
-  const handleExport = (fmt: 'txt' | 'md' | 'word', e: React.MouseEvent) => {
+  const handleExport = (fmt: 'txt' | 'md' | 'word' | 'pdf', e: React.MouseEvent) => {
     e.preventDefault();
     e.stopPropagation();
     setMenu(null);
@@ -518,6 +519,7 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
       updatedAt: now,
     };
     if (fmt === 'word') exportSingleNoteWord(pseudoNote, currentSec);
+    else if (fmt === 'pdf') exportSingleNotePdf(pseudoNote, currentSec);
     else if (fmt === 'md') exportSingleNoteMarkdown(pseudoNote, currentSec);
     else exportSingleNoteTxt(pseudoNote, currentSec);
   };
@@ -1349,6 +1351,18 @@ const DateSectionNodeView: React.FC<NodeViewProps> = ({
                     </span>
                   </button>
                   <div className="sync-copies-divider" />
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onMouseDown={(e) => e.preventDefault()}
+                    onClick={(e) => handleExport('pdf', e)}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>PDF</span>
+                      <span className="m3-dropdown-badge">.pdf</span>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"

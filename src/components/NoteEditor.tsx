@@ -58,6 +58,7 @@ import {
   exportSingleNoteMarkdown,
   exportSingleNoteTxt,
   exportSingleNoteWord,
+  exportSingleNotePdf,
 } from '../utils/exportNotes';
 import { SyncedCopiesBadge } from './SyncedCopiesBadge';
 import { EditableTimeChip } from './EditableTimeChip';
@@ -682,13 +683,13 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                 </button>
               )}
 
-            {/* Export Note (.txt, .md, .doc Word) */}
+            {/* Export Note */}
             <div className="m3-dropdown-anchor">
               <button
                 type="button"
                 className={`pill-btn ${headerMenu === 'export' ? 'tonal' : ''}`}
                 style={{ height: 26, fontSize: 11.5, padding: '0 10px' }}
-                title="Esporta questa nota (.txt, .md, Word)"
+                title="Esporta questa nota (.pdf, .txt, .md, Word)"
                 onClick={() => setHeaderMenu((m) => (m === 'export' ? null : 'export'))}
               >
                 <Download size={12} /> Esporta
@@ -705,6 +706,20 @@ const ActiveNoteEditor: React.FC<ActiveNoteEditorProps> = ({
                   aria-label="Esporta nota"
                 >
                   <div className="m3-dropdown-header">Esporta nota come...</div>
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="m3-dropdown-item"
+                    onClick={() => {
+                      setHeaderMenu(null);
+                      exportSingleNotePdf({ ...note, contentHtml: editor?.getHTML() ?? note.contentHtml }, section);
+                    }}
+                  >
+                    <span className="m3-dropdown-item-main">
+                      <span>PDF</span>
+                      <span className="m3-dropdown-badge">.pdf</span>
+                    </span>
+                  </button>
                   <button
                     type="button"
                     role="menuitem"
