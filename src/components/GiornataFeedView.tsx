@@ -1771,10 +1771,16 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const editorReady = Boolean(activeEditor && !activeEditor.isDestroyed);
 
   const currentHighlightedNoteId = focusedNoteId;
-  const focusedNoteObj = useMemo(
-    () => notesInSection.find((n) => n.id === currentHighlightedNoteId && !n.deleted) || null,
-    [notesInSection, currentHighlightedNoteId]
-  );
+  const focusedNoteObj =
+    notesInSection.find((note) => note.id === currentHighlightedNoteId && !note.deleted) ??
+    (eventCommentDraft?.id === currentHighlightedNoteId ? eventCommentDraft : null);
+  const focusedEvent = focusedNoteObj?.linkedEvent;
+  const focusedEventTitle = focusedEvent
+    ? eventTitleOverrides[focusedEvent.id]?.trim() ||
+      allEvents.find((event) => event.id === focusedEvent.id)?.title.trim()
+    : '';
+  const focusedTitle = focusedEventTitle || focusedNoteObj?.title.trim() ||
+    focusedEvent?.title.trim() || 'Nota senza titolo';
 
   const activeContextDateIso = focusedNoteObj?.dateIso || selectedDateIso;
 
@@ -1840,7 +1846,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 ref={cursorBannerRef}
                 type="button"
                 className="giornata-cursor-banner"
-                title="Torna subito dove si trova il cursore"
+                title={`Torna a «${focusedTitle}»`}
                 onMouseDown={(e) => e.preventDefault()}
                 onClick={() => {
                   const cardEl = noteCardRefs.current.get(focusedNoteObj.id);
@@ -1850,20 +1856,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     jumpToDate(focusedNoteObj.dateIso);
                   }
                   if (activeEditor && !activeEditor.isDestroyed) {
-                    activeEditor.commands.focus();
+                    activeEditor.commands.focus(undefined, { scrollIntoView: false });
                   }
                 }}
               >
                 <span className="giornata-cursor-pulse" />
                 <PenLine size={11} />
-                <span className="giornata-cursor-title">
-                  {focusedNoteObj.title.trim() ||
-                    (focusedNoteObj.linkedEvent
-                      ? eventTitleOverrides[focusedNoteObj.linkedEvent.id] ||
-                        focusedNoteObj.linkedEvent.title
-                      : '') ||
-                    'Nota senza titolo'}
-                </span>
+                <span className="giornata-cursor-title">{focusedTitle}</span>
               </button>
             )}
 
@@ -2448,6 +2447,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             <button
                               type="button"
                               className="giornata-event-prompt"
+                              onMouseDown={(e) => e.preventDefault()}
                               onClick={(e) => {
                                 e.stopPropagation();
                                 openComments();
@@ -2917,9 +2917,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       <SelectionAiBubble
         editor={activeEditor}
         contextLabel={
-          focusedNoteObj
-            ? `Nota: ${focusedNoteObj.title.trim() || focusedNoteObj.linkedEvent?.title || 'Giornata'}`
-            : 'Giornata'
+          focusedNoteObj ? `Nota: ${focusedTitle}` : 'Giornata'
         }
       />
     </main>
