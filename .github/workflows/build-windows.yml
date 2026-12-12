@@ -57,7 +57,7 @@ jobs:
         shell: pwsh
         run: |
           New-Item -ItemType Directory -Force -Path release-assets | Out-Null
-          $ver = (Get-Content package.json | ConvertFrom-Json).version
+          $ver = (Get-Content src-tauri/tauri.conf.json | ConvertFrom-Json).version
           Copy-Item "src-tauri/target/release/mylife.exe" "release-assets/myLife_${ver}_x64_portable.exe" -Force
           Get-ChildItem "src-tauri/target/release/bundle/nsis/*.exe" -ErrorAction SilentlyContinue | ForEach-Object {
             Copy-Item $_.FullName "release-assets/$($_.Name)" -Force

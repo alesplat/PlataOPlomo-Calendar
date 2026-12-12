@@ -13,6 +13,7 @@ import {
 import { RefreshCw, AlertTriangle, Cloud, LogOut } from 'lucide-react';
 import {
   backend,
+  isTauriRuntime,
   DriveSyncError,
   DEFAULT_ENVIRONMENT_ID,
   DEFAULT_ENVIRONMENTS,
@@ -45,6 +46,7 @@ import type {
 } from './extensions/DateSectionBlock';
 import { LoginScreen } from './components/LoginScreen';
 import { TopBar } from './components/TopBar';
+import { DesktopWindowTitleBar } from './components/DesktopWindowControls';
 import { Sidebar } from './components/Sidebar';
 import { CalendarColumn } from './components/CalendarColumn';
 import { NoteEditor, type NotePatch } from './components/NoteEditor';
@@ -3686,9 +3688,12 @@ export const App: React.FC = () => {
     }
   }, [clearDriveSyncIssue]);
 
+  const desktopTitleBar = isTauriRuntime() ? <DesktopWindowTitleBar /> : null;
+
   if (cloudBootStage === 'booting' || cloudBootStage === 'syncing') {
     return (
       <div className="splash-screen" style={accentVars} aria-label="Caricamento myLife">
+        {desktopTitleBar}
         <div className="splash-logo-wrap">
           <img src="./icon-192.png?v=5" alt="myLife" className="splash-logo" />
         </div>
@@ -3702,6 +3707,7 @@ export const App: React.FC = () => {
   if (cloudBootStage === 'reauth') {
     return (
       <div className="cloud-gate-screen" style={accentVars}>
+        {desktopTitleBar}
         <div className="cloud-gate-card">
           <div className="cloud-gate-icon warning">
             <Cloud size={22} />
@@ -3746,6 +3752,7 @@ export const App: React.FC = () => {
   if (cloudBootStage === 'network-error') {
     return (
       <div className="cloud-gate-screen" style={accentVars}>
+        {desktopTitleBar}
         <div className="cloud-gate-card">
           <div className="cloud-gate-icon warning">
             <AlertTriangle size={22} />
@@ -3788,6 +3795,7 @@ export const App: React.FC = () => {
   if (!auth.google.connected && !offlineBypass) {
     return (
       <div style={accentVars}>
+        {desktopTitleBar}
         <LoginScreen
           oauthConfig={oauthConfig}
           onSaveOAuthConfig={handleSaveOAuthConfig}
