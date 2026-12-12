@@ -249,6 +249,7 @@ interface NoteQuickActionsProps {
   sections: Section[];
   allNotes: Note[];
   onOpenFullscreen?: (note: Note) => void;
+  onStoredAction?: (action: () => void) => void;
   onMoveNoteToSection: (noteId: string, targetSectionId: string) => void;
   onMoveNoteIntoNote?: (sourceNoteId: string, targetNoteId: string) => void;
   onMoveNoteIntoNewNoteInSection?: (sourceNoteId: string, targetSectionId: string) => void;
@@ -266,6 +267,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
   sections,
   allNotes,
   onOpenFullscreen,
+  onStoredAction,
   onMoveNoteToSection,
   onMoveNoteIntoNote,
   onMoveNoteIntoNewNoteInSection,
@@ -309,6 +311,8 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
       document.removeEventListener('keydown', handleKey);
     };
   }, [menu, mobileActionsOpen]);
+
+  const runStoredAction = onStoredAction ?? ((action: () => void) => action());
 
   const otherSections = sections.filter((s) => s.id !== section.id);
   const copyTargets = [...otherSections, section];
@@ -426,7 +430,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                     e.stopPropagation();
                     setMenu(null);
                     setMobileActionsOpen(false);
-                    onOpenLinkSync(note);
+                    runStoredAction(() => onOpenLinkSync(note));
                   }}
                 >
                   <span className="m3-dropdown-item-main">
@@ -474,7 +478,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                       setMenu(null);
                       setMoveSectionId(null);
                       setMobileActionsOpen(false);
-                      onMoveNoteToSection(note.id, selectedMoveSection.id);
+                      runStoredAction(() => onMoveNoteToSection(note.id, selectedMoveSection.id));
                     }}
                   >
                     <span className="m3-dropdown-item-main">
@@ -499,7 +503,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                             setMenu(null);
                             setMoveSectionId(null);
                             setMobileActionsOpen(false);
-                            onMoveNoteIntoNewNoteInSection(note.id, selectedMoveSection.id);
+                            runStoredAction(() => onMoveNoteIntoNewNoteInSection(note.id, selectedMoveSection.id));
                           }}
                         >
                           <span className="m3-dropdown-item-main">
@@ -520,7 +524,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                                 setMenu(null);
                                 setMoveSectionId(null);
                                 setMobileActionsOpen(false);
-                                onMoveNoteIntoNote(note.id, target.id);
+                                runStoredAction(() => onMoveNoteIntoNote(note.id, target.id));
                               }}
                             >
                               <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
@@ -579,7 +583,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                               } else {
                                 setMenu(null);
                                 setMobileActionsOpen(false);
-                                onMoveNoteToSection(note.id, sec.id);
+                                runStoredAction(() => onMoveNoteToSection(note.id, sec.id));
                               }
                             }}
                           >
@@ -624,7 +628,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                       setMenu(null);
                       setCopySectionId(null);
                       setMobileActionsOpen(false);
-                      onCopyNoteToSection(note.id, selectedCopySection.id);
+                      runStoredAction(() => onCopyNoteToSection(note.id, selectedCopySection.id));
                     }}
                   >
                     <span className="m3-dropdown-item-main">
@@ -647,7 +651,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                             setMenu(null);
                             setCopySectionId(null);
                             setMobileActionsOpen(false);
-                            onCopyNoteIntoNewNoteInSection(note.id, selectedCopySection.id);
+                            runStoredAction(() => onCopyNoteIntoNewNoteInSection(note.id, selectedCopySection.id));
                           }}
                         >
                           <span className="m3-dropdown-item-main">
@@ -668,7 +672,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                                 setMenu(null);
                                 setCopySectionId(null);
                                 setMobileActionsOpen(false);
-                                onCopyNoteIntoNote(note.id, target.id);
+                                runStoredAction(() => onCopyNoteIntoNote(note.id, target.id));
                               }}
                             >
                               <span className="m3-dropdown-item-main" style={{ minWidth: 0 }}>
@@ -722,7 +726,7 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
                             } else {
                               setMenu(null);
                               setMobileActionsOpen(false);
-                              onCopyNoteToSection(note.id, sec.id);
+                              runStoredAction(() => onCopyNoteToSection(note.id, sec.id));
                             }
                           }}
                         >
@@ -848,7 +852,9 @@ const NoteQuickActions: React.FC<NoteQuickActionsProps> = ({
           type="button"
           className="icon-btn-sm trash-hover-danger"
           title="Sposta nel Cestino"
-          onClick={() => {
+          onMouseDown={(e) => e.preventDefault()}
+          onClick={(e) => {
+            e.stopPropagation();
             setMenu(null);
             setMobileActionsOpen(false);
             onRequestDeleteNote(note);
@@ -1009,6 +1015,11 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setEventCommentDraft(null);
   }, []);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
+  const fullscreenSavedNote = fullscreenNoteId
+    ? notesInSection.find((note) => note.id === fullscreenNoteId && !note.deleted)
+    : undefined;
+  const fullscreenNote = fullscreenSavedNote ??
+    (eventCommentDraft?.id === fullscreenNoteId ? eventCommentDraft : null);
   const [selectionFontSize, setSelectionFontSize] = useState<number>(defaultNoteFontSize);
   const [selectionFontFamily, setSelectionFontFamily] = useState<string>(defaultNoteFontFamily);
   const [selectionLineHeight, setSelectionLineHeight] = useState<string>(defaultNoteLineHeight);
@@ -1108,9 +1119,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
   const closeFullscreen = useCallback(() => {
     if (fullscreenNoteId) {
-      const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId);
+      const fsNote = fullscreenNote;
       if (fsNote?.linkedEvent && isHtmlEmpty(fsNote.contentHtml)) {
         setEditingEventNoteId((cur) => (cur === fsNote.id ? null : cur));
+        discardEventCommentDraft(fsNote.id);
       } else if (
         fsNote &&
         !fsNote.linkedEvent &&
@@ -1128,7 +1140,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       }
     }
     setFullscreenNoteId(null);
-  }, [fullscreenNoteId, notesInSection, onDiscardEmptyNote]);
+  }, [fullscreenNoteId, fullscreenNote, onDiscardEmptyNote, discardEventCommentDraft]);
 
   // Document-level click-outside handler so clicking anywhere outside a note/event card
   // always clears active state (even after closing fullscreen or when card lacked DOM focus)
@@ -1688,16 +1700,36 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     setAutoFocusNoteId(note.id);
   };
 
+  const saveEventCommentDraft = (note: Note, contentHtml: string) => {
+    if (eventCommentDraftRef.current?.id !== note.id || !note.linkedEvent) return;
+    discardEventCommentDraft(note.id);
+    const event = note.linkedEvent;
+    const title = eventTitleOverrides[event.id]?.trim() || event.title;
+    return onCreateNoteForDate(note.dateIso, { ...event, title }, { id: note.id, contentHtml });
+  };
+
+  const runEventDraftAction = (note: Note, action: () => void) => {
+    void saveEventCommentDraft(note, note.contentHtml)?.then(action).catch((error) => {
+      console.error('Impossibile salvare il commento per eseguire l’azione', error);
+    });
+  };
+
+  const deleteEventComment = (note: Note) => {
+    if (eventCommentDraftRef.current?.id !== note.id) {
+      onRequestDeleteNote(note);
+      return;
+    }
+    discardEventCommentDraft(note.id);
+    setEditingEventNoteId(null);
+    setFocusedNoteId(null);
+    setAutoFocusNoteId(null);
+    setActiveEditor(null);
+  };
+
   const patchEventComment = (note: Note, patch: NotePatch) => {
     if (eventCommentDraftRef.current?.id === note.id && note.linkedEvent) {
       if (patch.contentHtml === undefined || isHtmlEmpty(patch.contentHtml)) return;
-      discardEventCommentDraft(note.id);
-      const event = note.linkedEvent;
-      const title = eventTitleOverrides[event.id]?.trim() || event.title;
-      void onCreateNoteForDate(note.dateIso, { ...event, title }, {
-        id: note.id,
-        contentHtml: patch.contentHtml,
-      });
+      void saveEventCommentDraft(note, patch.contentHtml);
     } else if (hasUnwrittenEventComment(note) && patch.contentHtml !== undefined) {
       if (isHtmlEmpty(patch.contentHtml)) return;
       onPatchNote(note.id, {
@@ -2334,9 +2366,12 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               )}
                             </div>
 
-                            {savedNote && showEventEditor && (
+                            {linkedNote && showEventEditor && (
                               <NoteQuickActions
-                                note={savedNote}
+                                note={linkedNote}
+                                onStoredAction={savedNote ? undefined : (action) =>
+                                  runEventDraftAction(linkedNote, action)
+                                }
                                 section={section}
                                 sections={sections}
                                 allNotes={allNotes}
@@ -2344,7 +2379,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   setFullscreenNoteId(n.id);
                                   setEditingEventNoteId(n.id);
                                   setFocusedNoteId(n.id);
-                                  onSelectNote(n.id);
+                                  if (savedNote) onSelectNote(n.id);
                                 }}
                                 onMoveNoteToSection={onMoveNoteToSection}
                                 onMoveNoteIntoNote={onMoveNoteIntoNote}
@@ -2353,8 +2388,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onCopyNoteIntoNote={onCopyNoteIntoNote}
                                 onCopyNoteIntoNewNoteInSection={onCopyNoteIntoNewNoteInSection}
                                 onOpenLinkSync={onOpenLinkSync}
-                                onPatchNote={onPatchNote}
-                                onRequestDeleteNote={onRequestDeleteNote}
+                                onPatchNote={(_id, patch) => patchEventComment(linkedNote, patch)}
+                                onRequestDeleteNote={deleteEventComment}
                               />
                             )}
                           </div>
@@ -2562,9 +2597,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       </div>
 
       {/* Fullscreen Note Overlay */}
-      {fullscreenNoteId && (() => {
-        const fsNote = notesInSection.find((n) => n.id === fullscreenNoteId && !n.deleted);
-        if (!fsNote) return null;
+      {fullscreenNote && (() => {
+        const fsNote = fullscreenNote;
         const originalFsEvent = fsNote.linkedEvent
           ? allEvents.find((e) => e.id === fsNote.linkedEvent?.id) || fsNote.linkedEvent
           : null;
@@ -2613,6 +2647,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                   <NoteQuickActions
                     note={fsNote}
+                    onStoredAction={fullscreenSavedNote ? undefined : (action) =>
+                      runEventDraftAction(fsNote, action)
+                    }
                     section={section}
                     sections={sections}
                     allNotes={allNotes}
@@ -2645,10 +2682,10 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           }
                         : undefined
                     }
-                    onPatchNote={onPatchNote}
+                    onPatchNote={(_id, patch) => patchEventComment(fsNote, patch)}
                     onRequestDeleteNote={(n) => {
+                      deleteEventComment(n);
                       closeFullscreen();
-                      onRequestDeleteNote(n);
                     }}
                   />
                   <button
@@ -2716,7 +2753,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       placeholder={originalFsEvent.title}
                       title="Modifica il titolo solo in myLife (non modifica Google Calendar / Teams)"
                       onChange={(e) =>
-                        handleEventTitleChange(originalFsEvent, e.target.value, fsNote)
+                        handleEventTitleChange(originalFsEvent, e.target.value, fullscreenSavedNote)
                       }
                       onKeyDown={(e) => {
                         if (e.key === 'Enter' || (e.key === 'Tab' && !e.shiftKey)) {
@@ -2725,7 +2762,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                         }
                       }}
                       onBlur={(e) =>
-                        handleEventTitleBlur(originalFsEvent, e.target.value, fsNote)
+                        handleEventTitleBlur(originalFsEvent, e.target.value, fullscreenSavedNote)
                       }
                     />
                   </div>
