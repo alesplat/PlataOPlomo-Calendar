@@ -81,26 +81,15 @@ import { SelectionAiBubble } from './SelectionAiBubble';
 import { htmlToPlainText } from '../services/aiService';
 import { hasSyncedDateBlock, normalizeHtmlForEditorCompare } from '../utils/dateBlockSync';
 import { createId } from '../utils/createId';
+import { isNoteContentEmpty } from '../utils/noteContent';
 import { resolveCalendarBadge } from '../utils/calendarBadge';
 import type { NotePatch } from './NoteEditor';
 import type { CalendarEvent, GoogleCalendarInfo, Note, Section } from '../types';
 
 const WEEKDAYS_IT = ['L', 'M', 'M', 'G', 'V', 'S', 'D'];
 
-function isHtmlEmpty(html: string | undefined | null): boolean {
-  if (!html) return true;
-  if (/<img\b/i.test(html) || /<table\b/i.test(html) || /data-note-textbox/i.test(html)) {
-    return false;
-  }
-  const text = html
-    .replace(/<[^>]+>/g, '')
-    .replace(/&nbsp;/gi, ' ')
-    .trim();
-  return text.length === 0;
-}
-
 function hasUnwrittenEventComment(note: Note | null | undefined): boolean {
-  return Boolean(note?.linkedEvent && !note.syncGroupId && isHtmlEmpty(note.contentHtml));
+  return Boolean(note?.linkedEvent && !note.syncGroupId && isNoteContentEmpty(note.contentHtml));
 }
 
 function timeSortKey(raw: string | undefined | null): number {
@@ -910,7 +899,7 @@ interface GiornataFeedViewProps {
   onJumpToNote: (targetNote: Note, syncGroupId?: string | null) => void;
   onUnlinkSyncedCopy: (noteId: string) => void;
   onOpenLinkSync?: (note: Note) => void;
-  onRequestDeleteNote: (note: Note) => void;
+  onRequestDeleteNote: (note: Note, discardDraft?: () => void) => void;
   onDiscardEmptyNote: (noteId: string) => void;
   eventTitleOverrides: Record<string, string>;
   eventTimeOverrides: Record<string, { startTime: string; endTime: string }>;
@@ -1009,11 +998,38 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const [editingEventNoteId, setEditingEventNoteId] = useState<string | null>(null);
   const [eventCommentDraft, setEventCommentDraft] = useState<Note | null>(null);
   const eventCommentDraftRef = useRef<Note | null>(null);
-  const discardEventCommentDraft = useCallback((noteId: string) => {
-    if (eventCommentDraftRef.current?.id !== noteId) return;
-    eventCommentDraftRef.current = null;
-    setEventCommentDraft(null);
+  const updateEventCommentDraft = useCallback((note: Note | null) => {
+    eventCommentDraftRef.current = note;
+    setEventCommentDraft(note);
   }, []);
+
+  const saveEventCommentDraft = useCallback((note: Note) => {
+    const draft = eventCommentDraftRef.current;
+    if (draft?.id !== note.id || !draft.linkedEvent) return;
+    updateEventCommentDraft(null);
+    const event = draft.linkedEvent;
+    const title = eventTitleOverrides[event.id]?.trim() || event.title;
+    return onCreateNoteForDate(draft.dateIso, { ...event, title }, {
+      id: draft.id,
+      contentHtml: draft.contentHtml,
+    });
+  }, [eventTitleOverrides, onCreateNoteForDate, updateEventCommentDraft]);
+
+  const finishEventCommentDraft = useCallback((noteId?: string) => {
+    const draft = eventCommentDraftRef.current;
+    if (!draft || (noteId && draft.id !== noteId)) return;
+    if (isNoteContentEmpty(draft.contentHtml)) {
+      updateEventCommentDraft(null);
+    } else {
+      void saveEventCommentDraft(draft);
+    }
+  }, [saveEventCommentDraft, updateEventCommentDraft]);
+
+  useEffect(() => {
+    const onPageHide = () => finishEventCommentDraft();
+    window.addEventListener('pagehide', onPageHide);
+    return () => window.removeEventListener('pagehide', onPageHide);
+  }, [finishEventCommentDraft]);
   const [fullscreenNoteId, setFullscreenNoteId] = useState<string | null>(null);
   const fullscreenSavedNote = fullscreenNoteId
     ? notesInSection.find((note) => note.id === fullscreenNoteId && !note.deleted)
@@ -1120,15 +1136,15 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
   const closeFullscreen = useCallback(() => {
     if (fullscreenNoteId) {
       const fsNote = fullscreenNote;
-      if (fsNote?.linkedEvent && isHtmlEmpty(fsNote.contentHtml)) {
+      finishEventCommentDraft(fullscreenNoteId);
+      if (fsNote?.linkedEvent && isNoteContentEmpty(fsNote.contentHtml)) {
         setEditingEventNoteId((cur) => (cur === fsNote.id ? null : cur));
-        discardEventCommentDraft(fsNote.id);
       } else if (
         fsNote &&
         !fsNote.linkedEvent &&
         !fsNote.syncGroupId &&
         !fsNote.title.trim() &&
-        isHtmlEmpty(fsNote.contentHtml)
+        isNoteContentEmpty(fsNote.contentHtml)
       ) {
         onDiscardEmptyNote(fsNote.id);
       }
@@ -1140,7 +1156,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       }
     }
     setFullscreenNoteId(null);
-  }, [fullscreenNoteId, fullscreenNote, onDiscardEmptyNote, discardEventCommentDraft]);
+  }, [fullscreenNoteId, fullscreenNote, onDiscardEmptyNote, finishEventCommentDraft]);
 
   // Document-level click-outside handler so clicking anywhere outside a note/event card
   // always clears active state (even after closing fullscreen or when card lacked DOM focus)
@@ -1152,7 +1168,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
       const target = e.target as HTMLElement | null;
       if (!target) return;
       if (toolbarRef.current?.contains(target)) return;
-      if (target.closest('[data-toolbar-popover="true"]')) return;
+      if (target.closest('[data-toolbar-popover="true"], .modal-overlay')) return;
       if (cursorBannerRef.current?.contains(target)) return;
       if (target.closest('.giornata-note-card') || target.closest('.giornata-event-card')) {
         return;
@@ -1165,10 +1181,8 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
 
       if (editingEventNoteId) {
         const evNote = notesInSection.find((n) => n.id === editingEventNoteId);
-        if (!evNote || isHtmlEmpty(evNote.contentHtml)) {
-          setEditingEventNoteId(null);
-          discardEventCommentDraft(editingEventNoteId);
-        }
+        finishEventCommentDraft(editingEventNoteId);
+        if (!evNote || isNoteContentEmpty(evNote.contentHtml)) setEditingEventNoteId(null);
       }
 
       if (prevFocusedId) {
@@ -1178,7 +1192,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
           !prevNote.linkedEvent &&
           !prevNote.syncGroupId &&
           !prevNote.title.trim() &&
-          isHtmlEmpty(prevNote.contentHtml)
+          isNoteContentEmpty(prevNote.contentHtml)
         ) {
           onDiscardEmptyNote(prevNote.id);
         }
@@ -1192,7 +1206,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     editingEventNoteId,
     notesInSection,
     onDiscardEmptyNote,
-    discardEventCommentDraft,
+    finishEventCommentDraft,
   ]);
 
   // Close fullscreen overlay on Escape
@@ -1671,67 +1685,68 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
     void onCreateNoteForDate(dateIso);
   };
 
+  const createEventCommentDraft = (dateIso: string, event: CalendarEvent): Note => {
+    const now = new Date().toISOString();
+    return {
+      id: createId('note'),
+      sectionId: section.id,
+      dateIso,
+      title: event.title,
+      linkedEvent: event,
+      contentHtml: '',
+      createdAt: now,
+      updatedAt: now,
+    };
+  };
+
   const openEventComment = (dateIso: string, event: CalendarEvent, existingNote?: Note) => {
+    const currentDraft = eventCommentDraftRef.current;
+    const isCurrentEvent = currentDraft?.linkedEvent?.id === event.id;
+    if (!isCurrentEvent) finishEventCommentDraft();
+
     if (window.innerWidth <= 768) {
       mobileKbdBridgeRef.current?.focus({ preventScroll: true });
     }
     onSelectDate(dateIso);
 
-    let note = existingNote;
-    if (note) {
-      onSelectNote(note.id);
-    } else {
-      const now = new Date().toISOString();
-      note = {
-        id: createId('note'),
-        sectionId: section.id,
-        dateIso,
-        title: event.title,
-        linkedEvent: event,
-        contentHtml: '',
-        createdAt: now,
-        updatedAt: now,
-      };
-      eventCommentDraftRef.current = note;
-      setEventCommentDraft(note);
-    }
+    const note = existingNote ?? (isCurrentEvent ? currentDraft : createEventCommentDraft(dateIso, event));
+    if (existingNote) onSelectNote(note.id);
+    else updateEventCommentDraft(note);
     setFocusedNoteId(note.id);
     setEditingEventNoteId(note.id);
     setAutoFocusNoteId(note.id);
   };
 
-  const saveEventCommentDraft = (note: Note, contentHtml: string) => {
-    if (eventCommentDraftRef.current?.id !== note.id || !note.linkedEvent) return;
-    discardEventCommentDraft(note.id);
-    const event = note.linkedEvent;
-    const title = eventTitleOverrides[event.id]?.trim() || event.title;
-    return onCreateNoteForDate(note.dateIso, { ...event, title }, { id: note.id, contentHtml });
-  };
-
   const runEventDraftAction = (note: Note, action: () => void) => {
-    void saveEventCommentDraft(note, note.contentHtml)?.then(action).catch((error) => {
+    void saveEventCommentDraft(note)?.then(action).catch((error) => {
       console.error('Impossibile salvare il commento per eseguire l’azione', error);
     });
   };
 
   const deleteEventComment = (note: Note) => {
-    if (eventCommentDraftRef.current?.id !== note.id) {
+    const draft = eventCommentDraftRef.current;
+    if (draft?.id !== note.id) {
       onRequestDeleteNote(note);
       return;
     }
-    discardEventCommentDraft(note.id);
-    setEditingEventNoteId(null);
-    setFocusedNoteId(null);
-    setAutoFocusNoteId(null);
-    setActiveEditor(null);
+    onRequestDeleteNote(draft, () => {
+      updateEventCommentDraft(null);
+      setEditingEventNoteId(null);
+      setFocusedNoteId(null);
+      setAutoFocusNoteId(null);
+      setActiveEditor(null);
+      setFullscreenNoteId(null);
+    });
   };
 
   const patchEventComment = (note: Note, patch: NotePatch) => {
-    if (eventCommentDraftRef.current?.id === note.id && note.linkedEvent) {
-      if (patch.contentHtml === undefined || isHtmlEmpty(patch.contentHtml)) return;
-      void saveEventCommentDraft(note, patch.contentHtml);
+    const draft = eventCommentDraftRef.current;
+    if (draft?.id === note.id) {
+      if (patch.contentHtml !== undefined) {
+        updateEventCommentDraft({ ...draft, contentHtml: patch.contentHtml });
+      }
     } else if (hasUnwrittenEventComment(note) && patch.contentHtml !== undefined) {
-      if (isHtmlEmpty(patch.contentHtml)) return;
+      if (isNoteContentEmpty(patch.contentHtml)) return;
       onPatchNote(note.id, {
         ...patch,
         defaultFontSize: defaultNoteFontSize,
@@ -2188,7 +2203,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                       const draft =
                         eventCommentDraft?.linkedEvent?.id === ev.id ? eventCommentDraft : null;
                       const linkedNote = savedNote ?? draft;
-                      const hasContent = Boolean(linkedNote && !isHtmlEmpty(linkedNote.contentHtml));
+                      const hasContent = Boolean(linkedNote && !isNoteContentEmpty(linkedNote.contentHtml));
                       const isEditingEmpty = Boolean(
                         linkedNote && editingEventNoteId === linkedNote.id
                       );
@@ -2204,13 +2219,13 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                           : ev.title || linkedNote?.title?.trim() || '';
                       const effectiveStart = ev.startTime || linkedNote?.linkedEvent?.startTime || '';
                       const effectiveEnd = ev.endTime ?? linkedNote?.linkedEvent?.endTime ?? '';
-                      const openComments = () =>
-                        openEventComment(dayIso, {
-                          ...ev,
-                          title: displayEventTitle.trim() || ev.title,
-                          startTime: effectiveStart,
-                          endTime: effectiveEnd,
-                        }, savedNote);
+                      const effectiveEvent = {
+                        ...ev,
+                        title: displayEventTitle.trim() || ev.title,
+                        startTime: effectiveStart,
+                        endTime: effectiveEnd,
+                      };
+                      const openComments = () => openEventComment(dayIso, effectiveEvent, savedNote);
                       return (
                         <div
                           key={ev.id}
@@ -2227,6 +2242,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                   if ((e.target as HTMLElement | null)?.closest('.note-image-node, .ProseMirror')) {
                                     return;
                                   }
+                                  if (!savedNote) void saveEventCommentDraft(linkedNote);
                                   e.dataTransfer.effectAllowed = 'copyMove';
                                   e.dataTransfer.setData(NOTE_DRAG_MIME, linkedNote.id);
                                   e.dataTransfer.setData('text/plain', linkedNote.id);
@@ -2247,7 +2263,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             if (nextTarget && toolbarRef.current?.contains(nextTarget)) return;
                             if (
                               nextTarget instanceof Element &&
-                              nextTarget.closest('[data-toolbar-popover="true"]')
+                              nextTarget.closest('[data-toolbar-popover="true"], .modal-overlay')
                             ) {
                               return;
                             }
@@ -2256,11 +2272,9 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                             if (focusedNoteId === linkedNote.id) {
                               setActiveEditor(null);
                             }
-                            if (isHtmlEmpty(linkedNote.contentHtml)) {
-                              setEditingEventNoteId((cur) => (cur === linkedNote.id ? null : cur));
-                              setAutoFocusNoteId((cur) => (cur === linkedNote.id ? null : cur));
-                              discardEventCommentDraft(linkedNote.id);
-                            }
+                            finishEventCommentDraft(linkedNote.id);
+                            setEditingEventNoteId((cur) => (cur === linkedNote.id ? null : cur));
+                            setAutoFocusNoteId((cur) => (cur === linkedNote.id ? null : cur));
                           }}
                           onClick={() => {
                             onSelectDate(dayIso);
@@ -2392,6 +2406,23 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                                 onRequestDeleteNote={deleteEventComment}
                               />
                             )}
+                            {!showEventEditor && (
+                              <div className="giornata-card-actions">
+                                <button
+                                  type="button"
+                                  className="icon-btn-sm trash-hover-danger"
+                                  title="Sposta nel Cestino"
+                                  onMouseDown={(e) => e.preventDefault()}
+                                  onClick={(e) => {
+                                    e.stopPropagation();
+                                    if (savedNote) onRequestDeleteNote(savedNote);
+                                    else onRequestDeleteNote(createEventCommentDraft(dayIso, effectiveEvent));
+                                  }}
+                                >
+                                  <Trash2 size={12} />
+                                </button>
+                              </div>
+                            )}
                           </div>
 
                           {showEventEditor && linkedNote ? (
@@ -2478,7 +2509,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                               !note.linkedEvent &&
                               !note.syncGroupId &&
                               !note.title.trim() &&
-                              isHtmlEmpty(note.contentHtml)
+                              isNoteContentEmpty(note.contentHtml)
                             ) {
                               onDiscardEmptyNote(note.id);
                             }
@@ -2685,7 +2716,7 @@ export const GiornataFeedView: React.FC<GiornataFeedViewProps> = ({
                     onPatchNote={(_id, patch) => patchEventComment(fsNote, patch)}
                     onRequestDeleteNote={(n) => {
                       deleteEventComment(n);
-                      closeFullscreen();
+                      if (fullscreenSavedNote) closeFullscreen();
                     }}
                   />
                   <button

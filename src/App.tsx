@@ -38,6 +38,7 @@ import {
   updateDateBlockAtIndexInHtml,
 } from './utils/dateBlockSync';
 import { createId } from './utils/createId';
+import { isNoteContentEmpty } from './utils/noteContent';
 import { publishDateBlockContext } from './utils/dateBlockContext';
 import type {
   DateBlockActionEventDetail,
@@ -2054,11 +2055,11 @@ export const App: React.FC = () => {
       } else {
         setAllNotes((prev) => sortNotesDeterministic([newNote, ...prev]));
       }
-      setSelectedDateIso(targetDateIso);
-      setActiveNoteId(newNote.id);
-      setMobileEditorOpen(true);
-      if (!linkedEvent) {
-        setFocusTitleNoteId(newNote.id);
+      if (!initialComment) {
+        setSelectedDateIso(targetDateIso);
+        setActiveNoteId(newNote.id);
+        setMobileEditorOpen(true);
+        if (!linkedEvent) setFocusTitleNoteId(newNote.id);
       }
       await backend.upsertNote(newNote);
       scheduleDriveSync();
@@ -3169,10 +3170,13 @@ export const App: React.FC = () => {
     showToast,
   ]);
 
-  // Move Note to Trash (with confirmation; for calendar-imported notes ask whether to clear content only or remove the whole calendar block)
   const handleRequestDeleteNote = useCallback(
-    (note: Note) => {
+    (note: Note, discardDraft?: () => void) => {
       const trashNoteOnly = async () => {
+        if (discardDraft && !allNotesRef.current.some((n) => n.id === note.id)) {
+          discardDraft?.();
+          return;
+        }
         const now = nextUpdatedAt(note.updatedAt);
         setAllNotes((prev) =>
           prev.map((n) =>
@@ -3186,23 +3190,49 @@ export const App: React.FC = () => {
         scheduleDriveSync();
       };
 
-      const isGiornataNote = note.sectionId === 'giornata';
-      if (note.linkedEvent && isGiornataNote) {
+      if (note.linkedEvent && note.sectionId === 'giornata') {
         const eventId = note.linkedEvent.id;
+        const isNewCalendarBlock = !allNotesRef.current.some((n) => n.id === note.id);
+        const environmentId = note.environmentId || activeEnvironment.id;
         const label = note.title.trim() || note.linkedEvent.title || 'Appuntamento';
-        setConfirmDialog({
-          title: 'Eliminare la nota del calendario?',
-          message: `Per «${label}» puoi cancellare solo il contenuto scritto (mantenendo il blocco dell'appuntamento nella giornata) oppure spostare nel Cestino l'intera nota rimuovendo anche il blocco del calendario.`,
-          secondaryLabel: 'Cancella solo il contenuto',
-          confirmLabel: 'Rimuovi intera nota',
-          onSecondary: trashNoteOnly,
-          onConfirm: async () => {
+        const trashCalendarBlock = async () => {
+          if (isNewCalendarBlock && !allNotesRef.current.some((n) => n.id === note.id)) {
+            discardDraft?.();
+            const now = nextUpdatedAt(note.updatedAt);
+            const trashedNote = { ...note, environmentId, deleted: true, deletedAt: now, updatedAt: now };
+            await backend.upsertNote(trashedNote);
+            setAllNotes((prev) => sortNotesDeterministic([...prev, trashedNote]));
+          } else {
             await trashNoteOnly();
-            updateEnvHiddenEventIds(activeEnvironment.id, (cur) =>
-              cur.includes(eventId) ? cur : [...cur, eventId]
-            );
-          },
-        });
+          }
+          updateEnvHiddenEventIds(environmentId, (cur) =>
+            cur.includes(eventId) ? cur : [...cur, eventId]
+          );
+          scheduleDriveSync();
+        };
+
+        if (isNoteContentEmpty(note.contentHtml)) {
+          setConfirmDialog({
+            title: 'Spostare il blocco data nel Cestino?',
+            message: `Il blocco «${label}» verrà rimosso dalla Giornata.`,
+            confirmLabel: 'Continua',
+            onConfirm: () => setConfirmDialog({
+              title: 'Confermi lo spostamento nel Cestino?',
+              message: `Potrai recuperare «${label}» dal Cestino entro 30 giorni.`,
+              confirmLabel: 'Sposta nel Cestino',
+              onConfirm: trashCalendarBlock,
+            }),
+          });
+        } else {
+          setConfirmDialog({
+            title: 'Eliminare la nota del calendario?',
+            message: `Per «${label}» puoi cancellare solo il contenuto scritto (mantenendo il blocco dell'appuntamento nella giornata) oppure spostare nel Cestino l'intera nota rimuovendo anche il blocco del calendario.`,
+            secondaryLabel: 'Cancella solo il contenuto',
+            confirmLabel: 'Rimuovi intera nota',
+            onSecondary: trashNoteOnly,
+            onConfirm: trashCalendarBlock,
+          });
+        }
         return;
       }
 

@@ -3159,8 +3159,8 @@ export const ConfirmModal: React.FC<ConfirmModalProps> = ({
             className="pill-btn primary"
             style={danger ? { background: 'var(--danger)', color: '#fff' } : undefined}
             onClick={() => {
-              onConfirm();
               onCancel();
+              onConfirm();
             }}
           >
             {confirmLabel}
