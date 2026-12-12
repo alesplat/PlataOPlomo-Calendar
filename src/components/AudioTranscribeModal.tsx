@@ -1,3 +1,5 @@
+import { AI_CONFIG_UPDATED_EVENT } from '../services/aiPreferences';
+import { useAiModels } from './useAiModels';
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/react';
@@ -19,6 +21,7 @@ import {
   fetchWorkerAiStatus,
   getActiveAudioModelName,
   getCachedWorkerAiStatus,
+  getAvailableAiProvider,
   getProviderDisplayName,
   isAiProviderReady,
   loadAiConfig,
@@ -74,11 +77,11 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
   const recordedChunksRef = useRef<Blob[]>([]);
   const recordTimerRef = useRef<number | null>(null);
 
-  const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [configuredAi, setConfig] = useState<AiConfig>(() => loadAiConfig());
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
-  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().audioProvider);
+  const [providerOverride, setProvider] = useState<AiProvider | null>(null);
 
   const [inputTab, setInputTab] = useState<'file' | 'mic'>('file');
   const [selectedFile, setSelectedFile] = useState<File | null>(null);
@@ -154,27 +157,14 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
 
-    const pickDefaultAudioProvider = (status: WorkerAiStatus): AiProvider => {
-      const preferred = initialProvider || freshCfg.audioProvider;
-      const alt: AiProvider = preferred === 'groq' ? 'gemini' : 'groq';
-      if (isAiProviderReady(freshCfg, preferred, status)) return preferred;
-      if (isAiProviderReady(freshCfg, alt, status)) return alt;
-      return preferred;
-    };
-
-    const cached = getCachedWorkerAiStatus();
-    setWorkerAiStatus(cached);
-    setProvider(pickDefaultAudioProvider(cached));
-
-    void fetchWorkerAiStatus().then((status) => {
-      setWorkerAiStatus(status);
-      setProvider(pickDefaultAudioProvider(status));
-    });
+    setWorkerAiStatus(getCachedWorkerAiStatus());
+    setProvider(null);
+    void fetchWorkerAiStatus().then(setWorkerAiStatus);
 
     const onConfigUpdated = () => setConfig(loadAiConfig());
-    window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
+    window.addEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     return () => {
-      window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
+      window.removeEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     };
   }, [open, initialProvider]);
 
@@ -213,6 +203,8 @@ export const AudioTranscribeModal: React.FC<AudioTranscribeModalProps> = ({
 
   if (!open || typeof document === 'undefined') return null;
 
+  const { effective: config } = useAiModels(configuredAi, workerAiStatus, open);
+  const provider = providerOverride ?? getAvailableAiProvider(config, initialProvider ?? config.audioProvider, workerAiStatus);
   const providerReady = isAiProviderReady(config, provider, workerAiStatus);
   const activeModelLabel = getActiveAudioModelName(config, provider);
 

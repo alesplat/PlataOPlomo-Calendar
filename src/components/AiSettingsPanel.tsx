@@ -10,12 +10,11 @@ import {
   RefreshCw,
   Sparkles,
 } from 'lucide-react';
+import { useAiModels } from './useAiModels';
+import { AI_CONFIG_UPDATED_EVENT } from '../services/aiPreferences';
 import { backend } from '../services/backend';
 import {
-  GEMINI_MODELS,
   GEMINI_THINKING_LEVELS,
-  GROQ_AUDIO_MODELS,
-  GROQ_MODELS,
   doesModelSupportThinking,
   fetchWorkerAiStatus,
   getActiveAudioModelName,
@@ -23,9 +22,6 @@ import {
   getCachedWorkerAiStatus,
   getProviderDisplayName,
   isAiProviderReady,
-  listGeminiModels,
-  listGroqAudioModels,
-  listGroqModels,
   loadAiConfig,
   saveAiConfig,
   testAiConnection,
@@ -249,7 +245,7 @@ export const AiSettingsPanel: React.FC = () => {
   const [openMenu, setOpenMenu] = useState<
     'groqModel' | 'geminiModel' | 'groqAudioModel' | 'geminiAudioModel' | null
   >(null);
-  const [aiConfig, setAiConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [draftConfig, setAiConfig] = useState<AiConfig>(() => loadAiConfig());
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
@@ -258,11 +254,32 @@ export const AiSettingsPanel: React.FC = () => {
   const [aiSaved, setAiSaved] = useState(false);
   const [aiTesting, setAiTesting] = useState(false);
   const [aiTestMsg, setAiTestMsg] = useState<{ ok: boolean; text: string } | null>(null);
-  const [geminiModels, setGeminiModels] = useState<AiModelOption[]>([]);
-  const [loadingGeminiModels, setLoadingGeminiModels] = useState(false);
-  const [groqModels, setGroqModels] = useState<AiModelOption[]>([]);
-  const [groqAudioModels, setGroqAudioModels] = useState<AiModelOption[]>([]);
-  const [loadingGroqModels, setLoadingGroqModels] = useState(false);
+  const {
+    effective: aiConfig,
+    verifiedConfig,
+    groqModels,
+    groqAudioModels,
+    geminiModels,
+    loadingGroqModels,
+    loadingGeminiModels,
+  } = useAiModels(draftConfig, workerAiStatus, true);
+  const savedConfigRef = useRef(draftConfig);
+
+  useEffect(() => {
+    const onAiConfigUpdated = () => {
+      const previous = savedConfigRef.current;
+      const fresh = loadAiConfig();
+      savedConfigRef.current = fresh;
+      setAiConfig((draft) => Object.fromEntries(
+        Object.entries(fresh).map(([field, value]) => {
+          const key = field as keyof AiConfig;
+          return [field, draft[key] === previous[key] ? value : draft[key]];
+        })
+      ) as unknown as AiConfig);
+    };
+    window.addEventListener(AI_CONFIG_UPDATED_EVENT, onAiConfigUpdated);
+    return () => window.removeEventListener(AI_CONFIG_UPDATED_EVENT, onAiConfigUpdated);
+  }, []);
 
   // Refresh Cloudflare Worker shared AI status on mount
   useEffect(() => {
@@ -275,107 +292,10 @@ export const AiSettingsPanel: React.FC = () => {
     };
   }, []);
 
-  // Automatically & dynamically load Groq text + audio models
-  useEffect(() => {
-    const key = aiConfig.groqApiKey.trim();
-    if (!key && !workerAiStatus.groq) return;
-
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      setLoadingGroqModels(true);
-      void Promise.all([
-        listGroqModels(key).catch(() => [] as AiModelOption[]),
-        listGroqAudioModels(key).catch(() => [] as AiModelOption[]),
-      ])
-        .then(([textList, audioList]) => {
-          if (cancelled) return;
-          if (textList.length > 0) {
-            setGroqModels(textList);
-            setAiConfig((prev) => {
-              if (textList.some((m) => m.value === prev.groqModel)) return prev;
-              const preferred =
-                textList.find((m) => /gpt-oss-120b/i.test(m.value)) ||
-                textList.find((m) => /qwen/i.test(m.value)) ||
-                textList.find((m) => /gpt-oss-20b/i.test(m.value)) ||
-                textList.find((m) => /llama-3\.3-70b/i.test(m.value)) ||
-                textList.find((m) => /llama/i.test(m.value)) ||
-                textList[0];
-              return { ...prev, groqModel: preferred.value };
-            });
-          }
-          if (audioList.length > 0) {
-            setGroqAudioModels(audioList);
-            setAiConfig((prev) => {
-              if (audioList.some((m) => m.value === prev.groqAudioModel)) return prev;
-              const preferred =
-                audioList.find((m) => /whisper-large-v3-turbo/i.test(m.value)) || audioList[0];
-              return { ...prev, groqAudioModel: preferred.value };
-            });
-          }
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingGroqModels(false);
-        });
-    }, key ? 400 : 0);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [aiConfig.groqApiKey, workerAiStatus.groq]);
-
-  // Automatically & dynamically load Gemini models
-  useEffect(() => {
-    const key = aiConfig.geminiApiKey.trim();
-    if (!key && !workerAiStatus.gemini) return;
-
-    let cancelled = false;
-    const timer = window.setTimeout(() => {
-      if (cancelled) return;
-      setLoadingGeminiModels(true);
-      void listGeminiModels(key)
-        .then((list) => {
-          if (cancelled || list.length === 0) return;
-          setGeminiModels(list);
-          setAiConfig((prev) => {
-            let next = prev;
-            if (!list.some((m) => m.value === prev.geminiModel)) {
-              const preferred =
-                list.find((m) => /gemini-3\.8-flash$/i.test(m.value)) ||
-                list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
-                list.find((m) => /flash/i.test(m.value)) ||
-                list[0];
-              next = { ...next, geminiModel: preferred.value };
-            }
-            if (!list.some((m) => m.value === next.geminiAudioModel)) {
-              const preferredAudio =
-                list.find((m) => /gemini-2\.5-flash$/i.test(m.value)) ||
-                list.find((m) => /flash/i.test(m.value)) ||
-                list[0];
-              next = { ...next, geminiAudioModel: preferredAudio.value };
-            }
-            return next;
-          });
-        })
-        .catch(() => {
-          // keep fallback list on transient network error
-        })
-        .finally(() => {
-          if (!cancelled) setLoadingGeminiModels(false);
-        });
-    }, key ? 400 : 0);
-
-    return () => {
-      cancelled = true;
-      window.clearTimeout(timer);
-    };
-  }, [aiConfig.geminiApiKey, workerAiStatus.gemini]);
-
   const persistAiConfig = () => {
-    const clean = saveAiConfig(aiConfig);
+    const clean = saveAiConfig(verifiedConfig);
+    savedConfigRef.current = clean;
     setAiConfig(clean);
-    window.dispatchEvent(new CustomEvent('giorno:ai-config-updated'));
     setAiSaved(true);
     setTimeout(() => setAiSaved(false), 1800);
     return clean;
@@ -386,7 +306,7 @@ export const AiSettingsPanel: React.FC = () => {
     setAiTesting(true);
     setAiTestMsg(null);
     try {
-      const reply = await testAiConnection(clean);
+      const reply = await testAiConnection({ ...aiConfig, provider: clean.provider });
       setAiTestMsg({ ok: true, text: `Connessione riuscita! Risposta: "${reply}"` });
     } catch (err) {
       setAiTestMsg({
@@ -405,12 +325,8 @@ export const AiSettingsPanel: React.FC = () => {
 
   const activeTextModelList =
     aiConfig.provider === 'groq'
-      ? groqModels.length > 0
-        ? groqModels
-        : GROQ_MODELS
-      : geminiModels.length > 0
-        ? geminiModels
-        : GEMINI_MODELS;
+      ? groqModels
+      : geminiModels;
 
   const activeTextModelValue =
     aiConfig.provider === 'groq' ? aiConfig.groqModel : aiConfig.geminiModel;
@@ -658,7 +574,7 @@ export const AiSettingsPanel: React.FC = () => {
                   header="Modelli Groq (Testi)"
                   ariaLabel="Modello Groq per Testi"
                   value={aiConfig.groqModel}
-                  options={groqModels.length > 0 ? groqModels : GROQ_MODELS}
+                  options={groqModels}
                   onSelect={(val) => setAiConfig((prev) => ({ ...prev, groqModel: val }))}
                 />
               ) : (
@@ -671,7 +587,7 @@ export const AiSettingsPanel: React.FC = () => {
                   header="Modelli Gemini (Testi)"
                   ariaLabel="Modello Gemini per Testi"
                   value={aiConfig.geminiModel}
-                  options={geminiModels.length > 0 ? geminiModels : GEMINI_MODELS}
+                  options={geminiModels}
                   onSelect={(val) => setAiConfig((prev) => ({ ...prev, geminiModel: val }))}
                 />
               )
@@ -685,7 +601,7 @@ export const AiSettingsPanel: React.FC = () => {
                 header="Modelli Groq Audio (Whisper)"
                 ariaLabel="Modello Groq per Trascrizione"
                 value={aiConfig.groqAudioModel}
-                options={groqAudioModels.length > 0 ? groqAudioModels : GROQ_AUDIO_MODELS}
+                options={groqAudioModels}
                 onSelect={(val) => setAiConfig((prev) => ({ ...prev, groqAudioModel: val }))}
               />
             ) : (
@@ -698,7 +614,7 @@ export const AiSettingsPanel: React.FC = () => {
                 header="Modelli Gemini (Audio & Video)"
                 ariaLabel="Modello Gemini per Audio e Video"
                 value={aiConfig.geminiAudioModel}
-                options={geminiModels.length > 0 ? geminiModels : GEMINI_MODELS}
+                options={geminiModels}
                 onSelect={(val) => setAiConfig((prev) => ({ ...prev, geminiAudioModel: val }))}
               />
             )}

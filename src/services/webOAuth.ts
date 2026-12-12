@@ -952,6 +952,19 @@ export async function webCheckRemoteDriveModifiedTime(
 
 export type DriveSyncMode = 'normal' | 'force-push' | 'force-pull';
 
+function mergeDriveUiSettings(
+  local: UiSettings,
+  remote: UiSettings,
+  preferLocal = (local.updatedAt || '') > (remote.updatedAt || '')
+): UiSettings {
+  const ai = local.aiPreferences;
+  const remoteAi = remote.aiPreferences;
+  return {
+    ...(preferLocal ? local : remote),
+    aiPreferences: ai && (!remoteAi || (ai.updatedAt || '') > (remoteAi.updatedAt || '')) ? ai : remoteAi,
+  };
+}
+
 export async function webSyncGoogleDrive(
   getFreshLocal: () => LocalSyncSnapshotInput,
   googleClientId = '',
@@ -1015,12 +1028,9 @@ export async function webSyncGoogleDrive(
         }
       }
       if (remote.uiSettings && typeof remote.uiSettings === 'object') {
-        if (
-          !remoteUiSettings ||
-          (remote.uiSettings.updatedAt || '') > (remoteUiSettings.updatedAt || '')
-        ) {
-          remoteUiSettings = remote.uiSettings;
-        }
+        remoteUiSettings = remoteUiSettings
+          ? mergeDriveUiSettings(remote.uiSettings, remoteUiSettings)
+          : remote.uiSettings;
       }
     } catch {
       // ignore malformed historical duplicate file
@@ -1161,24 +1171,15 @@ export async function webSyncGoogleDrive(
     const reconciledBeforeUpload = reconcileSyncedNotes(mergedForUploadNotes);
     mergedForUploadNotes = reconciledBeforeUpload.notes;
 
-    // Merge UI settings: online wins unless modified locally on this device
-    let uiSettingsChangedForUpload = false;
-    if (!remoteUiSettings) {
-      mergedUiSettings = freshBeforeUpload.uiSettings;
-      uiSettingsChangedForUpload = true;
-    } else if (freshBeforeUpload.uiSettingsDirty) {
-      if (
-        freshBeforeUpload.hasSyncedBefore ||
-        (freshBeforeUpload.uiSettings.updatedAt || '') >= (remoteUiSettings.updatedAt || '')
-      ) {
-        mergedUiSettings = freshBeforeUpload.uiSettings;
-        uiSettingsChangedForUpload = true;
-      } else {
-        mergedUiSettings = remoteUiSettings;
-      }
-    } else {
-      mergedUiSettings = remoteUiSettings;
-    }
+    // Keep independently edited AI defaults when a newer snapshot changes general preferences.
+    const localUi = freshBeforeUpload.uiSettings;
+    const preferLocal = freshBeforeUpload.uiSettingsDirty &&
+      localUi.updatedAt > (remoteUiSettings?.updatedAt || '');
+    mergedUiSettings = remoteUiSettings
+      ? mergeDriveUiSettings(localUi, remoteUiSettings, preferLocal)
+      : localUi;
+    const uiSettingsChangedForUpload = !remoteUiSettings || preferLocal ||
+      mergedUiSettings.aiPreferences !== remoteUiSettings.aiPreferences;
 
     needsUpload =
       !fileId ||
@@ -1280,11 +1281,9 @@ export async function webSyncGoogleDrive(
           !finalPurgedSecSet.has(n.sectionId)
       )
     );
-    if (
-      freshAfterUpload.uiSettingsDirty &&
-      (freshAfterUpload.uiSettings.updatedAt || '') > (mergedUiSettings.updatedAt || '')
-    ) {
-      finalUiSettings = freshAfterUpload.uiSettings;
+    if (freshAfterUpload.uiSettingsDirty) {
+      const afterUi = freshAfterUpload.uiSettings;
+      finalUiSettings = mergeDriveUiSettings(afterUi, mergedUiSettings);
     }
   }
 

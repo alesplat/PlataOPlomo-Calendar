@@ -1,3 +1,5 @@
+import { AI_CONFIG_UPDATED_EVENT } from '../services/aiPreferences';
+import { useAiModels } from './useAiModels';
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import type { Editor } from '@tiptap/react';
@@ -30,6 +32,7 @@ import {
   getActiveModelName,
   getCachedWorkerAiStatus,
   getGeminiThinkingLabel,
+  getAvailableAiProvider,
   getProviderDisplayName,
   isAiProviderReady,
   loadAiConfig,
@@ -138,8 +141,8 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
   const [lockedSelection, setLockedSelection] = useState<SelectionSnapshot | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
 
-  const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
-  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
+  const [configuredAi, setConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [providerOverride, setProvider] = useState<AiProvider | null>(null);
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
@@ -305,7 +308,7 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
 
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
-    setProvider(freshCfg.provider);
+    setProvider(null);
     setLockedSelection(snap);
     setSelectedAction(null);
     setCustomPrompt('');
@@ -315,15 +318,7 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     setResultMarkdown(null);
     setMenuOpen(true);
 
-    void fetchWorkerAiStatus().then((status) => {
-      setWorkerAiStatus(status);
-      if (!isAiProviderReady(freshCfg, freshCfg.provider, status)) {
-        const alt: AiProvider = freshCfg.provider === 'groq' ? 'gemini' : 'groq';
-        if (isAiProviderReady(freshCfg, alt, status)) {
-          setProvider(alt);
-        }
-      }
-    });
+    void fetchWorkerAiStatus().then(setWorkerAiStatus);
   };
 
   // Position the AI popover cleanly inside the viewport (never cut off!)
@@ -435,12 +430,12 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('touchstart', onOutside);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
+    window.addEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     return () => {
       document.removeEventListener('mousedown', onOutside);
       document.removeEventListener('touchstart', onOutside);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
+      window.removeEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     };
   }, [menuOpen]);
 
@@ -449,6 +444,8 @@ export const SelectionAiBubble: React.FC<SelectionAiBubbleProps> = ({
     window.dispatchEvent(new CustomEvent('giorno:open-ai-settings'));
   };
 
+  const { effective: config } = useAiModels(configuredAi, workerAiStatus, menuOpen);
+  const provider = providerOverride ?? getAvailableAiProvider(config, config.provider, workerAiStatus);
   const providerReady = isAiProviderReady(config, provider, workerAiStatus);
   const activeModel = getActiveModelName(config, provider);
 

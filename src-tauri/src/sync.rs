@@ -113,7 +113,7 @@ pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncRes
         db.replace_with_remote_snapshot(&remote)?;
         let current = db.build_snapshot()?;
         db.remember_drive_snapshot(&current)?;
-        return Ok(sync_result(&current, file.id.clone()));
+        return Ok(sync_result(&current, file.id.clone(), file.modified_time.clone()));
     }
 
     let mut primary_fingerprint = None;
@@ -148,12 +148,14 @@ pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncRes
         }
     };
 
+    let mut modified_time = primary.and_then(|file| file.modified_time.clone());
     let fingerprint = Database::snapshot_fingerprint(&snapshot)?;
     if primary_fingerprint.as_deref() != Some(fingerprint.as_str()) || list.files.len() > 1 {
         let payload = serde_json::to_vec(&snapshot).map_err(|e| e.to_string())?;
-        send_drive(db, &mut token, client.patch(format!(
-            "https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media"
+        let response = send_drive(db, &mut token, client.patch(format!(
+            "https://www.googleapis.com/upload/drive/v3/files/{file_id}?uploadType=media&fields=id,modifiedTime"
         )).header("Content-Type", "application/json").body(payload)).await?;
+        modified_time = response.json::<DriveFileEntry>().await.ok().and_then(|file| file.modified_time);
 
         for duplicate in list.files.iter().skip(1) {
             let _ = send_drive(db, &mut token, client.delete(format!(
@@ -163,15 +165,16 @@ pub async fn sync_with_google_drive(db: &Database, mode: &str) -> Result<SyncRes
     }
 
     db.remember_drive_snapshot(&snapshot)?;
-    Ok(sync_result(&snapshot, file_id))
+    Ok(sync_result(&snapshot, file_id, modified_time))
 }
 
-fn sync_result(snapshot: &SyncSnapshot, file_id: String) -> SyncResult {
+fn sync_result(snapshot: &SyncSnapshot, file_id: String, remote_modified_time: Option<String>) -> SyncResult {
     SyncResult {
         synced_at: snapshot.synced_at.clone(),
         sections_count: snapshot.sections.iter().filter(|s| !s.deleted).count(),
         notes_count: snapshot.notes.iter().filter(|n| !n.deleted).count(),
         drive_file_id: file_id,
+        remote_modified_time,
     }
 }
 

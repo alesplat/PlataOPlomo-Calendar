@@ -1,3 +1,5 @@
+import type { SyncedAiPreferences } from './services/aiPreferences';
+
 export type SectionColorKey =
   | 'sage'
   | 'blue'
@@ -97,6 +99,7 @@ export interface SyncResult {
   sectionsCount: number;
   notesCount: number;
   driveFileId: string;
+  remoteModifiedTime?: string | null;
 }
 
 export interface EventTimeOverride {
@@ -137,6 +140,7 @@ export interface WorkspaceEnvironment {
 
 export interface UiSettings {
   updatedAt: string;
+  aiPreferences?: SyncedAiPreferences;
   theme: ThemeMode;
   surfaceTintMode?: SurfaceTintMode;
   staticSurfaceColor?: StaticSurfaceColor;

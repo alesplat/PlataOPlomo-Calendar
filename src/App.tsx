@@ -1,3 +1,4 @@
+import { AI_PREFERENCES_SAVED_EVENT } from './services/aiPreferences';
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   addDays,
@@ -954,6 +955,12 @@ export const App: React.FC = () => {
     timer = window.setTimeout(retry, Math.min(Math.max(0, retryAt - Date.now()), 2_147_483_647));
     return () => window.clearTimeout(timer);
   }, [auth.google.connected, cloudBootStage, driveSyncIssue, runGoogleDriveSync]);
+
+  useEffect(() => {
+    const onAiPreferencesSaved = () => scheduleDriveSync();
+    window.addEventListener(AI_PREFERENCES_SAVED_EVENT, onAiPreferencesSaved);
+    return () => window.removeEventListener(AI_PREFERENCES_SAVED_EVENT, onAiPreferencesSaved);
+  }, [scheduleDriveSync]);
 
   const handleToggleTheme = useCallback(
     (nextTheme: ThemeMode) => {

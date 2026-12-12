@@ -36,6 +36,13 @@ import {
   type CalendarFetchResult,
   type DriveSyncMode,
 } from './webOAuth';
+import {
+  AI_CONFIG_UPDATED_EVENT,
+  normalizeSyncedAiPreferences,
+  readLegacyAiPreferences,
+  readLocalAiKeys,
+  saveLocalAiKeys,
+} from './aiPreferences';
 import { computeSyncedNotePatches, reconcileSyncedNotes } from '../utils/dateBlockSync';
 
 export {
@@ -386,6 +393,7 @@ function normalizeUiSettings(raw: Partial<UiSettings> | null | undefined): UiSet
   ]);
   return {
     updatedAt: typeof raw.updatedAt === 'string' && raw.updatedAt ? raw.updatedAt : base.updatedAt,
+    aiPreferences: normalizeSyncedAiPreferences(raw.aiPreferences),
     theme: raw.theme === 'dark' ? 'dark' : raw.theme === 'light' ? 'light' : base.theme,
     surfaceTintMode:
       raw.surfaceTintMode === 'static' || raw.surfaceTintMode === 'dynamic'
@@ -469,6 +477,7 @@ let memSections: Section[] = [];
 let memNotes: Note[] = [];
 let memPurged: PurgedIdsStore = { sections: [], notes: [] };
 let memUiSettings: UiSettings = buildDefaultUiSettings();
+const pendingDesktopUiPatches = new Set<Partial<UiSettings>>();
 let memDirty: DirtyRevisionsStore = emptyDirtyStore();
 let localRevision = 1;
 let lastKnownDriveModifiedTime: string | null = null;
@@ -689,7 +698,7 @@ function hydrateWebStoreIfNeeded(): void {
     }
     try {
       const rawUi = localStorage.getItem(LS_UI_SETTINGS);
-      if (rawUi) memUiSettings = normalizeUiSettings(JSON.parse(rawUi));
+      if (rawUi) replaceSyncedUiSettings(JSON.parse(rawUi), false);
     } catch {
       // ignore
     }
@@ -748,6 +757,28 @@ export interface ExtendedSyncResult extends SyncResult {
   uiSettings?: UiSettings;
 }
 
+function replaceSyncedUiSettings(raw: UiSettings, persist = true): void {
+  const previousAi = JSON.stringify(memUiSettings.aiPreferences);
+  memUiSettings = normalizeUiSettings(Object.assign({}, raw, ...pendingDesktopUiPatches));
+  if (persist) persistUiSettingsMirrors(memUiSettings);
+  if (typeof window !== 'undefined' && previousAi !== JSON.stringify(memUiSettings.aiPreferences)) {
+    window.dispatchEvent(new Event(AI_CONFIG_UPDATED_EVENT));
+  }
+}
+
+function migrateLegacyAiPreferences(settings: UiSettings): UiSettings | null {
+  const legacy = readLegacyAiPreferences();
+  if (!legacy) return null;
+  if (settings.aiPreferences) {
+    saveLocalAiKeys(readLocalAiKeys());
+    return null;
+  }
+  return normalizeUiSettings({
+    ...settings,
+    aiPreferences: { ...legacy, updatedAt: nextUpdatedAt() },
+  });
+}
+
 export const backend = {
   getPurgedIds(): PurgedIdsStore {
     hydrateWebStoreIfNeeded();
@@ -784,8 +815,7 @@ export const backend = {
       try {
         const stored = await invoke<UiSettings | null>('get_ui_settings');
         if (stored) {
-          memUiSettings = normalizeUiSettings(stored);
-          persistUiSettingsMirrors(memUiSettings);
+          replaceSyncedUiSettings(stored);
         }
       } catch {
         // fallback to localStorage mirror
@@ -796,16 +826,38 @@ export const backend = {
 
   patchUiSettings(patch: Partial<Omit<UiSettings, 'updatedAt'>>): UiSettings {
     hydrateWebStoreIfNeeded();
+    const changesGeneralSettings = Object.keys(patch).some((key) => key !== 'aiPreferences');
     const updated: UiSettings = normalizeUiSettings({
       ...memUiSettings,
       ...patch,
-      updatedAt: nextUpdatedAt(memUiSettings.updatedAt),
+      updatedAt: changesGeneralSettings ? nextUpdatedAt(memUiSettings.updatedAt) : memUiSettings.updatedAt,
     });
     memUiSettings = updated;
     persistUiSettingsMirrors(updated);
-    markUiSettingsDirty();
     if (isTauriRuntime()) {
-      invoke('save_ui_settings', { settings: updated }).catch(() => {});
+      desktopDrivePending = true;
+      const optimisticPatch = changesGeneralSettings ? { ...patch, updatedAt: updated.updatedAt } : patch;
+      pendingDesktopUiPatches.add(optimisticPatch);
+      void enqueueTauriWrite(async () => {
+        try {
+          const stored = await invoke<UiSettings | null>('get_ui_settings');
+          const next = normalizeUiSettings({
+            ...(stored ?? updated),
+            ...patch,
+            updatedAt: changesGeneralSettings
+              ? nextUpdatedAt(stored?.updatedAt, updated.updatedAt)
+              : (stored?.updatedAt ?? updated.updatedAt),
+          });
+          await invoke('save_ui_settings', { settings: next });
+          pendingDesktopUiPatches.delete(optimisticPatch);
+          desktopDrivePending = true;
+          replaceSyncedUiSettings(next);
+        } finally {
+          pendingDesktopUiPatches.delete(optimisticPatch);
+        }
+      }).catch(() => {});
+    } else {
+      markUiSettingsDirty();
     }
     return updated;
   },
@@ -1547,21 +1599,19 @@ export const backend = {
         } catch {
           // ignore reconciliation errors on older binaries
         }
-        try {
-          const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
-          if (remoteUi) {
-            memUiSettings = normalizeUiSettings(remoteUi);
-            persistUiSettingsMirrors(memUiSettings);
-          }
-        } catch {
-          // ignore if older tauri binary
+        const remoteUi = await invoke<UiSettings | null>('get_ui_settings');
+        if (remoteUi) {
+          replaceSyncedUiSettings(remoteUi);
         }
-        try {
-          const mod = await invoke<string | null>('check_remote_drive_modified_time');
-          if (mod) lastKnownDriveModifiedTime = mod;
-        } catch {
-          // ignore
+        const migrated = mode === 'normal'
+          ? migrateLegacyAiPreferences(normalizeUiSettings(remoteUi))
+          : null;
+        if (migrated) {
+          await invoke('save_ui_settings', { settings: migrated });
+          saveLocalAiKeys(readLocalAiKeys());
+          replaceSyncedUiSettings(migrated);
         }
+        lastKnownDriveModifiedTime = res.remoteModifiedTime ?? null;
         desktopDrivePending = await invoke<boolean>('has_pending_drive_changes').catch(() => desktopDrivePending);
         return { ...res, dirtyDuringUpload: desktopDrivePending, uiSettings: memUiSettings };
       });
@@ -1623,7 +1673,7 @@ export const backend = {
     };
     memSections = ensureDefaultGiornata(outcome.sections);
     memNotes = sortNotesStable(outcome.notes);
-    memUiSettings = normalizeUiSettings(outcome.uiSettings);
+    replaceSyncedUiSettings(outcome.uiSettings);
     if (outcome.remoteModifiedTime) {
       lastKnownDriveModifiedTime = outcome.remoteModifiedTime;
     }
@@ -1634,9 +1684,16 @@ export const backend = {
     localStorage.setItem(LS_NOTES, JSON.stringify(memNotes));
     persistUiSettingsMirrors(memUiSettings);
 
+    const migrated = mode === 'normal' ? migrateLegacyAiPreferences(memUiSettings) : null;
+    if (migrated) {
+      replaceSyncedUiSettings(migrated);
+      markUiSettingsDirty();
+      saveLocalAiKeys(readLocalAiKeys());
+    }
+
     return {
       ...outcome.result,
-      dirtyDuringUpload: outcome.dirtyDuringUpload,
+      dirtyDuringUpload: outcome.dirtyDuringUpload || Boolean(migrated),
       uiSettings: memUiSettings,
     };
   },

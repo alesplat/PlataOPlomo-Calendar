@@ -1,3 +1,5 @@
+import { AI_CONFIG_UPDATED_EVENT } from '../services/aiPreferences';
+import { useAiModels } from './useAiModels';
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import {
@@ -28,6 +30,7 @@ import {
   getActiveModelName,
   getCachedWorkerAiStatus,
   getGeminiThinkingLabel,
+  getAvailableAiProvider,
   getProviderDisplayName,
   isAiProviderReady,
   loadAiConfig,
@@ -59,11 +62,9 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
 
   const [open, setOpen] = useState(false);
   const [transcribeOpen, setTranscribeOpen] = useState(false);
-  const [config, setConfig] = useState<AiConfig>(() => loadAiConfig());
-  const [provider, setProvider] = useState<AiProvider>(() => loadAiConfig().provider);
-  const [audioProvider, setAudioProvider] = useState<AiProvider>(
-    () => loadAiConfig().audioProvider
-  );
+  const [configuredAi, setConfig] = useState<AiConfig>(() => loadAiConfig());
+  const [providerOverride, setProvider] = useState<AiProvider | null>(null);
+  const [audioProviderOverride, setAudioProvider] = useState<AiProvider | null>(null);
   const [workerAiStatus, setWorkerAiStatus] = useState<WorkerAiStatus>(() =>
     getCachedWorkerAiStatus()
   );
@@ -100,8 +101,8 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     onBeforeOpen?.();
     const freshCfg = loadAiConfig();
     setConfig(freshCfg);
-    setProvider(freshCfg.provider);
-    setAudioProvider(freshCfg.audioProvider);
+    setProvider(null);
+    setAudioProvider(null);
     setSourceText(getSourceText());
     setSelectedAction(null);
     setCustomPrompt('');
@@ -110,21 +111,7 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     setError(null);
     setResultMarkdown(null);
     setOpen(true);
-    void fetchWorkerAiStatus().then((status) => {
-      setWorkerAiStatus(status);
-      if (!isAiProviderReady(freshCfg, freshCfg.provider, status)) {
-        const alt: AiProvider = freshCfg.provider === 'groq' ? 'gemini' : 'groq';
-        if (isAiProviderReady(freshCfg, alt, status)) {
-          setProvider(alt);
-        }
-      }
-      if (!isAiProviderReady(freshCfg, freshCfg.audioProvider, status)) {
-        const altAudio: AiProvider = freshCfg.audioProvider === 'groq' ? 'gemini' : 'groq';
-        if (isAiProviderReady(freshCfg, altAudio, status)) {
-          setAudioProvider(altAudio);
-        }
-      }
-    });
+    void fetchWorkerAiStatus().then(setWorkerAiStatus);
   };
 
   useLayoutEffect(() => {
@@ -246,12 +233,12 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     document.addEventListener('mousedown', onOutside);
     document.addEventListener('touchstart', onOutside);
     document.addEventListener('keydown', onKey);
-    window.addEventListener('giorno:ai-config-updated', onConfigUpdated);
+    window.addEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     return () => {
       document.removeEventListener('mousedown', onOutside);
       document.removeEventListener('touchstart', onOutside);
       document.removeEventListener('keydown', onKey);
-      window.removeEventListener('giorno:ai-config-updated', onConfigUpdated);
+      window.removeEventListener(AI_CONFIG_UPDATED_EVENT, onConfigUpdated);
     };
   }, [open]);
 
@@ -260,6 +247,9 @@ export const AiAssistButton: React.FC<AiAssistButtonProps> = ({
     window.dispatchEvent(new CustomEvent('giorno:open-ai-settings'));
   };
 
+  const { effective: config } = useAiModels(configuredAi, workerAiStatus, open);
+  const provider = providerOverride ?? getAvailableAiProvider(config, config.provider, workerAiStatus);
+  const audioProvider = audioProviderOverride ?? getAvailableAiProvider(config, config.audioProvider, workerAiStatus);
   const providerReady = isAiProviderReady(config, provider, workerAiStatus);
   const activeModel = getActiveModelName(config, provider);
 

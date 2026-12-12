@@ -1,29 +1,57 @@
-export type AiProvider = 'groq' | 'gemini';
-export type GeminiThinkingLevel = 'low' | 'medium' | 'high' | 'auto';
+import { backend, nextUpdatedAt } from './backend';
+import {
+  AI_CONFIG_UPDATED_EVENT,
+  AI_PREFERENCES_SAVED_EVENT,
+  DEFAULT_GEMINI_AUDIO_MODEL,
+  DEFAULT_GEMINI_MODEL,
+  DEFAULT_GROQ_AUDIO_MODEL,
+  DEFAULT_GROQ_MODEL,
+  getDefaultAiPreferences,
+  normalizeAiPreferences,
+  normalizeThinkingLevel,
+  readLegacyAiPreferences,
+  readLocalAiKeys,
+  saveLocalAiKeys,
+  type AiPreferences,
+  type AiProvider,
+  type GeminiThinkingLevel,
+} from './aiPreferences';
+
+export { DEFAULT_GROQ_AUDIO_MODEL, type AiProvider, type GeminiThinkingLevel } from './aiPreferences';
+
+export interface AiConfig extends AiPreferences {
+  groqApiKey: string;
+  geminiApiKey: string;
+}
+
+export function getDefaultAiConfig(): AiConfig {
+  return { ...getDefaultAiPreferences(), groqApiKey: '', geminiApiKey: '' };
+}
+
+export function loadAiConfig(): AiConfig {
+  return {
+    ...normalizeAiPreferences(backend.getUiSettings().aiPreferences ?? readLegacyAiPreferences()),
+    ...readLocalAiKeys(),
+  };
+}
+
+export function saveAiConfig(cfg: AiConfig): AiConfig {
+  const preferences = normalizeAiPreferences(cfg);
+  const localKeys = { groqApiKey: cfg.groqApiKey.trim(), geminiApiKey: cfg.geminiApiKey.trim() };
+  saveLocalAiKeys(localKeys);
+  backend.patchUiSettings({
+    aiPreferences: { ...preferences, updatedAt: nextUpdatedAt(backend.getUiSettings().aiPreferences?.updatedAt) },
+  });
+  window.dispatchEvent(new Event(AI_CONFIG_UPDATED_EVENT));
+  window.dispatchEvent(new Event(AI_PREFERENCES_SAVED_EVENT));
+  return { ...preferences, ...localKeys };
+}
 
 export interface AiModelOption {
   value: string;
   label: string;
   supportsThinking?: boolean;
 }
-
-export interface AiConfig {
-  provider: AiProvider;
-  audioProvider: AiProvider;
-  groqApiKey: string;
-  groqModel: string;
-  groqAudioModel: string;
-  groqThinkingLevel: GeminiThinkingLevel;
-  geminiApiKey: string;
-  geminiModel: string;
-  geminiAudioModel: string;
-  geminiThinkingLevel: GeminiThinkingLevel;
-}
-
-export const DEFAULT_GEMINI_MODEL = 'gemini-3.8-flash';
-export const DEFAULT_GEMINI_AUDIO_MODEL = 'gemini-2.5-flash';
-export const DEFAULT_GROQ_AUDIO_MODEL = 'whisper-large-v3-turbo';
-export const DEFAULT_GEMINI_THINKING_LEVEL: GeminiThinkingLevel = 'low';
 
 export const GROQ_AUDIO_MODELS: AiModelOption[] = [
   {
@@ -194,8 +222,6 @@ export const WORD_AI_ACTIONS: AiActionPreset[] = [
       'Spiega in modo chiaro, preciso e conciso il significato della parola indicata (in italiano), aggiungendo una breve frase di esempio se utile. Restituisci solo la spiegazione senza premesse o saluti.',
   },
 ];
-
-export const DEFAULT_GROQ_MODEL = 'openai/gpt-oss-120b';
 
 export const GROQ_MODELS: AiModelOption[] = [
   { value: 'openai/gpt-oss-120b', label: 'openai/gpt-oss-120b', supportsThinking: true },
@@ -440,97 +466,15 @@ export async function listGroqAudioModels(apiKey: string): Promise<AiModelOption
   return out;
 }
 
-const LS_AI_CONFIG = 'giorno_ai_config_v1';
-
-function normalizeThinkingLevel(raw: unknown): GeminiThinkingLevel {
-  if (raw === 'low' || raw === 'medium' || raw === 'high' || raw === 'auto') {
-    return raw;
-  }
-  return DEFAULT_GEMINI_THINKING_LEVEL;
-}
-
-export function getDefaultAiConfig(): AiConfig {
-  return {
-    provider: 'gemini',
-    audioProvider: 'groq',
-    groqApiKey: '',
-    groqModel: DEFAULT_GROQ_MODEL,
-    groqAudioModel: DEFAULT_GROQ_AUDIO_MODEL,
-    groqThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
-    geminiApiKey: '',
-    geminiModel: DEFAULT_GEMINI_MODEL,
-    geminiAudioModel: DEFAULT_GEMINI_AUDIO_MODEL,
-    geminiThinkingLevel: DEFAULT_GEMINI_THINKING_LEVEL,
-  };
-}
-
-export function loadAiConfig(): AiConfig {
-  const defaults = getDefaultAiConfig();
-  if (typeof window === 'undefined') return defaults;
-  try {
-    const raw = localStorage.getItem(LS_AI_CONFIG);
-    if (!raw) return defaults;
-    const parsed = JSON.parse(raw) as Partial<AiConfig>;
-    const provider: AiProvider =
-      parsed.provider === 'gemini' || parsed.provider === 'groq'
-        ? parsed.provider
-        : defaults.provider;
-    const audioProvider: AiProvider =
-      parsed.audioProvider === 'gemini' || parsed.audioProvider === 'groq'
-        ? parsed.audioProvider
-        : defaults.audioProvider;
-    const geminiModel =
-      typeof parsed.geminiModel === 'string' && parsed.geminiModel.trim()
-        ? parsed.geminiModel.trim()
-        : defaults.geminiModel;
-    return {
-      provider,
-      audioProvider,
-      groqApiKey: typeof parsed.groqApiKey === 'string' ? parsed.groqApiKey : defaults.groqApiKey,
-      groqModel:
-        typeof parsed.groqModel === 'string' && parsed.groqModel.trim()
-          ? parsed.groqModel.trim()
-          : defaults.groqModel,
-      groqAudioModel:
-        typeof parsed.groqAudioModel === 'string' && parsed.groqAudioModel.trim()
-          ? parsed.groqAudioModel.trim()
-          : defaults.groqAudioModel,
-      groqThinkingLevel: normalizeThinkingLevel(parsed.groqThinkingLevel),
-      geminiApiKey:
-        typeof parsed.geminiApiKey === 'string' ? parsed.geminiApiKey : defaults.geminiApiKey,
-      geminiModel,
-      geminiAudioModel:
-        typeof parsed.geminiAudioModel === 'string' && parsed.geminiAudioModel.trim()
-          ? parsed.geminiAudioModel.trim()
-          : geminiModel || defaults.geminiAudioModel,
-      geminiThinkingLevel: normalizeThinkingLevel(parsed.geminiThinkingLevel),
-    };
-  } catch {
-    return defaults;
-  }
-}
-
-export function saveAiConfig(cfg: AiConfig): AiConfig {
-  const clean: AiConfig = {
-    provider: cfg.provider === 'gemini' ? 'gemini' : 'groq',
-    audioProvider: cfg.audioProvider === 'gemini' ? 'gemini' : 'groq',
-    groqApiKey: cfg.groqApiKey.trim(),
-    groqModel: cfg.groqModel.trim() || DEFAULT_GROQ_MODEL,
-    groqAudioModel: cfg.groqAudioModel.trim() || DEFAULT_GROQ_AUDIO_MODEL,
-    groqThinkingLevel: normalizeThinkingLevel(cfg.groqThinkingLevel),
-    geminiApiKey: cfg.geminiApiKey.trim(),
-    geminiModel: cfg.geminiModel.trim() || DEFAULT_GEMINI_MODEL,
-    geminiAudioModel: cfg.geminiAudioModel.trim() || DEFAULT_GEMINI_AUDIO_MODEL,
-    geminiThinkingLevel: normalizeThinkingLevel(cfg.geminiThinkingLevel),
-  };
-  if (typeof window !== 'undefined') {
-    try {
-      localStorage.setItem(LS_AI_CONFIG, JSON.stringify(clean));
-    } catch {
-      // ignore storage errors
-    }
-  }
-  return clean;
+export function getAvailableAiProvider(
+  config: AiConfig,
+  preferred: AiProvider,
+  status: WorkerAiStatus
+): AiProvider {
+  const alternate = preferred === 'groq' ? 'gemini' : 'groq';
+  return !isAiProviderReady(config, preferred, status) && isAiProviderReady(config, alternate, status)
+    ? alternate
+    : preferred;
 }
 
 export function isAiProviderReady(

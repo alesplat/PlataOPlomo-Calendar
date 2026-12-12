@@ -163,4 +163,5 @@ pub struct SyncResult {
     pub sections_count: usize,
     pub notes_count: usize,
     pub drive_file_id: String,
+    pub remote_modified_time: Option<String>,
 }

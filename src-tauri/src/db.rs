@@ -816,19 +816,28 @@ impl Database {
             }
         }
 
-        if let Some(ref r_ui) = remote.ui_settings {
-            let r_updated = r_ui
-                .get("updatedAt")
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            let local_ui = self.load_ui_settings().ok().flatten();
-            let l_updated = local_ui
-                .as_ref()
-                .and_then(|v| v.get("updatedAt"))
-                .and_then(|v| v.as_str())
-                .unwrap_or("");
-            if local_ui.is_none() || r_updated >= l_updated {
-                let _ = self.save_ui_settings(r_ui);
+        if let Some(ref remote_ui) = remote.ui_settings {
+            let local_ui = self.load_ui_settings()?;
+            let timestamp = |value: &serde_json::Value| {
+                value.get("updatedAt").and_then(|v| v.as_str()).unwrap_or("").to_owned()
+            };
+            let mut merged = match local_ui.as_ref() {
+                Some(local) if timestamp(local) > timestamp(remote_ui) => local.clone(),
+                _ => remote_ui.clone(),
+            };
+            let local_ai = local_ui.as_ref().and_then(|local| local.get("aiPreferences"))
+                .filter(|value| value.is_object());
+            let remote_ai = remote_ui.get("aiPreferences").filter(|value| value.is_object());
+            let ai = match (local_ai, remote_ai) {
+                (Some(local), Some(remote)) if timestamp(local) > timestamp(remote) => Some(local),
+                (_, Some(remote)) => Some(remote),
+                (local, None) => local,
+            };
+            if let (Some(settings), Some(ai)) = (merged.as_object_mut(), ai) {
+                settings.insert("aiPreferences".to_string(), ai.clone());
+            }
+            if local_ui.as_ref() != Some(&merged) {
+                self.save_ui_settings(&merged)?;
             }
         }
 
