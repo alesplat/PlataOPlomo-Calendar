@@ -11,7 +11,6 @@ import {
   Sparkles,
 } from 'lucide-react';
 import { useAiModels } from './useAiModels';
-import { getModelProfiles } from '../services/aiModelProfiles';
 import { AI_CONFIG_UPDATED_EVENT } from '../services/aiPreferences';
 import { backend } from '../services/backend';
 import {
@@ -40,7 +39,6 @@ interface SettingsModelSelectProps {
   ariaLabel: string;
   value: string;
   options: AiModelOption[];
-  provider: AiProvider;
   onSelect: (val: string) => void;
 }
 
@@ -52,7 +50,6 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
   ariaLabel,
   value,
   options,
-  provider,
   onSelect,
 }) => {
   const triggerRef = useRef<HTMLButtonElement | null>(null);
@@ -73,8 +70,6 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
     [options, value]
   );
   const activeOpt = list.find((m) => m.value === value) || list[0];
-  const profiles = useMemo(() => getModelProfiles(provider, options), [provider, options]);
-  const activeProfile = profiles.get(activeOpt.value);
 
   useLayoutEffect(() => {
     if (!open) {
@@ -174,7 +169,6 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
         ref={triggerRef}
         type="button"
         className={`m3-dropdown-trigger settings-m3-model-trigger ${open ? 'open' : ''}`}
-        aria-label={`${ariaLabel}: ${activeOpt.label}${activeProfile ? `, ${activeProfile.label}` : ''}`}
         aria-haspopup="listbox"
         aria-expanded={open}
         onClick={onToggle}
@@ -190,12 +184,6 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
         </span>
         <ChevronDown size={14} className={`m3-dropdown-chevron ${open ? 'open' : ''}`} />
       </button>
-      {activeProfile && (
-        <span className="settings-model-profile" title={activeProfile.detail}>
-          <span className="m3-dropdown-badge">{activeProfile.label}</span>
-          <span>{activeProfile.detail}</span>
-        </span>
-      )}
 
       {open &&
         typeof document !== 'undefined' &&
@@ -227,7 +215,6 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
             <div className="m3-dropdown-scroll" style={{ overflowY: 'auto', maxHeight: '100%' }}>
               {list.map((m) => {
                 const isSelected = m.value === value;
-                const profile = profiles.get(m.value);
                 return (
                   <button
                     key={m.value}
@@ -240,15 +227,8 @@ const SettingsModelSelect: React.FC<SettingsModelSelectProps> = ({
                       onClose();
                     }}
                   >
-                    <span className="settings-model-option-label">
-                      <span className="settings-model-name">{m.label}</span>
-                      {profile && (
-                        <span className="m3-dropdown-badge" title={profile.detail}>
-                          {profile.label}
-                        </span>
-                      )}
-                    </span>
-                    {isSelected && <Check size={12} style={{ flexShrink: 0 }} />}
+                    <span className="m3-dropdown-item-main">{m.label}</span>
+                    {isSelected && <Check size={12} />}
                   </button>
                 );
               })}
@@ -595,7 +575,6 @@ export const AiSettingsPanel: React.FC = () => {
                   ariaLabel="Modello Groq per Testi"
                   value={aiConfig.groqModel}
                   options={groqModels}
-                  provider="groq"
                   onSelect={(val) => setAiConfig((prev) => ({ ...prev, groqModel: val }))}
                 />
               ) : (
@@ -609,7 +588,6 @@ export const AiSettingsPanel: React.FC = () => {
                   ariaLabel="Modello Gemini per Testi"
                   value={aiConfig.geminiModel}
                   options={geminiModels}
-                  provider="gemini"
                   onSelect={(val) => setAiConfig((prev) => ({ ...prev, geminiModel: val }))}
                 />
               )
@@ -624,7 +602,6 @@ export const AiSettingsPanel: React.FC = () => {
                 ariaLabel="Modello Groq per Trascrizione"
                 value={aiConfig.groqAudioModel}
                 options={groqAudioModels}
-                provider="groq"
                 onSelect={(val) => setAiConfig((prev) => ({ ...prev, groqAudioModel: val }))}
               />
             ) : (
@@ -638,7 +615,6 @@ export const AiSettingsPanel: React.FC = () => {
                 ariaLabel="Modello Gemini per Audio e Video"
                 value={aiConfig.geminiAudioModel}
                 options={geminiModels}
-                provider="gemini"
                 onSelect={(val) => setAiConfig((prev) => ({ ...prev, geminiAudioModel: val }))}
               />
             )}

@@ -5199,25 +5199,6 @@ body.is-resizing-pane * {
   gap: 12px;
 }
 
-.settings-model-profile,
-.settings-model-option-label {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-  min-width: 0;
-}
-
-.settings-model-profile {
-  margin-top: 6px;
-  color: var(--text-secondary);
-  font-size: 0.75rem;
-}
-
-.settings-model-name {
-  overflow-wrap: anywhere;
-}
-
 .settings-model-portal-menu {
   padding: 6px;
   box-shadow: var(--shadow-modal);

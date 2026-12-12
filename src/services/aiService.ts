@@ -56,12 +56,12 @@ export interface AiModelOption {
 export const GROQ_AUDIO_MODELS: AiModelOption[] = [
   {
     value: 'whisper-large-v3-turbo',
-    label: 'Whisper Large v3 Turbo',
+    label: 'Whisper Large v3 Turbo (Consigliato · Veloce)',
     supportsThinking: false,
   },
   {
     value: 'whisper-large-v3',
-    label: 'Whisper Large v3',
+    label: 'Whisper Large v3 (Massima precisione)',
     supportsThinking: false,
   },
 ];
@@ -231,7 +231,7 @@ export const GROQ_MODELS: AiModelOption[] = [
 ];
 
 export const GEMINI_MODELS: AiModelOption[] = [
-  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', supportsThinking: true },
+  { value: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash (Consigliato)', supportsThinking: true },
   { value: 'gemini-3.7-flash', label: 'Gemini 3.7 Flash', supportsThinking: true },
   { value: 'gemini-3.6-flash', label: 'Gemini 3.6 Flash', supportsThinking: true },
   { value: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', supportsThinking: true },
