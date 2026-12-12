@@ -6,6 +6,8 @@ import {
   Menu,
   X,
 } from 'lucide-react';
+import { isTauriRuntime } from '../services/backend';
+import { DesktopWindowControls } from './DesktopWindowControls';
 import type { AuthStatus } from '../types';
 
 interface TopBarProps {
@@ -35,6 +37,8 @@ export const TopBar: React.FC<TopBarProps> = ({
   mobileMenuOpen = false,
   onToggleMobileMenu,
 }) => {
+  const isDesktop = isTauriRuntime();
+  const dragRegion = isDesktop ? '' : undefined;
   const initials = auth.google.name
     ? auth.google.name
         .split(' ')
@@ -70,8 +74,11 @@ export const TopBar: React.FC<TopBarProps> = ({
             : 'Sincronizza ora su Google Drive';
 
   return (
-    <header className="top-bar">
-      <div className="brand">
+    <header
+      className={isDesktop ? 'top-bar desktop-window-top-bar' : 'top-bar'}
+      data-tauri-drag-region={dragRegion}
+    >
+      <div className="brand" data-tauri-drag-region={dragRegion}>
         {onToggleMobileMenu && (
           <button
             type="button"
@@ -109,7 +116,7 @@ export const TopBar: React.FC<TopBarProps> = ({
       </div>
 
       {/* Desktop actions (Settings moved into Sidebar) */}
-      <div className="top-actions desktop-top-actions">
+      <div className="top-actions desktop-top-actions" data-tauri-drag-region={dragRegion}>
         {auth.google.connected ? (
           <button
             className={`pill-btn top-sync-btn ${syncState === 'error' ? 'tonal' : ''}`}
@@ -155,6 +162,7 @@ export const TopBar: React.FC<TopBarProps> = ({
             <Cloud size={14} />
           )}
         </button>
+        {isDesktop && <DesktopWindowControls />}
       </div>
 
       {/* Mobile right action: only Google Drive cloud icon with sync status dot */}

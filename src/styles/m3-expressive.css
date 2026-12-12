@@ -224,6 +224,91 @@ button {
   flex-shrink: 0;
 }
 
+/* Windows caption controls inside the app header. */
+.top-bar.desktop-window-top-bar {
+  grid-template-columns: minmax(0, 1fr) minmax(180px, 390px) minmax(max-content, 1fr);
+  padding-right: 0;
+  user-select: none;
+}
+
+.desktop-window-top-bar .brand-mark,
+.desktop-window-top-bar .brand-name,
+.desktop-window-title {
+  pointer-events: none;
+}
+
+.desktop-window-top-bar .window-controls {
+  position: relative;
+  z-index: 10000;
+  height: 46px;
+  margin-left: 5px;
+  background: var(--surface);
+}
+
+.desktop-window-title-bar {
+  position: fixed;
+  inset: 0 0 auto;
+  z-index: 10000;
+  height: 38px;
+  padding-left: 14px;
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  color: var(--text-primary);
+  background: var(--surface);
+  user-select: none;
+}
+
+.desktop-window-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.desktop-window-title img {
+  width: 22px;
+  height: 22px;
+  object-fit: contain;
+}
+
+.window-controls {
+  display: flex;
+  flex-shrink: 0;
+  align-self: stretch;
+}
+
+.window-controls button {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  align-self: stretch;
+  min-height: 38px;
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--text-secondary);
+}
+
+.window-controls button:hover,
+.window-controls button:focus-visible {
+  color: var(--text-primary);
+  background: var(--surface-container-high);
+}
+
+.window-controls button:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: -4px;
+}
+
+.window-controls .window-close-button:hover,
+.window-controls .window-close-button:focus-visible {
+  background: #c42b1c;
+  color: #fff;
+}
+
 .brand {
   display: flex;
   align-items: center;
@@ -3693,6 +3778,15 @@ body.is-resizing-pane * {
   height: 100%;
 }
 
+/* Keep fullscreen editors clear of the desktop window controls. */
+.app-shell:has(.desktop-window-top-bar) .editor-sheet.editor-sheet-fullscreen {
+  top: 64px;
+}
+
+.app-shell:has(.desktop-window-top-bar) .giornata-fullscreen-overlay {
+  padding-top: 64px;
+}
+
 /* Fullscreen mode for an inline DateSectionBlock */
 .note-date-fs-backdrop {
   position: fixed;
@@ -3711,6 +3805,11 @@ body.is-resizing-pane * {
   height: calc(100dvh - 48px);
   margin: 0 auto;
   z-index: 200;
+}
+
+.app-shell:has(.desktop-window-top-bar) .node-dateSectionBlock:has(> .note-date-block.is-fullscreen) {
+  top: 70px;
+  height: calc(100dvh - 94px);
 }
 
 .note-date-block.is-fullscreen {
